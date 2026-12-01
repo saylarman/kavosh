@@ -12,6 +12,7 @@ const server = new PGLiteSocketServer({
   port: 0,
   maxConnections: 10,
 });
+let exitCode = 1;
 try {
   const migrations = new URL("../../prisma/migrations/", import.meta.url);
   const directories = await readdir(migrations, { withFileTypes: true });
@@ -36,14 +37,16 @@ try {
     stdio: "inherit",
     env: {
       ...process.env,
+      KAVOSH_DATABASE_POOL_MAX: "1",
       KAVOSH_AUTH_E2E: browser ? "1" : "0",
       KAVOSH_TEST_DATABASE_URL:
         "postgresql://postgres@" + address + "/kavosh_test?sslmode=disable",
     },
   });
   const [code] = await once(child, "exit");
-  process.exitCode = code ?? 1;
+  exitCode = code ?? 1;
 } finally {
   await server.stop();
   await database.close();
 }
+process.exitCode = exitCode;

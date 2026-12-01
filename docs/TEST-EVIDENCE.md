@@ -39,3 +39,17 @@ Windows ARM64 with the existing PowerShell, Node and Edge toolchain. Database su
 | `npx prisma validate`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | 0 each | — | — | — |
 
 The browser journey covers invitation issuance, activation, QR enrollment, recovery-code login and an explanatory Persian rule preview. Isolated API suites cover invitation expiry, revocation and concurrent acceptance, verification and reset replay, MFA gating, atomic recovery-code consumption, scoped connection/source access, observation idempotency, null versus zero metrics and derived archive revocation. An earlier parallel PGlite run exposed multiplexed responses across test files. The isolated harness now runs suites sequentially while concurrency cases still send concurrent requests within their own suites.
+
+### Saved rules and search checkpoint
+
+| Command | Exit | Passed | Failed | Skipped |
+|---|---:|---:|---:|---:|
+| `npm run test:isolated` | 0 | 22 | 0 | 0 |
+| `npm run test:e2e:isolated` with headless Edge and loopback ports 39856–39857 | 0 | 1 | 0 | 0 |
+| `npm run test:unit` | 0 | 8 | 0 | 0 |
+| `npm run test:e2e` with headless Edge on loopback port 39859 | 0 | 2 | 0 | 0 |
+
+An initial browser run encountered multiplexed PGlite responses while the portal loaded several panels concurrently. The final run uses a single application pool connection only in the isolated harness and preserves the actual child exit code after database shutdown. Native configuration keeps its normal pool unless explicitly overridden.
+
+The saved-rule test checks immutable definitions, activation state, current ownership, version conflicts and persistence after a browser reload. The text-search query uses PostgreSQL's simple dictionary, normalized Persian text and a GIN expression index. The test verifies a Persian result and that an unrelated team receives no result for the same query. There are no native performance claims.
+The final production build, lint, formatting and type checks also exited 0.

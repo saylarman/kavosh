@@ -24,12 +24,16 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   const [entries, setEntries] = useState<Entry[]>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
+  const [query, setQuery] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       try {
         const response = await fetch(
-          "/api/v1/organizations/" + organizationId + "/content",
+          "/api/v1/organizations/" +
+            organizationId +
+            "/content" +
+            (query ? "?query=" + encodeURIComponent(query) : ""),
           { cache: "no-store", signal: controller.signal },
         );
         if (!response.ok) throw new Error();
@@ -44,10 +48,28 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [organizationId, revision]);
+  }, [organizationId, revision, query]);
   return (
     <section aria-labelledby="archive-title">
       <h2 id="archive-title">مشاهده‌های اخیر</h2>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const text = String(
+            new FormData(event.currentTarget).get("query"),
+          ).trim();
+          setEntries(undefined);
+          setError(false);
+          setQuery(text);
+          setRevision((value) => value + 1);
+        }}
+      >
+        <label>
+          جست‌وجو در متن مشاهده‌ها{" "}
+          <input name="query" type="search" maxLength={200} />
+        </label>
+        <button type="submit">جست‌وجو</button>
+      </form>
       <button
         type="button"
         onClick={() => {

@@ -30,8 +30,9 @@ Native environment discovery again found no configured application environment o
 | 02 | PARTIAL. Telegram Bot API connection, encryption, shared visibility, disconnect and reauthorization. | Provider fixtures and source access tests. | Live Telegram blocked. Instagram OAuth and MTProto pending. |
 | 03 | PARTIAL. Authorized read scope, canonical source URL, scoped registration and lifecycle. | Source fixtures, deduplication and cross-team denial. | Full source metadata, imports and live qualification pending. |
 | 04 | PARTIAL. Internal idempotent observations with preserved versions and explicit absent metrics. | Fixture ingestion and authorization checks. | Redis worker, scheduler and Job Center pending. |
-| 05 | PARTIAL. Deterministic normalized phrase, hashtag and Boolean preview in both portals. | Unit, HTTP and isolated browser coverage. | Persistent rules, execution history and matched-result workflows pending. |
+| 05 | PARTIAL. Deterministic normalized phrase, hashtag and Boolean preview, personal saved rules, immutable versions and activation in both portals. | Unit, HTTP and isolated browser coverage. | Shared rules, topics, execution history and matched-result workflows pending. |
 | 06 | PARTIAL. Authorized recent-observation archive in both portals. | Fixture archive and inherited visibility checks. | Source profiles, detail, retention and evidence pending. |
-| 07–12 | PENDING. | PENDING. | PENDING. |
+| 07 | PARTIAL. Normalized text search with a PostgreSQL GIN index and authorization applied in the search query. | Isolated Persian query and result access tests. | Native benchmarks, search filters, pagination, excerpts, saved views and export pending. |
+| 08–12 | PENDING. | PENDING. | PENDING. |
 
 See [next execution state](NEXT-EXECUTION-STATE.md) for routes, outstanding acceptance and exact continuation files.

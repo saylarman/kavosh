@@ -18,6 +18,7 @@ model Organization {
   auditEvents AuditEvent[]
   connections SocialConnection[]
   monitoringSources MonitoringSource[]
+  matchingRules MatchingRule[]
 }
 
 model Team {
@@ -49,6 +50,7 @@ model User {
   recoveryCodes RecoveryCode[]
   socialConnections SocialConnection[]
   monitoringSources MonitoringSource[]
+  matchingRules MatchingRule[]
   auditEvents     AuditEvent[]
 }
 
@@ -274,4 +276,28 @@ model ContentObservation {
   version ContentVersion @relation(fields: [organizationId, contentId, versionId], references: [organizationId, contentId, id], onDelete: Cascade)
   @@unique([organizationId, contentId, observationKey])
   @@index([organizationId, contentId, observedAt])
+}
+
+model MatchingRule {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  name String
+  active Boolean @default(true)
+  currentVersion Int @default(1)
+  organization Organization @relation(fields: [organizationId], references: [id])
+  owner User @relation(fields: [ownerId], references: [id])
+  versions MatchingRuleVersion[]
+  @@unique([organizationId, id])
+  @@unique([organizationId, ownerId, name])
+}
+
+model MatchingRuleVersion {
+  organizationId String @db.Uuid
+  ruleId String @db.Uuid
+  version Int
+  definition Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  rule MatchingRule @relation(fields: [organizationId, ruleId], references: [organizationId, id], onDelete: Cascade)
+  @@id([organizationId, ruleId, version])
 }

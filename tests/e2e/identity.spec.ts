@@ -209,6 +209,17 @@ test("an authenticated administrator manages teams, organizations and roles in t
       await expect(
         reviewer.getByRole("list", { name: "عبارت‌های منطبق" }).locator("mark"),
       ).toHaveCount(2);
+      await reviewer.getByLabel("نام قاعده").fill("قاعده آزمایشی");
+      await reviewer.getByRole("button", { name: "ذخیره قاعدهٔ جدید" }).click();
+      await expect(
+        reviewer
+          .getByRole("status")
+          .filter({ hasText: "نسخهٔ قاعده ذخیره شد." }),
+      ).toBeVisible();
+      await reviewer.reload();
+      await expect(
+        reviewer.getByRole("button", { name: /قاعده آزمایشی.*نسخه 1/u }),
+      ).toBeVisible();
     } finally {
       await context.close();
     }

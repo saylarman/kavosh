@@ -10,6 +10,7 @@ import { InvitationsController } from "./identity/invitations";
 import { OrganizationsController } from "./identity/organizations";
 import { ObservationWriter } from "./monitoring/observation-writer";
 import { ContentArchiveController } from "./monitoring/content-archive";
+import { SavedRulesController } from "./matching/saved-rules";
 import { RulePreviewController } from "./matching/preview";
 import { MonitoringRegistryController } from "./monitoring/registry";
 import { ProviderRegistry, TelegramBotAdapter } from "./monitoring/providers";
@@ -56,6 +57,7 @@ class HealthController {
     MfaController,
     MonitoringRegistryController,
     RulePreviewController,
+    SavedRulesController,
     ContentArchiveController,
   ],
   providers: [

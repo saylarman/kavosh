@@ -271,6 +271,11 @@ test(
         assert.equal(permitted.length, 2);
         assert.ok(permitted.some(({ views }) => views === "0"));
         assert.ok(permitted.some(({ views }) => views === null));
+        const search = "/content?query=" + encodeURIComponent("کتاب");
+        const hits = await (await request(1, search)).json();
+        assert.equal(hits.length, 1);
+        assert.equal(hits[0].text, "كِتاب ۱۲");
+        assert.deepEqual(await (await request(2, search)).json(), []);
         assert.deepEqual(await (await request(2, "/content")).json(), []);
         assert.equal(
           (await request(0, "/content", "GET", undefined, unrelated.id)).status,
@@ -315,6 +320,41 @@ test(
           ).status,
           400,
         );
+      },
+    );
+
+    await suite.test(
+      "saved rules are personal, versioned and reject stale edits",
+      async () => {
+        const body = {
+          name: "Synthetic rule",
+          rule: { kind: "term", value: "کتاب خانه" },
+        };
+        const created = await request(0, "/saved-rules", "POST", body);
+        assert.equal(created.status, 201);
+        const record = await created.json();
+        assert.equal(record.currentVersion, 1);
+        const uri = "/saved-rules/" + record.id;
+        assert.deepEqual(await (await request(1, "/saved-rules")).json(), []);
+        assert.equal((await request(1, uri + "/versions")).status, 403);
+        const update = {
+          ...body,
+          rule: { kind: "not", rule: { kind: "term", value: "لغو" } },
+          expectedVersion: 1,
+          active: false,
+        };
+        assert.equal((await request(1, uri, "PATCH", update)).status, 403);
+        const versioned = await request(0, uri, "PATCH", update);
+        assert.equal(versioned.status, 200);
+        assert.equal((await versioned.json()).currentVersion, 2);
+        assert.equal((await request(0, uri, "PATCH", update)).status, 409);
+        const history = await (await request(0, uri + "/versions")).json();
+        assert.equal(history.active, false);
+        assert.deepEqual(
+          history.versions.map(({ version }) => version),
+          [2, 1],
+        );
+        assert.equal(history.versions[1].definition.value, "کتاب خانه");
       },
     );
 
