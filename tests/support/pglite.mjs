@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { PGlite } from "@electric-sql/pglite";
@@ -13,18 +13,25 @@ const server = new PGLiteSocketServer({
   maxConnections: 10,
 });
 try {
-  const migration = new URL(
-    "../../prisma/migrations/202612010001_identity/migration.sql",
-    import.meta.url,
-  );
-  await database.exec(await readFile(migration, "utf8"));
+  const migrations = new URL("../../prisma/migrations/", import.meta.url);
+  const directories = await readdir(migrations, { withFileTypes: true });
+  for (const directory of directories
+    .filter((entry) => entry.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))) {
+    await database.exec(
+      await readFile(
+        new URL(directory.name + "/migration.sql", migrations),
+        "utf8",
+      ),
+    );
+  }
   await server.start();
   const address = server.getServerConn();
   if (!/^127\.0\.0\.1:[1-9]\d*$/u.test(address))
     throw new Error("Isolated test socket did not bind");
   const args = browser
     ? ["node_modules/playwright/cli.js", "test"]
-    : ["--test", "tests/integration/*.test.mjs"];
+    : ["--test", "--test-concurrency=1", "tests/integration/*.test.mjs"];
   const child = spawn(process.execPath, args, {
     stdio: "inherit",
     env: {

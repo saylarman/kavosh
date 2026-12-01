@@ -33,3 +33,9 @@ Set `REDIS_URL` to an authorized compatible server. An existing Windows-compatib
 - Keep `.kavosh/storage` outside the web root and restrict its Windows ACL to the development user. The shared storage adapter is currently exercised by tests. It has no public file route.
 
 Optional container deployment artifacts are separate from this workflow and remain unverified.
+
+## Account mail and credential encryption
+
+Use an authorized SMTP relay with TLS. Set `KAVOSH_SMTP_URL` and `KAVOSH_SMTP_FROM` in the ignored environment file. Set `KAVOSH_CREDENTIAL_KEY` to a cryptographically random 32-byte value encoded as 64 hexadecimal characters. Store the key separately from database backups and keep it stable across restarts. MFA and stored connection credentials need this key. Live delivery and key rotation remain acceptance items.
+
+Authenticated browser tests capture synthetic mail in a dedicated temporary test directory. Production mail delivery does not use that capture mode. Do not copy test settings into production.

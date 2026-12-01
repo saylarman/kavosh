@@ -16,6 +16,8 @@ model Organization {
   roles       Role[]
   invitations Invitation[]
   auditEvents AuditEvent[]
+  connections SocialConnection[]
+  monitoringSources MonitoringSource[]
 }
 
 model Team {
@@ -24,6 +26,8 @@ model Team {
   name           String
   organization   Organization     @relation(fields: [organizationId], references: [id])
   members        TeamMembership[]
+  invitations    Invitation[]
+  connections    SocialConnection[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, name])
@@ -39,6 +43,12 @@ model User {
   createdAt       DateTime     @default(now()) @db.Timestamptz(3)
   memberships     Membership[]
   sessions        Session[]
+  issuedInvites   Invitation[]
+  accountActions  AccountAction[]
+  mfaCredential MfaCredential?
+  recoveryCodes RecoveryCode[]
+  socialConnections SocialConnection[]
+  monitoringSources MonitoringSource[]
   auditEvents     AuditEvent[]
 }
 
@@ -106,6 +116,10 @@ model Invitation {
   expiresAt      DateTime     @db.Timestamptz(3)
   acceptedAt     DateTime?    @db.Timestamptz(3)
   revokedAt      DateTime?    @db.Timestamptz(3)
+  issuedById     String?      @db.Uuid
+  teamId         String?      @db.Uuid
+  issuedBy       User?        @relation(fields: [issuedById], references: [id], onDelete: SetNull)
+  team           Team?        @relation(fields: [organizationId, teamId], references: [organizationId, id], onDelete: Restrict)
   organization   Organization @relation(fields: [organizationId], references: [id])
   role           Role         @relation(fields: [organizationId, roleId], references: [organizationId, id])
 
@@ -145,4 +159,119 @@ model LoginRateBucket {
   attempts  Int      @default(1)
 
   @@index([windowEnd])
+}
+
+model AccountAction {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  kind String
+  email String
+  tokenDigest String @unique
+  expiresAt DateTime @db.Timestamptz(3)
+  consumedAt DateTime? @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, kind])
+}
+
+model MfaCredential {
+  userId String @id @db.Uuid
+  encryptedSecret String
+  pendingUntil DateTime? @db.Timestamptz(3)
+  enabledAt DateTime? @db.Timestamptz(3)
+  lastCounter BigInt?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RecoveryCode {
+  userId String @db.Uuid
+  digest String
+  usedAt DateTime? @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, digest])
+}
+
+model SocialConnection {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  teamId String? @db.Uuid
+  provider String
+  externalId String
+  label String
+  visibility String
+  state String @default("CONNECTED")
+  encryptedCredential String?
+  checkedAt DateTime? @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id])
+  owner User @relation(fields: [ownerId], references: [id])
+  team Team? @relation(fields: [organizationId, teamId], references: [organizationId, id], onDelete: Restrict)
+  sources MonitoringSource[]
+  @@unique([organizationId, id])
+  @@unique([organizationId, provider, externalId])
+  @@index([organizationId, ownerId])
+}
+
+model MonitoringSource {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  connectionId String @db.Uuid
+  ownerId String @db.Uuid
+  provider String
+  identifier String
+  canonicalUrl String
+  state String @default("ACTIVE")
+  accessState String @default("UNVERIFIED")
+  externalSourceId String?
+  accessCheckedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id])
+  owner User @relation(fields: [ownerId], references: [id])
+  connection SocialConnection @relation(fields: [organizationId, connectionId], references: [organizationId, id])
+  contents CollectedContent[]
+  @@unique([organizationId, id])
+  @@unique([organizationId, provider, identifier])
+  @@index([organizationId, connectionId])
+}
+
+model CollectedContent {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  sourceId String @db.Uuid
+  externalId String
+  originalUrl String?
+  publishedAt DateTime? @db.Timestamptz(3)
+  firstObservedAt DateTime @db.Timestamptz(3)
+  source MonitoringSource @relation(fields: [organizationId, sourceId], references: [organizationId, id])
+  versions ContentVersion[]
+  @@unique([organizationId, id])
+  @@unique([organizationId, sourceId, externalId])
+}
+
+model ContentVersion {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  contentId String @db.Uuid
+  digest String
+  text String
+  normalizedText String
+  content CollectedContent @relation(fields: [organizationId, contentId], references: [organizationId, id], onDelete: Cascade)
+  observations ContentObservation[]
+  @@unique([organizationId, contentId, digest])
+  @@unique([organizationId, contentId, id])
+}
+
+model ContentObservation {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  contentId String @db.Uuid
+  versionId String @db.Uuid
+  observationKey String
+  observedAt DateTime @db.Timestamptz(3)
+  views BigInt?
+  engagement BigInt?
+  version ContentVersion @relation(fields: [organizationId, contentId, versionId], references: [organizationId, contentId, id], onDelete: Cascade)
+  @@unique([organizationId, contentId, observationKey])
+  @@index([organizationId, contentId, observedAt])
 }

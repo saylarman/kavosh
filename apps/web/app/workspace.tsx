@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { ContentArchive } from "./content-archive";
+import { MatchingPreview } from "./matching-preview";
+import { MonitoringRegistry } from "./monitoring-registry";
 import { OrganizationAdministration } from "./organization-administration";
 import { OrganizationTeams } from "./organization-teams";
 import { useEffect, useState } from "react";
@@ -190,9 +193,22 @@ export function Workspace({ management }: { management: boolean }) {
             <dt>تیم‌های در دسترس</dt>
             <dd>{new Intl.NumberFormat("fa-IR").format(teams.length)}</dd>
           </dl>
+          <ContentArchive
+            key={"archive-" + selected.organization.id}
+            organizationId={selected.organization.id}
+          />
+          <MatchingPreview
+            key={"matching-" + selected.organization.id}
+            organizationId={selected.organization.id}
+          />
+          <MonitoringRegistry
+            key={"registry-" + selected.organization.id}
+            organizationId={selected.organization.id}
+            teams={selected.teams.map(({ team }) => team)}
+          />
           {management && canManage(selected.role) && !selectedTeam && (
             <OrganizationTeams
-              key={selected.organization.id}
+              key={"teams-" + selected.organization.id}
               organizationId={selected.organization.id}
             />
           )}

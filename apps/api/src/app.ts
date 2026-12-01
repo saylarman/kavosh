@@ -3,7 +3,16 @@ import { ApiExceptionFilter } from "./api-exception-filter";
 import { Database } from "./identity/database";
 import { SessionsController } from "./identity/sessions";
 import { SessionAccess } from "./identity/session-access";
+import { AccountActionsController } from "./identity/account-actions";
+import { AccountMail } from "./identity/account-mail";
+import { MfaController } from "./identity/mfa-controller";
+import { InvitationsController } from "./identity/invitations";
 import { OrganizationsController } from "./identity/organizations";
+import { ObservationWriter } from "./monitoring/observation-writer";
+import { ContentArchiveController } from "./monitoring/content-archive";
+import { RulePreviewController } from "./matching/preview";
+import { MonitoringRegistryController } from "./monitoring/registry";
+import { ProviderRegistry, TelegramBotAdapter } from "./monitoring/providers";
 import { TeamsController } from "./identity/teams";
 import {
   Controller,
@@ -42,8 +51,21 @@ class HealthController {
     SessionsController,
     TeamsController,
     OrganizationsController,
+    InvitationsController,
+    AccountActionsController,
+    MfaController,
+    MonitoringRegistryController,
+    RulePreviewController,
+    ContentArchiveController,
   ],
-  providers: [Database, SessionAccess],
+  providers: [
+    Database,
+    SessionAccess,
+    AccountMail,
+    ProviderRegistry,
+    TelegramBotAdapter,
+    ObservationWriter,
+  ],
 })
 class AppModule {}
 

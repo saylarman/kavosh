@@ -1783,3 +1783,7 @@ Start implementation immediately.
 ## Revision 03 — Continuous implementation
 
 - **KAV-18-001** Deliver larger, dependency-ordered batches that include persistence, backend, frontend, authorization and tests. Continue independent work across infrastructure or provider blockers. Record verified evidence and, if execution limits require a checkpoint, record the exact continuation state without implying background execution.
+
+## Revision 04 — Continuation evidence
+
+- **KAV-19-001** Maintain docs/NEXT-EXECUTION-STATE.md after meaningful checkpoints. Record the current Git reference, verified work, phase and requirement IDs, exact next modules and tests, outstanding migrations, native and provider blockers, and remaining security and frontend work. Future sessions must read it before editing.

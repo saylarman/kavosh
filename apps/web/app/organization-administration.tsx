@@ -1,4 +1,5 @@
 "use client";
+import { InvitationManagement } from "./invitation-management";
 import { useState } from "react";
 import type { FormEvent } from "react";
 
@@ -228,6 +229,13 @@ export function OrganizationAdministration({
             </ul>
           )}
         </>
+      )}
+      {organization && allowMembers && roster && (
+        <InvitationManagement
+          organizationId={organization.id}
+          roles={roster.roles}
+          allowTeams={allowRename}
+        />
       )}
       <p role="status">{message}</p>
     </section>

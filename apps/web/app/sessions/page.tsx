@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 
 import { useState } from "react";
 import type { FormEvent } from "react";
@@ -14,6 +15,7 @@ export default function SessionsPage() {
   const [sessions, setSessions] = useState<Session[] | null>(null);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
+  const [mfa, setMfa] = useState(false);
 
   async function loadSessions() {
     const response = await fetch("/api/v1/sessions", { cache: "no-store" });
@@ -49,10 +51,20 @@ export default function SessionsPage() {
         body: JSON.stringify({
           email: values.get("email"),
           password: values.get("password"),
+          ...(mfa ? { factor: values.get("factor") } : {}),
         }),
       });
+      if (response.status === 202) {
+        setMfa(true);
+        setMessage("رمز برنامه یا کد بازیابی را وارد کنید.");
+        return;
+      }
       if (response.status === 401 || response.status === 400) {
-        setMessage("ایمیل یا گذرواژه پذیرفته نشد.");
+        setMessage(
+          mfa
+            ? "اطلاعات ورود یا عامل دوم پذیرفته نشد."
+            : "ایمیل یا گذرواژه پذیرفته نشد.",
+        );
         return;
       }
       if (response.status === 429) {
@@ -60,6 +72,7 @@ export default function SessionsPage() {
         return;
       }
       if (!response.ok) throw new Error("Login request failed");
+      setMfa(false);
       form.reset();
       await loadSessions();
     });
@@ -102,6 +115,17 @@ export default function SessionsPage() {
               autoComplete="current-password"
             />
           </label>
+          {mfa && (
+            <label>
+              رمز برنامه یا کد بازیابی{" "}
+              <input
+                name="factor"
+                autoComplete="one-time-code"
+                dir="ltr"
+                required
+              />
+            </label>
+          )}
           <button type="submit" disabled={pending}>
             ورود
           </button>
@@ -115,6 +139,7 @@ export default function SessionsPage() {
         </form>
       ) : (
         <>
+          <Link href="/security">امنیت حساب</Link>
           <button disabled={pending} onClick={() => revoke("/current")}>
             خروج
           </button>
@@ -142,6 +167,7 @@ export default function SessionsPage() {
           )}
         </>
       )}
+      <Link href="/account-action">تأیید یا بازیابی حساب</Link>
     </main>
   );
 }

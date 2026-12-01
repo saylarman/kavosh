@@ -1,12 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { hashPassword } from "../../apps/api/src/identity/credentials";
 
 test("an authenticated administrator manages teams, organizations and roles in the Persian workspace", async ({
   page,
 }) => {
+  test.setTimeout(60000);
   const connectionString = process.env.KAVOSH_TEST_DATABASE_URL;
   expect(connectionString).toBeTruthy();
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
@@ -99,6 +102,116 @@ test("an authenticated administrator manages teams, organizations and roles in t
         where: { action: "role.created", organization: { slug } },
       }),
     ).toBe(1);
+
+    const reviewerEmail = "reviewer-" + id + "@example.invalid";
+    const reviewerPassword = "Synthetic invited reviewer " + id;
+    await page.getByLabel("ایمیل شخص دعوت‌شده").fill(reviewerEmail);
+    await page.getByLabel("نقش دعوت‌نامه").selectOption({ label: "Reviewer" });
+    await page.getByRole("button", { name: "ارسال دعوت‌نامه" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "ارسال انجام شد." }),
+    ).toBeVisible();
+    const directory = process.env.KAVOSH_TEST_MAIL_CAPTURE!;
+    let token = "";
+    await expect
+      .poll(async () => {
+        for (const name of await readdir(directory)) {
+          const captured = JSON.parse(
+            await readFile(join(directory, name), "utf8"),
+          );
+          if (
+            captured.email === reviewerEmail &&
+            captured.page === "invitation"
+          )
+            token = captured.token;
+        }
+        return token.length;
+      })
+      .toBe(43);
+
+    const context = await page
+      .context()
+      .browser()!
+      .newContext({ baseURL: new URL(page.url()).origin });
+    try {
+      const reviewer = await context.newPage();
+      await reviewer.goto("/invitation#" + token);
+      await reviewer
+        .getByLabel("گذرواژه جدید برای فعال‌سازی یا بازیابی")
+        .fill(reviewerPassword);
+      await reviewer.getByRole("button", { name: "ادامه" }).click();
+      await expect(reviewer.getByRole("status")).toContainText(
+        "عملیات انجام شد",
+      );
+      async function submitLogin() {
+        await reviewer.getByLabel("ایمیل").fill(reviewerEmail);
+        await reviewer.getByLabel("گذرواژه").fill(reviewerPassword);
+        await reviewer
+          .getByRole("button", { name: "ورود", exact: true })
+          .click();
+      }
+      await reviewer.getByRole("link", { name: "رفتن به ورود" }).click();
+      await submitLogin();
+      await reviewer.getByRole("link", { name: "امنیت حساب" }).click();
+      await reviewer.getByLabel("گذرواژه فعلی").fill(reviewerPassword);
+      await reviewer.getByRole("button", { name: "شروع ثبت عامل دوم" }).click();
+      await expect(
+        reviewer.getByRole("img", { name: "کد QR ثبت در برنامهٔ رمزساز" }),
+      ).toBeVisible();
+      const secret = await reviewer.locator("code").first().innerText();
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+      let bits = 0,
+        accumulator = 0;
+      const decoded = [];
+      for (const character of secret) {
+        accumulator = (accumulator << 5) | alphabet.indexOf(character);
+        bits += 5;
+        if (bits >= 8) {
+          bits -= 8;
+          decoded.push((accumulator >> bits) & 255);
+        }
+      }
+      const block = Buffer.alloc(8);
+      block.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+      const mac = createHmac("sha1", Buffer.from(decoded))
+        .update(block)
+        .digest();
+      const code = String(
+        (mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000,
+      ).padStart(6, "0");
+      await reviewer.getByLabel("رمز برنامه", { exact: true }).fill(code);
+      await reviewer.getByRole("button", { name: "تأیید عامل دوم" }).click();
+      const recoveryCodes = reviewer
+        .getByRole("heading", { name: "کدهای بازیابی یک‌بارمصرف" })
+        .locator("..")
+        .locator("code");
+      await expect(recoveryCodes).toHaveCount(8);
+      const recovery = await recoveryCodes.first().innerText();
+      await reviewer.getByRole("link", { name: "نشست‌های کاربری" }).click();
+      await reviewer.getByRole("button", { name: "بررسی نشست موجود" }).click();
+      reviewer.once("dialog", (dialog) => void dialog.accept());
+      await reviewer.getByRole("button", { name: "خروج", exact: true }).click();
+      await submitLogin();
+      await reviewer.getByLabel("رمز برنامه یا کد بازیابی").fill(recovery);
+      await reviewer.getByRole("button", { name: "ورود", exact: true }).click();
+      await expect(
+        reviewer.getByRole("button", { name: "خروج", exact: true }),
+      ).toBeVisible();
+      await reviewer.goto("/review");
+      await reviewer.getByLabel("متن آزمون").fill("كِتاب‌خانه و #پایش");
+      await reviewer
+        .getByLabel("عبارت‌ها یا هشتگ‌ها، جداشده با ویرگول")
+        .fill("کتاب خانه، #پایش");
+      await reviewer.getByRole("button", { name: "آزمون قاعده" }).click();
+      await expect(
+        reviewer.getByRole("status").filter({ hasText: "قاعده منطبق شد." }),
+      ).toBeVisible();
+      await expect(
+        reviewer.getByRole("list", { name: "عبارت‌های منطبق" }).locator("mark"),
+      ).toHaveCount(2);
+    } finally {
+      await context.close();
+    }
   } finally {
     await db.$disconnect();
   }

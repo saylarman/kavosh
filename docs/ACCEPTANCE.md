@@ -196,3 +196,7 @@ Each master requirement has a gate below. A gate passes only when every applicab
 ## Revision 03 gate
 
 - [ ] **KAV-18-001** Verify coherent functional batches, continued implementation across independent dependencies, and a documented continuation state where needed.
+
+## Revision 04 gate
+
+- [ ] **KAV-19-001** Verify the current continuation state exists and AGENTS requires it. Confirm the file records executable work and known acceptance limits.

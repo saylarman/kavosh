@@ -1,3 +1,5 @@
 # Cumulative remediation backlog
 
 The [requirements traceability matrix](REQUIREMENTS-TRACEABILITY.md) records all outstanding requirements by stable ID. The Native Windows prerequisite blockers are a configured native PostgreSQL service with dedicated databases and an authorized compatible Redis endpoint. Phase 00 also needs native stack and restart acceptance plus remaining storage access, quotas, retention, S3 and consistent backup integration. Phase 01 needs account lifecycle, roles and permission administration, MFA, and authenticated acceptance. Live provider integration remains blocked on authorized accounts. Every later phase remains in the master backlog.
+
+Revision 04 adds durable identity tokens, MFA and the fixture-backed monitoring workflows. The live SMTP gate includes delivery retry durability. Public recovery responds uniformly before processing email. Deploy a durable outbox before production use. Configure the credential key before using MFA or the provider registry. The exact follow-up files and tests are listed in [next execution state](NEXT-EXECUTION-STATE.md).

@@ -1,0 +1,128 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  HttpException,
+  Injectable,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+
+export type ProviderName = "TELEGRAM" | "INSTAGRAM";
+export type ProviderIdentity = { externalId: string; label: string };
+export interface ProviderAdapter {
+  verifyCredential(credential: string): Promise<ProviderIdentity>;
+  verifySource(
+    credential: string,
+    identifier: string,
+    accountId: string,
+  ): Promise<string | null>;
+}
+
+type TelegramResult = {
+  id?: number;
+  is_bot?: boolean;
+  username?: string;
+  type?: string;
+  status?: string;
+};
+
+@Injectable()
+export class TelegramBotAdapter implements ProviderAdapter {
+  private async invoke(
+    credential: string,
+    method: "getMe" | "getChat" | "getChatMember",
+    input?: object,
+  ): Promise<TelegramResult | null> {
+    if (!/^[0-9]{5,16}:[A-Za-z0-9_-]{20,100}$/u.test(credential))
+      throw new BadRequestException("Invalid Telegram bot token format");
+    let response: Response;
+    try {
+      response = await fetch(
+        "https://api.telegram.org/bot" + credential + "/" + method,
+        {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(6000),
+          ...(input
+            ? {
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(input),
+              }
+            : {}),
+        },
+      );
+    } catch {
+      throw new BadGatewayException("Telegram is temporarily unavailable");
+    }
+    if (response.status === 429)
+      throw new HttpException("Telegram rate limit reached", 429);
+    if ([400, 401, 403, 404].includes(response.status)) return null;
+    if (!response.ok)
+      throw new BadGatewayException("Telegram is temporarily unavailable");
+    const payload = await response.json().catch(() => undefined);
+    if (
+      payload?.ok !== true ||
+      !payload.result ||
+      typeof payload.result !== "object"
+    )
+      throw new BadGatewayException("Telegram returned an invalid response");
+    return payload.result;
+  }
+
+  async verifyCredential(credential: string): Promise<ProviderIdentity> {
+    const bot = await this.invoke(credential, "getMe");
+    if (!bot) throw new BadRequestException("Telegram rejected the credential");
+    if (
+      !bot.is_bot ||
+      !Number.isSafeInteger(bot.id) ||
+      typeof bot.username !== "string" ||
+      !/^[a-zA-Z0-9_]{5,32}$/u.test(bot.username)
+    )
+      throw new BadGatewayException(
+        "Telegram returned an invalid bot identity",
+      );
+    return { externalId: String(bot.id), label: bot.username };
+  }
+
+  async verifySource(
+    credential: string,
+    identifier: string,
+    accountId: string,
+  ) {
+    const botId = Number(accountId);
+    if (
+      !/^[a-z][a-z0-9_]{4,31}$/u.test(identifier) ||
+      !Number.isSafeInteger(botId) ||
+      botId <= 0
+    )
+      return null;
+    const chat = await this.invoke(credential, "getChat", {
+      chat_id: "@" + identifier,
+    });
+    if (
+      !chat ||
+      !Number.isSafeInteger(chat.id) ||
+      (chat.type !== "channel" && chat.type !== "supergroup")
+    )
+      return null;
+    const membership = await this.invoke(credential, "getChatMember", {
+      chat_id: chat.id,
+      user_id: botId,
+    });
+    if (
+      membership?.status !== "administrator" &&
+      membership?.status !== "creator"
+    )
+      return null;
+    return String(chat.id);
+  }
+}
+
+@Injectable()
+export class ProviderRegistry {
+  constructor(private readonly telegram: TelegramBotAdapter) {}
+
+  adapter(name: ProviderName): ProviderAdapter {
+    if (name === "TELEGRAM") return this.telegram;
+    throw new ServiceUnavailableException("Instagram OAuth is unavailable");
+  }
+}

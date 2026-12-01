@@ -26,3 +26,16 @@ Organization and role tests use the existing Prisma schema, synthetic identities
 | `npm run test:e2e:isolated` using Edge and loopback ports 39834–39835 | 0 | 1 | 0 | 0 |
 | `npm run test:unit` | 0 | 5 | 0 | 0 |
 | `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | 0 each | — | — | — |
+
+## Revision 04 verification
+
+Windows ARM64 with the existing PowerShell, Node and Edge toolchain. Database suites use a disposable PGlite server, and provider and mail integration tests use controlled fixtures. No live SMTP or provider calls were made.
+
+| Command | Exit | Passed | Failed | Skipped |
+|---|---:|---:|---:|---:|
+| `npm run test:isolated` | 0 | 21 | 0 | 0 |
+| `npm run test:e2e:isolated` with headless Edge and loopback ports 39848–39849 | 0 | 1 | 0 | 0 |
+| `npm run test:unit` | 0 | 8 | 0 | 0 |
+| `npx prisma validate`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | 0 each | — | — | — |
+
+The browser journey covers invitation issuance, activation, QR enrollment, recovery-code login and an explanatory Persian rule preview. Isolated API suites cover invitation expiry, revocation and concurrent acceptance, verification and reset replay, MFA gating, atomic recovery-code consumption, scoped connection/source access, observation idempotency, null versus zero metrics and derived archive revocation. An earlier parallel PGlite run exposed multiplexed responses across test files. The isolated harness now runs suites sequentially while concurrency cases still send concurrent requests within their own suites.

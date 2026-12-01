@@ -14,7 +14,15 @@ import {
   Res,
   UnauthorizedException,
 } from "@nestjs/common";
-import { IsEmail, IsString, MaxLength } from "class-validator";
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+} from "class-validator";
+import { Prisma } from "@prisma/client";
+import { consumeFactor } from "./mfa";
 import type { Request, Response } from "express";
 import { digestToken, issueToken, verifyPassword } from "./credentials";
 import { Database } from "./database";
@@ -38,6 +46,10 @@ class LoginDto {
   @IsString()
   @MaxLength(1024)
   password!: string;
+
+  @IsOptional()
+  @Matches(/^(?:[0-9]{6}|[A-Za-z0-9_-]{22})$/u)
+  factor?: string;
 }
 
 @Controller("sessions")
@@ -52,7 +64,7 @@ export class SessionsController {
   async login(
     @Body() body: LoginDto,
     @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
+    @Res() response: Response,
   ) {
     this.access.requireOrigin(request);
     const email = body.email.trim().toLowerCase();
@@ -113,35 +125,71 @@ export class SessionsController {
         if (!(error instanceof UnauthorizedException)) throw error;
         return undefined;
       });
-    await this.db.$transaction(async (transaction) => {
-      if (previous?.userId === user.id) {
-        await transaction.session.updateMany({
-          where: { id: previous.id, userId: user.id },
-          data: { revokedAt: now },
-        });
-      }
-      const session = await transaction.session.create({
-        data: {
-          userId: user.id,
-          tokenDigest: token.digest,
-          expiresAt: new Date(now.getTime() + lifetime),
+    const authenticated = await this.db
+      .$transaction(
+        async (transaction) => {
+          const current = await transaction.user.findFirst({
+            where: {
+              id: user.id,
+              passwordHash: user.passwordHash,
+              disabledAt: null,
+              verifiedAt: { not: null },
+            },
+            select: { mfaCredential: { select: { enabledAt: true } } },
+          });
+          if (!current) throw new UnauthorizedException();
+          if (current.mfaCredential?.enabledAt) {
+            if (!body.factor) return false;
+            if (!(await consumeFactor(transaction, user.id, body.factor)))
+              throw new UnauthorizedException();
+          }
+          if (previous?.userId === user.id) {
+            await transaction.session.updateMany({
+              where: { id: previous.id, userId: user.id },
+              data: { revokedAt: now },
+            });
+          }
+          const session = await transaction.session.create({
+            data: {
+              userId: user.id,
+              tokenDigest: token.digest,
+              expiresAt: new Date(now.getTime() + lifetime),
+            },
+            select: { id: true },
+          });
+          await transaction.auditEvent.create({
+            data: {
+              actorId: user.id,
+              action: "session.created",
+              objectType: "session",
+              objectId: session.id,
+              correlationId: String(response.getHeader("x-correlation-id")),
+            },
+          });
+          return true;
         },
-        select: { id: true },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      )
+      .catch((error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === "P2034"
+        )
+          throw new UnauthorizedException();
+        throw error;
       });
-      await transaction.auditEvent.create({
-        data: {
-          actorId: user.id,
-          action: "session.created",
-          objectType: "session",
-          objectId: session.id,
-          correlationId: String(response.getHeader("x-correlation-id")),
-        },
-      });
-    });
+    if (!authenticated) {
+      response
+        .header("Cache-Control", "no-store")
+        .status(202)
+        .json({ mfaRequired: true });
+      return;
+    }
     response.cookie(cookieName, token.value, {
       ...cookieOptions,
       maxAge: lifetime,
     });
+    response.status(204).end();
   }
 
   @Get()

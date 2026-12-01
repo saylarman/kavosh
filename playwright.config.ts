@@ -1,3 +1,7 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomBytes } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 import { readPort } from "./packages/config/env";
 
@@ -25,8 +29,18 @@ if (
   );
 }
 
+if (authenticated && !process.env.KAVOSH_TEST_MAIL_CAPTURE) {
+  process.env.KAVOSH_TEST_MAIL_CAPTURE = mkdtempSync(
+    join(tmpdir(), "kavosh-test-mail-"),
+  );
+}
+if (authenticated && !process.env.KAVOSH_CREDENTIAL_KEY) {
+  process.env.KAVOSH_CREDENTIAL_KEY = randomBytes(32).toString("hex");
+}
+
 export default defineConfig({
   testDir: "./tests/e2e",
+  globalTeardown: authenticated ? "./tests/support/clear-mail.mjs" : undefined,
   testMatch: authenticated ? "identity.spec.ts" : "entry.spec.ts",
   use: { baseURL: url, channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL },
   webServer:
@@ -37,6 +51,9 @@ export default defineConfig({
             url: apiOrigin + "/api/v1/health/ready",
             env: {
               DATABASE_URL: database,
+              NODE_ENV: "test",
+              KAVOSH_TEST_MAIL_CAPTURE: process.env.KAVOSH_TEST_MAIL_CAPTURE!,
+              KAVOSH_CREDENTIAL_KEY: process.env.KAVOSH_CREDENTIAL_KEY!,
               PUBLIC_ORIGIN: url,
               PORT: String(apiPort),
               HOST: "127.0.0.1",

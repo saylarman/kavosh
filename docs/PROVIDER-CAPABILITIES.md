@@ -13,3 +13,23 @@ Evaluate setup, source resolution, metadata, text, media, metrics, screenshots, 
 - Telegram documents update retention, chat methods, file retrieval and webhook verification. [Telegram Bot API](https://core.telegram.org/bots/api)
 - MTProto clients need their own API ID. Telegram publishes content licensing and AI restrictions that extend to deployment of AI technology. Keep Telegram-derived content excluded from AI processing until applicability and authorization are resolved in the required platform review. [Creating a Telegram application](https://core.telegram.org/api/obtaining_api_id), [Telegram API terms](https://core.telegram.org/api/terms)
 - Meta documents Instagram Login and its permission model. The adapter will request the minimum applicable permissions after a review of the target account types and actions. [Meta Instagram API changelog](https://developers.facebook.com/docs/instagram/platform/instagram-api/changelog/)
+
+## Collection capability qualification
+
+The Telegram connection probe uses the official `getMe` endpoint. A source access check resolves a public username with `getChat` and checks the bot's own administrator membership with `getChatMember`. The app stores the result and invalidates it if the credential changes or the connection is disconnected. Provider observations still require a separately authorized collector. [Telegram Bot API](https://core.telegram.org/bots/api#getme)
+
+| Capability | Telegram Bot API | Authorized MTProto | Instagram API |
+|---|---|---|---|
+| Profile metadata | CONDITIONAL | UNVERIFIED | UNVERIFIED |
+| Biography and description | CONDITIONAL | UNVERIFIED | UNVERIFIED |
+| Profile image | CONDITIONAL | UNVERIFIED | UNVERIFIED |
+| Content text | CONDITIONAL, future eligible updates | UNVERIFIED | UNVERIFIED |
+| Media | CONDITIONAL, eligible file and access policy | UNVERIFIED | UNVERIFIED |
+| View counts | UNVERIFIED | UNVERIFIED | UNVERIFIED |
+| Engagement metrics | CONDITIONAL, selected administrator reaction subscriptions | UNVERIFIED | UNVERIFIED |
+| Historical content | UNAVAILABLE for arbitrary Bot API history | UNVERIFIED | UNVERIFIED |
+| Evidence capture | UNAVAILABLE through the Bot API | UNVERIFIED | UNVERIFIED |
+| Channel access | CONDITIONAL, bot membership and product administrator gate | UNVERIFIED | UNAVAILABLE as a Telegram capability |
+| Group access | CONDITIONAL, only authorized eligible bot access | UNVERIFIED | UNAVAILABLE as a Telegram capability |
+
+Conditional entries describe documented interface possibilities. The current implementation qualifies account identity and source membership only. The automated test adapter uses synthetic fixtures. Live production capability and permission behavior remain unverified.
