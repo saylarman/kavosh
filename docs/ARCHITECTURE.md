@@ -45,3 +45,18 @@ Retention is organization-scoped and must cover database, object storage, search
 | 10 | Reports and notifications |
 | 11 | Security and privacy closure |
 | 12 | Deployment and acceptance |
+
+## Initial permission design
+
+| Operation | Scope predicate | Additional check |
+|---|---|---|
+| Manage organization settings | Membership in the selected organization | Organization permission |
+| Manage team settings | Team belongs to selected organization | Applicable organization or team permission |
+| Read an organization-visible object | Object belongs to selected organization | Current membership and object read permission |
+| Read a team-visible object | Object belongs to selected organization and assigned team | Current team membership or explicit object grant |
+| Read a personal object | Object belongs to selected organization | Ownership or explicit object grant |
+| List or revoke sessions | Session belongs to authenticated user | Active session and exact origin on mutations |
+| Authorize a queued operation | Record still belongs to original tenant and accessible scope | Current actor, permission, and provider access |
+| Run platform operations | Platform operation scope | Explicit platform entitlement and separate content grants |
+
+For the first local development iteration, services bind to loopback and infrastructure uses local credentials. A production-like ingress and release qualification are tracked in Phase 12. Password checks use scrypt, opaque session tokens are stored as SHA-256 digests, and session operations require verified, enabled users. Phase 01 still needs MFA, recovery, provisioning, email workflows and cross-tenant acceptance before use.

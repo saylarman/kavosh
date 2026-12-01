@@ -1,0 +1,148 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Organization {
+  id          String       @id @default(uuid()) @db.Uuid
+  slug        String       @unique
+  name        String
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  teams       Team[]
+  memberships Membership[]
+  roles       Role[]
+  invitations Invitation[]
+  auditEvents AuditEvent[]
+}
+
+model Team {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String          @db.Uuid
+  name           String
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  members        TeamMembership[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, name])
+}
+
+model User {
+  id              String       @id @default(uuid()) @db.Uuid
+  email           String       @unique
+  passwordHash    String?
+  verifiedAt      DateTime?    @db.Timestamptz(3)
+  disabledAt      DateTime?    @db.Timestamptz(3)
+  platformAdmin   Boolean      @default(false)
+  createdAt       DateTime     @default(now()) @db.Timestamptz(3)
+  memberships     Membership[]
+  sessions        Session[]
+  auditEvents     AuditEvent[]
+}
+
+model Membership {
+  organizationId String           @db.Uuid
+  userId         String           @db.Uuid
+  roleId         String           @db.Uuid
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  user           User             @relation(fields: [userId], references: [id])
+  role           Role             @relation(fields: [organizationId, roleId], references: [organizationId, id])
+  teams          TeamMembership[]
+
+  @@id([organizationId, userId])
+  @@index([userId])
+}
+
+model TeamMembership {
+  organizationId String     @db.Uuid
+  teamId         String     @db.Uuid
+  userId         String     @db.Uuid
+  roleId         String     @db.Uuid
+  team           Team       @relation(fields: [organizationId, teamId], references: [organizationId, id])
+  membership     Membership @relation(fields: [organizationId, userId], references: [organizationId, userId])
+  role           Role       @relation(fields: [organizationId, roleId], references: [organizationId, id])
+
+  @@id([organizationId, teamId, userId])
+  @@index([organizationId, userId])
+}
+
+model Role {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @db.Uuid
+  name           String
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  permissions    RolePermission[]
+  memberships    Membership[]
+  teamMembers    TeamMembership[]
+  invitations    Invitation[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, name])
+}
+
+model Permission {
+  key   String           @id
+  roles RolePermission[]
+}
+
+model RolePermission {
+  organizationId String     @db.Uuid
+  roleId         String     @db.Uuid
+  permissionKey  String
+  role           Role       @relation(fields: [organizationId, roleId], references: [organizationId, id])
+  permission     Permission @relation(fields: [permissionKey], references: [key])
+
+  @@id([organizationId, roleId, permissionKey])
+}
+
+model Invitation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  roleId         String       @db.Uuid
+  email          String
+  tokenDigest    String       @unique
+  expiresAt      DateTime     @db.Timestamptz(3)
+  acceptedAt     DateTime?    @db.Timestamptz(3)
+  revokedAt      DateTime?    @db.Timestamptz(3)
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  role           Role         @relation(fields: [organizationId, roleId], references: [organizationId, id])
+
+  @@index([organizationId, email])
+}
+
+model Session {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  tokenDigest String    @unique
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+  user        User      @relation(fields: [userId], references: [id])
+
+  @@index([userId, revokedAt])
+}
+
+model AuditEvent {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String?       @db.Uuid
+  actorId        String?       @db.Uuid
+  action         String
+  objectType     String
+  objectId       String?
+  correlationId  String        @db.Uuid
+  occurredAt     DateTime      @default(now()) @db.Timestamptz(3)
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  actor          User?         @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, occurredAt])
+}
+
+model LoginRateBucket {
+  key       String   @id
+  windowEnd DateTime @db.Timestamptz(3)
+  attempts  Int      @default(1)
+
+  @@index([windowEnd])
+}

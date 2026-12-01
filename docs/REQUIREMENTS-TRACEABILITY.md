@@ -30,31 +30,31 @@ An em dash means evidence is pending. Implementation, verification, and integrat
 | KAV-01-007 | All | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-01-008 | All | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-01-009 | All | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-02-001 | 00 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-02-002 | 00 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-02-003 | 00 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-02-004 | 00 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-02-005 | 00 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-03-001 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
+| KAV-02-001 | 00 | — | — | — | — | — | — | — | docs/IMPLEMENTATION-STATUS.md; 0da1fde | Implemented | Verified inventory | N/A | VERIFIED |
+| KAV-02-002 | 00 | — | — | — | — | Design matrix | — | — | docs/ARCHITECTURE.md; docs/PROVIDER-CAPABILITIES.md; docs/ACCEPTANCE.md | Partial | Pending | Pending | PARTIAL |
+| KAV-02-003 | 00 | compose.yaml | Toolchain and CI | Health smoke test | Entry smoke test | — | — | tests/ | package.json; .github/workflows/verify.yml | Partial | Build, browser and API smoke tests passed | Native Compose pending | PARTIAL |
+| KAV-02-004 | 00 | — | — | — | — | — | — | — | docs/ARCHITECTURE.md | Implemented | Documented | N/A | IMPLEMENTED |
+| KAV-02-005 | 00 | — | — | — | — | — | — | — | 0da1fde predates application sources | Implemented | Verified commit order | N/A | VERIFIED |
+| KAV-03-001 | 01 | prisma/schema.prisma; identity migration | Database adapter | — | — | Tenant-scoped membership constraints | — | Pending | prisma/ | Partial | SQL applied in PGlite | Pending | PARTIAL |
 | KAV-03-002 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-03-003 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-03-004 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
+| KAV-03-004 | 01 | Organization and team membership | Membership scope projection | GET /api/v1/sessions/scopes | /management; /review | Scope results are restricted to session user | — | Browser smoke; HTTP integration | apps/web/app/workspace.tsx | Partial | Navigation and scoped API tested independently | Native end-to-end pending | PARTIAL |
 | KAV-03-005 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-03-006 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-03-007 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-03-008 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
+| KAV-03-006 | 01 | Identity tenant foreign keys | Membership projection | GET /api/v1/sessions/scopes | — | Queries by authenticated user and tenant-scoped relations | — | tests/integration/sessions.test.mjs | apps/api/src/identity/sessions.ts | Partial | Verified for session scope in PGlite | Native PostgreSQL pending | PARTIAL |
+| KAV-03-007 | 01 | Identity migration | Credential hashing and session lifecycle | /api/v1/sessions | /sessions | Owner scope and disabled-user enforcement | Session audit events | tests/unit/credentials.test.mjs; tests/integration/sessions.test.mjs | apps/api/src/identity/ | Partial | Credential and session integration tests passed in PGlite | Pending | PARTIAL |
+| KAV-03-008 | 01 | Session | Session lifecycle | /api/v1/sessions | /sessions | Secure HttpOnly cookie and exact-origin checks | Session audit events | tests/integration/sessions.test.mjs | apps/api/src/identity/sessions.ts | Implemented | Cookie flags, origin and revocation tested in PGlite | Native browser login pending | IMPLEMENTED |
 | KAV-03-009 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-03-010 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-03-011 | 01 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
+| KAV-03-011 | 01 | Identity migration | Session lifecycle | /api/v1/sessions | — | Owner and membership scope | — | tests/integration/sessions.test.mjs | Owner, cross-tenant scope and revocation tests authored | Partial | Owner, cross-tenant scope and revocation passed in PGlite; privilege escalation tests pending | Pending | PARTIAL |
 | KAV-04-001 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-04-002 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-04-003 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-04-004 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-04-005 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-04-006 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-04-007 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
+| KAV-04-007 | 02 | — | — | — | — | — | — | — | docs/PROVIDER-CAPABILITIES.md with first-party sources | Partial | Documentation reviewed | N/A | PARTIAL |
 | KAV-04-008 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
-| KAV-04-009 | 02 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
+| KAV-04-009 | 02 | — | — | — | — | Authorized sandbox accounts required | — | Live acceptance pending | docs/PROVIDER-CAPABILITIES.md | Pending | Pending | Blocked: authorized accounts and credentials | BLOCKED |
 | KAV-05-001 | 03 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-05-002 | 03 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
 | KAV-05-003 | 03 | — | — | — | — | — | — | — | — | Pending | Pending | Pending | NOT_STARTED |
