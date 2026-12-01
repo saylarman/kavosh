@@ -4,7 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "../../apps/api/src/identity/credentials";
 
-test("an authenticated manager creates a team through the Persian workspace", async ({
+test("an authenticated administrator manages teams, organizations and roles in the Persian workspace", async ({
   page,
 }) => {
   const connectionString = process.env.KAVOSH_TEST_DATABASE_URL;
@@ -23,7 +23,12 @@ test("an authenticated manager creates a team through the Persian workspace", as
         data: { organizationId: org.id, name: "Manager" },
       });
       const user = await transaction.user.create({
-        data: { email, passwordHash, verifiedAt: new Date() },
+        data: {
+          email,
+          passwordHash,
+          verifiedAt: new Date(),
+          platformAdmin: true,
+        },
       });
       await transaction.permission.upsert({
         where: { key: "workspace.manage" },
@@ -62,6 +67,36 @@ test("an authenticated manager creates a team through the Persian workspace", as
     expect(
       await db.auditEvent.count({
         where: { action: "team.created", organization: { slug: id } },
+      }),
+    ).toBe(1);
+    const renamedTeam = team + " ویرایش";
+    const teamRow = page.getByRole("listitem").filter({ hasText: team });
+    await teamRow.getByLabel("ویرایش نام تیم").fill(renamedTeam);
+    await teamRow.getByRole("button", { name: "ذخیره نام تیم" }).click();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: renamedTeam }),
+    ).toBeVisible();
+    const slug = "browser-" + id;
+    await page.getByLabel("نام سازمان جدید").fill("سازمان جدید");
+    await page.getByLabel("شناسه لاتین سازمان").fill(slug);
+    await page.getByRole("button", { name: "ایجاد سازمان" }).click();
+    await expect(page.getByLabel("نام فعلی سازمان")).toHaveValue("سازمان جدید");
+    await page.getByLabel("نام فعلی سازمان").fill("سازمان ویرایش‌شده");
+    await page.getByRole("button", { name: "ذخیره نام سازمان" }).click();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "نام سازمان به‌روزرسانی شد." }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "نمایش اعضای سازمان" }).click();
+    await page.getByLabel("نام نقش جدید").fill("نقش سفارشی");
+    await page.getByRole("button", { name: "ایجاد نقش" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "نقش سازمانی ایجاد شد." }),
+    ).toBeVisible();
+    expect(
+      await db.auditEvent.count({
+        where: { action: "role.created", organization: { slug } },
       }),
     ).toBe(1);
   } finally {

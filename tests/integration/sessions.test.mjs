@@ -196,6 +196,102 @@ test(
       1,
     );
 
+    const organizationRequest = (path, cookie, method = "GET", data) =>
+      fetch(base + "/organizations" + path, {
+        method,
+        headers: { cookie, origin, "content-type": "application/json" },
+        body: data ? JSON.stringify(data) : undefined,
+      });
+    const newOrganization = {
+      slug: "new-" + randomUUID(),
+      name: "سازمان جدید",
+    };
+    assert.equal(
+      (await organizationRequest("", cookies[0], "POST", newOrganization))
+        .status,
+      403,
+    );
+    await db.user.update({
+      where: { id: accounts[0].id },
+      data: { platformAdmin: true },
+    });
+    assert.equal(
+      (
+        await organizationRequest(
+          "/" + second.organization.id + "/members",
+          cookies[0],
+        )
+      ).status,
+      403,
+    );
+    const orgResponse = await organizationRequest(
+      "",
+      cookies[0],
+      "POST",
+      newOrganization,
+    );
+    assert.equal(orgResponse.status, 201);
+    const createdOrg = await orgResponse.json();
+    assert.equal(
+      (
+        await organizationRequest("/" + createdOrg.id, cookies[1], "PATCH", {
+          name: "Denied",
+        })
+      ).status,
+      403,
+    );
+    const renamed = await organizationRequest(
+      "/" + createdOrg.id,
+      cookies[0],
+      "PATCH",
+      { name: "سازمان ویرایش‌شده" },
+    );
+    assert.equal(renamed.status, 200);
+    assert.equal((await renamed.json()).name, "سازمان ویرایش‌شده");
+    const roster = await organizationRequest(
+      "/" + createdOrg.id + "/members",
+      cookies[0],
+    );
+    assert.equal(roster.status, 200);
+    const { roles } = await roster.json();
+    assert.equal(roles.length, 4);
+    const reviewer = roles.find((role) => role.name === "Reviewer");
+    await db.membership.create({
+      data: {
+        organizationId: createdOrg.id,
+        userId: accounts[1].id,
+        roleId: reviewer.id,
+      },
+    });
+    const assignment =
+      "/" + createdOrg.id + "/members/" + accounts[1].id + "/role";
+    assert.equal(
+      (
+        await organizationRequest(assignment, cookies[0], "PATCH", {
+          roleId: second.role.id,
+        })
+      ).status,
+      403,
+    );
+    const viewer = roles.find((role) => role.name === "Read-only viewer");
+    assert.equal(
+      (
+        await organizationRequest(assignment, cookies[0], "PATCH", {
+          roleId: viewer.id,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      await db.auditEvent.count({
+        where: {
+          organizationId: createdOrg.id,
+          action: "membership.role_changed",
+        },
+      }),
+      1,
+    );
+
     const [secondSession] = await (await sessionList(cookies[1])).json();
     const revokeAs = (cookie, id) =>
       fetch(base + "/sessions/" + id, {

@@ -1,11 +1,11 @@
 # Implementation status
 
-Release readiness is **NOT READY**. The original prompt and all 157 original IDs are preserved. Revision 02 adds 30 section-level IDs with their underlying clauses retained verbatim in the master catalog. The [traceability matrix](REQUIREMENTS-TRACEABILITY.md) and [remediation backlog](REMEDIATION-BACKLOG.md) track remaining work.
+Release readiness is **NOT READY**. The original prompt and all 157 original IDs are preserved. Revision 02 added 30 section-level IDs with their underlying clauses retained verbatim. Revision 03 added the continuous execution requirement KAV-18-001. The [traceability matrix](REQUIREMENTS-TRACEABILITY.md) and [remediation backlog](REMEDIATION-BACKLOG.md) track remaining work.
 
 | Phase | Implementation | Verification | Integration |
 |---|---|---|---|
 | 00 | PARTIAL. Native PowerShell tooling and container-free CI, npm workspaces, API readiness, filesystem storage adapter and BullMQ probe. | PARTIAL. Windows filesystem, source checks and isolated API checks passed. | BLOCKED for unconfigured native PostgreSQL and Redis. Backup, recovery, storage integration and full local runtime remain open. |
-| 01 | PARTIAL. Session controls, permission-scoped organization/team contexts and audited team creation and listing. | PARTIAL. Isolated HTTP integration and authenticated browser team creation passed. | PARTIAL. Management flow uses existing identity schema and browser UI. Native acceptance and remaining account lifecycle, roles and MFA are pending. |
+| 01 | PARTIAL. Session controls, permission-scoped contexts, audited organization creation and rename, team creation and rename, member listing and custom role creation and assignment. | PARTIAL. Isolated HTTP integration and authenticated browser team creation passed. | PARTIAL. Management flow uses existing identity schema and browser UI. Native acceptance and remaining account lifecycle, team membership and archival, organization settings and lifecycle, role editing, and MFA are pending. |
 | 02 | PENDING. Provider constraints documented. | PENDING. | BLOCKED for live Telegram and Instagram credentials. |
 | 03–12 | PENDING. | PENDING. | PENDING. |
 
@@ -14,3 +14,9 @@ The supported local runtime is native Windows. ADR 004 supersedes earlier local 
 This checkpoint uses the existing identity migration. New endpoints are `GET /api/v1/health/ready` and `GET / POST /api/v1/organizations/:organizationId/teams`. The Persian management page lists and creates teams only after the backend checks current organization membership and the explicit organization role permission. Team creation records a correlated audit event in the same transaction. The isolated test checks cross-tenant read/write denial and behavior without the permission.
 
 See [test evidence](TEST-EVIDENCE.md) for exact commands, outcomes, and limitations. The next dependency-ordered work is native service acceptance and the remaining Phase 01 identity administration and authentication flows.
+
+## Revision 03 continuation state
+
+Started from clean checkpoint `f2417b4`. This batch uses the existing identity migration and adds organization creation and rename, organization members, custom roles and role assignment, and team rename in `/management`. New organizations provision four role records and give the creator a separate explicit organization membership. Platform administration alone grants no member or content access. Role mutation rejects self-assignment, foreign tenant roles and permissions outside the acting membership. Changes and audit events share a serializable transaction.
+
+Native environment discovery again found no configured application environment or PostgreSQL utilities. See the Native Windows setup for provisioning dedicated databases and an authorized Redis service. Isolated verification does not close either native gate. The next local work is invitation issue, revoke and atomic acceptance with an authorized delivery path, followed by verified password reset, TOTP and recovery codes. Continue with team membership and role administration before provider connection management.

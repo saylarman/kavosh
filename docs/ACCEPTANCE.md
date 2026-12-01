@@ -192,3 +192,7 @@ Each master requirement has a gate below. A gate passes only when every applicab
 - [ ] **KAV-17-028** Verify all applicable clauses in Revision 02, section 28 (Git and checkpoint discipline).
 - [ ] **KAV-17-029** Verify all applicable clauses in Revision 02, section 29 (Required checkpoint report).
 - [ ] **KAV-17-030** Verify all applicable clauses in Revision 02, section 30 (Immediate execution instructions).
+
+## Revision 03 gate
+
+- [ ] **KAV-18-001** Verify coherent functional batches, continued implementation across independent dependencies, and a documented continuation state where needed.

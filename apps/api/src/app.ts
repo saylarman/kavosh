@@ -3,6 +3,7 @@ import { ApiExceptionFilter } from "./api-exception-filter";
 import { Database } from "./identity/database";
 import { SessionsController } from "./identity/sessions";
 import { SessionAccess } from "./identity/session-access";
+import { OrganizationsController } from "./identity/organizations";
 import { TeamsController } from "./identity/teams";
 import {
   Controller,
@@ -36,7 +37,12 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, SessionsController, TeamsController],
+  controllers: [
+    HealthController,
+    SessionsController,
+    TeamsController,
+    OrganizationsController,
+  ],
   providers: [Database, SessionAccess],
 })
 class AppModule {}

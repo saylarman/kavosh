@@ -13,3 +13,16 @@ Starting checkpoint was `94bbedb`, with a clean tree. The verification host ran 
 | `node dist/verify-dev-supervisor.mjs` | 0 | — | — | — | Local loopback API liveness, Persian web startup, and PowerShell stop passed using the Windows supervisor without a worker. Database readiness was verified separately against PGlite. |
 
 All PowerShell scripts passed PowerShell parser validation. Native PostgreSQL migration, restart/persistence, native authenticated suite, backup/restore and Redis compatibility checks await provisioned services. PGlite results cover isolated tests only. Browser artifacts are emitted through Playwright's local test-results directory when configured.
+
+## Revision 03 execution
+
+Starting checkpoint was `f2417b4` with a clean tree. The native inventory again reported Windows ARM64 build 26200, PowerShell 7.6.9, Node.js 24.19.0, npm 12.2.1, Edge, no PostgreSQL tools in the probed paths, and no configured `.env`. Native PostgreSQL, Redis and provider acceptance remain open.
+
+Organization and role tests use the existing Prisma schema, synthetic identities and a disposable PGlite database. They cover platform permission to create an organization without cross-tenant read privileges, organization rename, default roles, tenant-bound role assignment, and transactional auditing. The browser test covers organization, team and custom role changes through the Persian management UI.
+
+| Command | Exit | Passed | Failed | Skipped |
+|---|---:|---:|---:|---:|
+| `npm run test:isolated` | 0 | 2 | 0 | 0 |
+| `npm run test:e2e:isolated` using Edge and loopback ports 39834–39835 | 0 | 1 | 0 | 0 |
+| `npm run test:unit` | 0 | 5 | 0 | 0 |
+| `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | 0 each | — | — | — |

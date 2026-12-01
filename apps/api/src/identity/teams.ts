@@ -8,6 +8,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   Res,
@@ -16,17 +17,8 @@ import { Prisma } from "@prisma/client";
 import { IsString, Matches, MaxLength } from "class-validator";
 import type { Request, Response } from "express";
 import { Database } from "./database";
+import { organizationMembership } from "./organizations";
 import { SessionAccess } from "./session-access";
-
-const permission = "workspace.manage";
-
-function authorization(userId: string): Prisma.MembershipWhereInput {
-  return {
-    userId,
-    user: { disabledAt: null, verifiedAt: { not: null } },
-    role: { permissions: { some: { permissionKey: permission } } },
-  };
-}
 
 class CreateTeamDto {
   @IsString()
@@ -52,7 +44,9 @@ export class TeamsController {
     const organization = await this.database.organization.findFirst({
       where: {
         id: organizationId,
-        memberships: { some: authorization(userId) },
+        memberships: {
+          some: organizationMembership(userId, "workspace.manage"),
+        },
       },
       select: {
         teams: {
@@ -73,6 +67,27 @@ export class TeamsController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
+    return this.save(organizationId, input, request, response);
+  }
+
+  @Patch(":teamId")
+  async rename(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("teamId", ParseUUIDPipe) teamId: string,
+    @Body() input: CreateTeamDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.save(organizationId, input, request, response, teamId);
+  }
+
+  private async save(
+    organizationId: string,
+    input: CreateTeamDto,
+    request: Request,
+    response: Response,
+    teamId?: string,
+  ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
     try {
@@ -81,20 +96,30 @@ export class TeamsController {
           const organization = await transaction.organization.findFirst({
             where: {
               id: organizationId,
-              memberships: { some: authorization(userId) },
+              memberships: {
+                some: organizationMembership(userId, "workspace.manage"),
+              },
             },
             select: { id: true },
           });
           if (!organization) throw new ForbiddenException();
-          const team = await transaction.team.create({
-            data: { organizationId: organization.id, name: input.name.trim() },
-            select: { id: true, name: true },
-          });
+          const name = input.name.trim();
+          const projection = { id: true, name: true } as const;
+          const team = teamId
+            ? await transaction.team.update({
+                where: { organizationId_id: { organizationId, id: teamId } },
+                data: { name },
+                select: projection,
+              })
+            : await transaction.team.create({
+                data: { organizationId, name },
+                select: projection,
+              });
           await transaction.auditEvent.create({
             data: {
               organizationId: organization.id,
               actorId: userId,
-              action: "team.created",
+              action: teamId ? "team.renamed" : "team.created",
               objectType: "team",
               objectId: team.id,
               correlationId: String(response.getHeader("x-correlation-id")),
@@ -117,6 +142,11 @@ export class TeamsController {
       ) {
         throw new ConflictException("Concurrent change. Reload and retry.");
       }
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2025"
+      )
+        throw new ForbiddenException();
       throw error;
     }
   }

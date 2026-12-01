@@ -1779,3 +1779,7 @@ Keep all externally blocked requirements visible in the cumulative backlog.
 The final platform must be standalone, secure, multi-tenant, Persian-first, responsive, fully functional and capable of native Windows development and testing without Docker.
 
 Start implementation immediately.
+
+## Revision 03 — Continuous implementation
+
+- **KAV-18-001** Deliver larger, dependency-ordered batches that include persistence, backend, frontend, authorization and tests. Continue independent work across infrastructure or provider blockers. Record verified evidence and, if execution limits require a checkpoint, record the exact continuation state without implying background execution.

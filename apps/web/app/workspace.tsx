@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { OrganizationAdministration } from "./organization-administration";
 import { OrganizationTeams } from "./organization-teams";
 import { useEffect, useState } from "react";
 
@@ -21,11 +22,20 @@ function canManage(role: Role) {
   );
 }
 
+function canManageMembers(role: Role) {
+  return role.permissions.some(
+    ({ permissionKey }) => permissionKey === "membership.manage",
+  );
+}
+
 export function Workspace({ management }: { management: boolean }) {
   const title = management ? "فضای مدیریت" : "فضای بررسی";
   const [view, setView] = useState<View>({ status: "loading" });
   const [organizationId, setOrganizationId] = useState("");
   const [teamId, setTeamId] = useState("");
+
+  const [revision, setRevision] = useState(0);
+  const [allowCreate, setAllowCreate] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,13 +52,21 @@ export function Workspace({ management }: { management: boolean }) {
         if (!response.ok) throw new Error("Scope lookup failed");
         const scopes: Scope[] = await response.json();
         setView({ status: "ready", scopes });
+        if (management) {
+          const permission = await fetch(
+            "/api/v1/organizations/creation-access",
+            { signal: controller.signal, cache: "no-store" },
+          );
+          if (permission.ok)
+            setAllowCreate((await permission.json()).allowed === true);
+        }
       } catch {
         if (!controller.signal.aborted) setView({ status: "error" });
       }
     }
     void load();
     return () => controller.abort();
-  }, []);
+  }, [management, revision]);
 
   const available =
     view.status === "ready"
@@ -56,6 +74,7 @@ export function Workspace({ management }: { management: boolean }) {
           (scope) =>
             !management ||
             canManage(scope.role) ||
+            canManageMembers(scope.role) ||
             scope.teams.some(({ role }) => canManage(role)),
         )
       : [];
@@ -68,7 +87,10 @@ export function Workspace({ management }: { management: boolean }) {
     ) ?? [];
   const selectedTeam =
     teams.find(({ team }) => team.id === teamId) ??
-    (management && selected && !canManage(selected.role)
+    (management &&
+    selected &&
+    !canManage(selected.role) &&
+    !canManageMembers(selected.role)
       ? teams[0]
       : undefined);
 
@@ -85,13 +107,47 @@ export function Workspace({ management }: { management: boolean }) {
       {view.status === "error" && (
         <p role="alert">دریافت دسترسی‌ها ممکن نشد.</p>
       )}
-      {view.status === "ready" && !selected && (
+      {view.status === "ready" && !selected && !allowCreate && (
         <p>
           {management
             ? "مجوز دسترسی به فضای مدیریت را ندارید."
             : "عضویت سازمانی فعالی ندارید."}
         </p>
       )}
+      {management &&
+        view.status === "ready" &&
+        (allowCreate ||
+          (selected &&
+            !selectedTeam &&
+            (canManage(selected.role) || canManageMembers(selected.role)))) && (
+          <OrganizationAdministration
+            key={selected?.organization.id ?? "new"}
+            organization={
+              selected &&
+              !selectedTeam &&
+              (canManage(selected.role) || canManageMembers(selected.role))
+                ? selected.organization
+                : undefined
+            }
+            allowCreate={allowCreate}
+            allowRename={selected ? canManage(selected.role) : false}
+            permissionKeys={
+              selected?.role.permissions.map(
+                ({ permissionKey }) => permissionKey,
+              ) ?? []
+            }
+            allowMembers={
+              selected?.role.permissions.some(
+                ({ permissionKey }) => permissionKey === "membership.manage",
+              ) ?? false
+            }
+            onChanged={(id) => {
+              setOrganizationId(id);
+              setTeamId("");
+              setRevision((value) => value + 1);
+            }}
+          />
+        )}
       {selected && (
         <>
           <label>
@@ -116,7 +172,9 @@ export function Workspace({ management }: { management: boolean }) {
               value={selectedTeam?.team.id ?? ""}
               onChange={(event) => setTeamId(event.target.value)}
             >
-              {(!management || canManage(selected.role)) && (
+              {(!management ||
+                canManage(selected.role) ||
+                canManageMembers(selected.role)) && (
                 <option value="">دامنه سازمان</option>
               )}
               {teams.map(({ team }) => (

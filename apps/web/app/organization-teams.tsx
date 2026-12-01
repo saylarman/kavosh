@@ -33,18 +33,21 @@ export function OrganizationTeams({
     return () => controller.abort();
   }, [endpoint]);
 
-  async function create(event: FormEvent<HTMLFormElement>) {
+  async function save(event: FormEvent<HTMLFormElement>, teamId?: string) {
     event.preventDefault();
     const form = event.currentTarget;
     const name = new FormData(form).get("name");
     setPending(true);
     setMessage("");
     try {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
+      const response = await fetch(
+        teamId ? endpoint + "/" + teamId : endpoint,
+        {
+          method: teamId ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name }),
+        },
+      );
       if (response.status === 409) {
         setMessage("نام تیم تکراری است یا تغییر همزمان رخ داده است.");
         return;
@@ -52,14 +55,14 @@ export function OrganizationTeams({
       if (!response.ok) throw new Error();
       const team = (await response.json()) as Team;
       setTeams((current) =>
-        [...(current ?? []), team].sort((a, b) =>
-          a.name.localeCompare(b.name, "fa"),
+        [...(current ?? []).filter(({ id }) => id !== team.id), team].sort(
+          (a, b) => a.name.localeCompare(b.name, "fa"),
         ),
       );
-      form.reset();
-      setMessage("تیم ایجاد شد.");
+      if (!teamId) form.reset();
+      setMessage(teamId ? "نام تیم به‌روزرسانی شد." : "تیم ایجاد شد.");
     } catch {
-      setMessage("ایجاد تیم ممکن نشد. دسترسی و اتصال را بررسی کنید.");
+      setMessage("ذخیره تیم ممکن نشد. دسترسی و اتصال را بررسی کنید.");
     } finally {
       setPending(false);
     }
@@ -74,13 +77,30 @@ export function OrganizationTeams({
           {teams.length ? (
             <ul>
               {teams.map((team) => (
-                <li key={team.id}>{team.name}</li>
+                <li key={team.id}>
+                  <span>{team.name}</span>
+                  <form onSubmit={(event) => void save(event, team.id)}>
+                    <label>
+                      ویرایش نام تیم{" "}
+                      <input
+                        key={team.name}
+                        name="name"
+                        defaultValue={team.name}
+                        maxLength={100}
+                        required
+                      />
+                    </label>
+                    <button type="submit" disabled={pending}>
+                      ذخیره نام تیم
+                    </button>
+                  </form>
+                </li>
               ))}
             </ul>
           ) : (
             <p>تیمی ثبت نشده است.</p>
           )}
-          <form onSubmit={create}>
+          <form onSubmit={(event) => void save(event)}>
             <label>
               نام تیم <input name="name" required maxLength={100} />
             </label>
