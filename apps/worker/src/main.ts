@@ -1,33 +1,42 @@
 import { Worker } from "bullmq";
+import { readRedisConnection } from "../../../packages/config/redis";
 
-const endpoint = new URL(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
-if (endpoint.protocol !== "redis:" && endpoint.protocol !== "rediss:") {
-  throw new Error("REDIS_URL must use redis or rediss");
-}
 const worker = new Worker(
   "kavosh",
-  async (job) => {
-    throw new Error("Unsupported job type: " + job.name);
+  async () => {
+    throw new Error("Unsupported Kavosh job type");
   },
-  {
-    connection: {
-      host: endpoint.hostname,
-      port: Number(endpoint.port || 6379),
-      username: decodeURIComponent(endpoint.username) || undefined,
-      password: decodeURIComponent(endpoint.password) || undefined,
-      tls:
-        endpoint.protocol === "rediss:"
-          ? { servername: endpoint.hostname }
-          : undefined,
-    },
-  },
+  { connection: readRedisConnection(process.env.REDIS_URL) },
 );
-worker.on("error", () => console.error("Queue connection error"));
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => {
-    void worker.close().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
-  });
+
+function log(event: string) {
+  console.log(
+    JSON.stringify({
+      component: "worker",
+      event,
+      at: new Date().toISOString(),
+    }),
+  );
 }
+worker.on("error", () => log("queue.error"));
+worker.on("ready", () => log("queue.ready"));
+
+let closing = false;
+function shutdown() {
+  if (closing) return;
+  closing = true;
+  void worker.close().then(
+    () => {
+      if (process.connected) process.disconnect?.();
+    },
+    () => {
+      process.exitCode = 1;
+      if (process.connected) process.disconnect?.();
+    },
+  );
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const)
+  process.once(signal, shutdown);
+process.on("message", (message) => {
+  if (message === "kavosh:shutdown") shutdown();
+});

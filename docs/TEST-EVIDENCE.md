@@ -1,0 +1,15 @@
+# Native Windows verification evidence
+
+Starting checkpoint was `94bbedb`, with a clean tree. The verification host ran Windows build 26200 on ARM64, PowerShell 7.6.9, Node.js 24.19.0, npm 12.2.1, and headless Edge. The PostgreSQL tools were absent from PATH and the standard install location. A read-only host check found no matching service or listeners on the checked ports. Only `.env.example` was present.
+
+| Command | Exit | Passed | Failed | Skipped | Evidence or blocker |
+|---|---:|---:|---:|---:|---|
+| `pwsh -NoProfile -File scripts/windows/check-environment.ps1` | 0 | — | — | — | Inventory ran. Service and listener probes needed host permissions. |
+| `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | 0 each | — | — | — | Source checks, compiled service entry points and four production web routes. |
+| `npm run test:unit` | 0 | 5 | 0 | 0 | The host run created a temporary NTFS junction and verified it could not be used to cross tenant directories. The restricted sandbox denied junction creation. |
+| `npm run test:isolated` | 0 | 2 | 0 | 0 | Loopback PGlite harness applied the existing migration. Covered readiness, tenant-scoped team listing and creation, exact-origin CSRF checks, permission denial, duplicate names, audit writes and session revocation. |
+| `pwsh -NoProfile -File scripts/windows/test-e2e.ps1` with `KAVOSH_E2E_PORT=39721` | 0 | 2 | 0 | 0 | Headless Edge smoke tests for the Persian entry point, links and session form. |
+| `npm run test:e2e:isolated` with headless Edge and loopback ports 39728–39729 | 0 | 1 | 0 | 0 | A synthetic manager signed in, created a team through the Persian management page, reloaded and found the persisted team. The test also verified the audit event. |
+| `node dist/verify-dev-supervisor.mjs` | 0 | — | — | — | Local loopback API liveness, Persian web startup, and PowerShell stop passed using the Windows supervisor without a worker. Database readiness was verified separately against PGlite. |
+
+All PowerShell scripts passed PowerShell parser validation. Native PostgreSQL migration, restart/persistence, native authenticated suite, backup/restore and Redis compatibility checks await provisioned services. PGlite results cover isolated tests only. Browser artifacts are emitted through Playwright's local test-results directory when configured.

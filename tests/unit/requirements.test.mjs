@@ -33,9 +33,9 @@ test("every source section is preserved in the requirement catalog", async () =>
   const prompt = (await readFile("KAVOSH-MASTER-PROMPT.md", "utf8"))
     .replace(/\r/gu, "")
     .replaceAll("\\_", "_");
-  const requirements = (
-    await readFile("KAVOSH-MASTER-REQUIREMENTS.md", "utf8")
-  ).replace(/\r/gu, "");
+  const requirements = (await readFile("KAVOSH-MASTER-REQUIREMENTS.md", "utf8"))
+    .replace(/\r/gu, "")
+    .split("\n## Revision 02, section 1 ")[0];
   const sourceSections = [
     ...prompt.matchAll(
       /^\d+\\\. (.+)\n\n([\s\S]*?)(?=^\d+\\\. |$(?![\s\S]))/gmu,

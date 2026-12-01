@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   Header,
   HttpCode,
@@ -19,6 +18,7 @@ import { IsEmail, IsString, MaxLength } from "class-validator";
 import type { Request, Response } from "express";
 import { digestToken, issueToken, verifyPassword } from "./credentials";
 import { Database } from "./database";
+import { SessionAccess } from "./session-access";
 
 const cookieName = "__Host-kavosh-session";
 const lifetime = 8 * 60 * 60 * 1000;
@@ -42,36 +42,10 @@ class LoginDto {
 
 @Controller("sessions")
 export class SessionsController {
-  constructor(@Inject(Database) private readonly db: Database) {}
-
-  private requireOrigin(request: Request) {
-    if (
-      !process.env.PUBLIC_ORIGIN ||
-      request.get("origin") !== process.env.PUBLIC_ORIGIN
-    ) {
-      throw new ForbiddenException();
-    }
-  }
-
-  private async authenticate(request: Request) {
-    const value = request
-      .get("cookie")
-      ?.match(
-        /(?:^|;\s*)__Host-kavosh-session=([A-Za-z0-9_-]{43})(?:;|$)/u,
-      )?.[1];
-    if (!value) throw new UnauthorizedException();
-    const session = await this.db.session.findFirst({
-      where: {
-        tokenDigest: digestToken(value),
-        expiresAt: { gt: new Date() },
-        revokedAt: null,
-        user: { disabledAt: null, verifiedAt: { not: null } },
-      },
-      select: { id: true, userId: true },
-    });
-    if (!session) throw new UnauthorizedException();
-    return session;
-  }
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(SessionAccess) private readonly access: SessionAccess,
+  ) {}
 
   @Post()
   @HttpCode(204)
@@ -80,7 +54,7 @@ export class SessionsController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    this.requireOrigin(request);
+    this.access.requireOrigin(request);
     const email = body.email.trim().toLowerCase();
     const now = new Date();
     const windowMs = 60_000;
@@ -133,12 +107,12 @@ export class SessionsController {
       throw new UnauthorizedException();
     }
     const token = issueToken();
-    const previous = await this.authenticate(request).catch(
-      (error: unknown) => {
+    const previous = await this.access
+      .authenticate(request)
+      .catch((error: unknown) => {
         if (!(error instanceof UnauthorizedException)) throw error;
         return undefined;
-      },
-    );
+      });
     await this.db.$transaction(async (transaction) => {
       if (previous?.userId === user.id) {
         await transaction.session.updateMany({
@@ -173,7 +147,7 @@ export class SessionsController {
   @Get()
   @Header("Cache-Control", "no-store")
   async list(@Req() request: Request) {
-    const session = await this.authenticate(request);
+    const session = await this.access.authenticate(request);
     return this.db.session.findMany({
       where: {
         userId: session.userId,
@@ -189,7 +163,7 @@ export class SessionsController {
   @Get("scopes")
   @Header("Cache-Control", "no-store")
   async scopes(@Req() request: Request) {
-    const session = await this.authenticate(request);
+    const session = await this.access.authenticate(request);
     return this.db.membership.findMany({
       where: { userId: session.userId, user: { disabledAt: null } },
       orderBy: { organizationId: "asc" },
@@ -223,8 +197,8 @@ export class SessionsController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    this.requireOrigin(request);
-    const session = await this.authenticate(request);
+    this.access.requireOrigin(request);
+    const session = await this.access.authenticate(request);
     await this.revoke(session.userId, response, session.id);
     response.clearCookie(cookieName, cookieOptions);
   }
@@ -235,8 +209,8 @@ export class SessionsController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    this.requireOrigin(request);
-    const session = await this.authenticate(request);
+    this.access.requireOrigin(request);
+    const session = await this.access.authenticate(request);
     await this.revoke(session.userId, response);
     response.clearCookie(cookieName, cookieOptions);
   }
@@ -248,8 +222,8 @@ export class SessionsController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    this.requireOrigin(request);
-    const session = await this.authenticate(request);
+    this.access.requireOrigin(request);
+    const session = await this.access.authenticate(request);
     await this.revoke(session.userId, response, id);
     if (session.id === id) response.clearCookie(cookieName, cookieOptions);
   }

@@ -4,21 +4,26 @@ permissions:
   contents: read
 jobs:
   verify:
+    runs-on: windows-latest
+    env:
+      DATABASE_URL: postgresql://unused@127.0.0.1:5432/kavosh
+      PLAYWRIGHT_BROWSER_CHANNEL: msedge
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm run test:unit
+      - run: npm run test:e2e
+  postgres-integration:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17.9-alpine
-        env:
-          POSTGRES_DB: kavosh_test
-          POSTGRES_USER: kavosh
-          POSTGRES_PASSWORD: local-ci-only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U kavosh -d kavosh_test"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 12
     env:
       DATABASE_URL: postgresql://kavosh:local-ci-only@127.0.0.1:5432/kavosh_test
       KAVOSH_TEST_DATABASE_URL: postgresql://kavosh:local-ci-only@127.0.0.1:5432/kavosh_test
@@ -28,12 +33,16 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Start the runner PostgreSQL service
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql --set ON_ERROR_STOP=1 -c "CREATE ROLE kavosh LOGIN PASSWORD 'local-ci-only'"
+          sudo -u postgres createdb --owner=kavosh kavosh_test
       - run: npm ci
-      - run: npx prisma generate
-      - run: npx prisma migrate deploy
-      - run: npm run format:check
-      - run: npm run lint
-      - run: npm run typecheck
-      - run: npm run build
+      - run: npm run db:generate
+      - run: npm run db:migrate
+      - run: npm run test:integration
       - run: npx playwright install --with-deps chromium
-      - run: npm test
+      - run: npm run test:e2e
+        env:
+          KAVOSH_AUTH_E2E: '1'

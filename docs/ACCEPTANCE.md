@@ -159,3 +159,36 @@ Each master requirement has a gate below. A gate passes only when every applicab
 - [ ] **KAV-16-009** Keep unresolved requirements in a cumulative backlog.
 - [ ] **KAV-16-010** At final delivery, reconcile every master requirement ID, list unresolved items and provide evidence-based release status.
 - [ ] **KAV-16-011** Begin with Phase 00 now, then proceed sequentially as far as safely possible.
+
+## Revision 02 gates
+
+- [ ] **KAV-17-001** Verify all applicable clauses in Revision 02, section 1 (Role and mission).
+- [ ] **KAV-17-002** Verify all applicable clauses in Revision 02, section 2 (Current repository checkpoint).
+- [ ] **KAV-17-003** Verify all applicable clauses in Revision 02, section 3 (Mandatory recovery of all approved requirements).
+- [ ] **KAV-17-004** Verify all applicable clauses in Revision 02, section 4 (CRITICAL ENVIRONMENT OVERRIDE — NO DOCKER).
+- [ ] **KAV-17-005** Verify all applicable clauses in Revision 02, section 5 (Native Windows architecture).
+- [ ] **KAV-17-006** Verify all applicable clauses in Revision 02, section 6 (Native environment discovery and setup).
+- [ ] **KAV-17-007** Verify all applicable clauses in Revision 02, section 7 (Native development automation).
+- [ ] **KAV-17-008** Verify all applicable clauses in Revision 02, section 8 (Environment configuration).
+- [ ] **KAV-17-009** Verify all applicable clauses in Revision 02, section 9 (Complete Phase 00 — Architecture and infrastructure).
+- [ ] **KAV-17-010** Verify all applicable clauses in Revision 02, section 10 (Complete Phase 01 — Identity, users and access control).
+- [ ] **KAV-17-011** Verify all applicable clauses in Revision 02, section 11 (Shared platform architecture).
+- [ ] **KAV-17-012** Verify all applicable clauses in Revision 02, section 12 (Permanent UI/UX foundation).
+- [ ] **KAV-17-013** Verify all applicable clauses in Revision 02, section 13 (Phase 02 — Telegram and Instagram connection management).
+- [ ] **KAV-17-014** Verify all applicable clauses in Revision 02, section 14 (Phase 03 — Monitoring source management).
+- [ ] **KAV-17-015** Verify all applicable clauses in Revision 02, section 15 (Phase 04 — Collection engine and scheduled monitoring).
+- [ ] **KAV-17-016** Verify all applicable clauses in Revision 02, section 16 (Phase 05 — Keywords, hashtags and matching rules).
+- [ ] **KAV-17-017** Verify all applicable clauses in Revision 02, section 17 (Phase 06 — Archive, profiles and evidence).
+- [ ] **KAV-17-018** Verify all applicable clauses in Revision 02, section 18 (Phase 07 — Advanced search).
+- [ ] **KAV-17-019** Verify all applicable clauses in Revision 02, section 19 (Phase 08 — AI analysis and relevance ranking).
+- [ ] **KAV-17-020** Verify all applicable clauses in Revision 02, section 20 (Phase 09 — Review case management).
+- [ ] **KAV-17-021** Verify all applicable clauses in Revision 02, section 21 (Phase 10 — Reporting, dashboards and notifications).
+- [ ] **KAV-17-022** Verify all applicable clauses in Revision 02, section 22 (Phase 11 — Security and privacy closure).
+- [ ] **KAV-17-023** Verify all applicable clauses in Revision 02, section 23 (Phase 12 — Native runtime acceptance and release preparation).
+- [ ] **KAV-17-024** Verify all applicable clauses in Revision 02, section 24 (Testing policy).
+- [ ] **KAV-17-025** Verify all applicable clauses in Revision 02, section 25 (Documentation and persistent requirements).
+- [ ] **KAV-17-026** Verify all applicable clauses in Revision 02, section 26 (Implementation completion standard).
+- [ ] **KAV-17-027** Verify all applicable clauses in Revision 02, section 27 (Continuous execution strategy).
+- [ ] **KAV-17-028** Verify all applicable clauses in Revision 02, section 28 (Git and checkpoint discipline).
+- [ ] **KAV-17-029** Verify all applicable clauses in Revision 02, section 29 (Required checkpoint report).
+- [ ] **KAV-17-030** Verify all applicable clauses in Revision 02, section 30 (Immediate execution instructions).

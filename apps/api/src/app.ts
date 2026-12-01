@@ -2,7 +2,16 @@ import "reflect-metadata";
 import { ApiExceptionFilter } from "./api-exception-filter";
 import { Database } from "./identity/database";
 import { SessionsController } from "./identity/sessions";
-import { Controller, Get, Module, ValidationPipe } from "@nestjs/common";
+import { SessionAccess } from "./identity/session-access";
+import { TeamsController } from "./identity/teams";
+import {
+  Controller,
+  Get,
+  Inject,
+  Module,
+  ServiceUnavailableException,
+  ValidationPipe,
+} from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { randomUUID } from "node:crypto";
@@ -10,6 +19,16 @@ import type { NextFunction, Request, Response } from "express";
 
 @Controller("health")
 class HealthController {
+  constructor(@Inject(Database) private readonly database: Database) {}
+  @Get("ready")
+  async readiness() {
+    try {
+      await this.database.$queryRaw`SELECT 1`;
+    } catch {
+      throw new ServiceUnavailableException();
+    }
+    return { status: "ready" };
+  }
   @Get()
   health() {
     return { status: "ok" };
@@ -17,8 +36,8 @@ class HealthController {
 }
 
 @Module({
-  controllers: [HealthController, SessionsController],
-  providers: [Database],
+  controllers: [HealthController, SessionsController, TeamsController],
+  providers: [Database, SessionAccess],
 })
 class AppModule {}
 

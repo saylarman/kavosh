@@ -1,0 +1,35 @@
+# Native Windows setup
+
+Use PowerShell 7 and Node.js 24 LTS from the repository root. Start with `pwsh -File scripts/windows/check-environment.ps1`. Edge is used for browser tests when detected. Otherwise install Playwright Chromium with `npx playwright install chromium`.
+
+## PostgreSQL
+
+Use an existing Windows-native PostgreSQL 16–18 service. If none exists, download the PostgreSQL 17 Windows installer from the PostgreSQL project’s Windows download page. Select PostgreSQL Server and Command Line Tools, use port 5432 if free, and set a unique administrator password. On Windows ARM64, check the selected binary’s architecture and Windows x64 emulation support before installing. Keep development connections on loopback. [PostgreSQL Windows installers](https://www.postgresql.org/download/windows/)
+
+In SQL Shell (psql), connect as the administrator of the local cluster. Run the following once for a fresh environment. The password prompts avoid including credentials in SQL command history.
+
+```sql
+CREATE ROLE kavosh_dev LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+\password kavosh_dev
+CREATE DATABASE kavosh OWNER kavosh_dev;
+CREATE ROLE kavosh_test LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+\password kavosh_test
+CREATE DATABASE kavosh_test OWNER kavosh_test;
+```
+
+Copy `.env.example` to `.env`. Set `DATABASE_URL` to `postgresql://kavosh_dev:<encoded-password>@127.0.0.1:5432/kavosh`, and `KAVOSH_TEST_DATABASE_URL` to the corresponding dedicated test connection. Percent-encode reserved characters in credentials. Run `pwsh -File scripts/windows/setup-dev.ps1`. Ordinary development and migration use the dedicated application role.
+
+## Redis and BullMQ
+
+Set `REDIS_URL` to an authorized compatible server. An existing Windows-compatible service or an approved external server can serve this role. Confirm licensing before installing a commercial edition. Use `rediss://` when TLS is required. Set `KAVOSH_TEST_REDIS_URL` to a dedicated test service and run `npm run test:redis` to exercise PING, Lua, delays, retries, backoff, locking and completion events. Persistence, repeat scheduling and worker recovery require separate verification. [BullMQ compatibility](https://docs.bullmq.io/guide/redis-tm-compatibility/)
+
+## Run
+
+- `npm run dev` starts the API, web app and worker in the foreground. View component logs in `.kavosh/logs`.
+- `pwsh -File scripts/windows/start-dev.ps1 -WithoutWorker` runs API and web development independently when Redis is unavailable.
+- `npm run health` checks API database readiness separately from the liveness endpoint.
+- `pwsh -File scripts/windows/stop-dev.ps1` requests shutdown through the workspace supervisor. It targets only children that supervisor launched.
+- Visit the exact `PUBLIC_ORIGIN`, which defaults to `http://localhost:3000` for local browser loopback. Preserve secure cookies. Use HTTPS for deployed origins.
+- Keep `.kavosh/storage` outside the web root and restrict its Windows ACL to the development user. The shared storage adapter is currently exercised by tests. It has no public file route.
+
+Optional container deployment artifacts are separate from this workflow and remain unverified.

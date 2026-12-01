@@ -115,6 +115,87 @@ test(
       scopes[0].teams.map((entry) => entry.team.id),
       [organizations[0].team.id],
     );
+
+    assert.equal((await fetch(base + "/health/ready")).status, 200);
+    const teamPath = (org) => base + "/organizations/" + org.id + "/teams";
+    const createTeam = (org, cookie, name, requestOrigin = origin) =>
+      fetch(teamPath(org), {
+        method: "POST",
+        headers: {
+          cookie,
+          origin: requestOrigin,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ name }),
+      });
+    const first = organizations[0];
+    const second = organizations[1];
+    assert.equal(
+      (await createTeam(first.organization, cookies[0], "Denied")).status,
+      403,
+    );
+    await db.permission.upsert({
+      where: { key: "workspace.manage" },
+      update: {},
+      create: { key: "workspace.manage" },
+    });
+    await db.rolePermission.create({
+      data: {
+        organizationId: first.organization.id,
+        roleId: first.role.id,
+        permissionKey: "workspace.manage",
+      },
+    });
+    assert.equal(
+      (await createTeam(second.organization, cookies[0], "Denied")).status,
+      403,
+    );
+    assert.equal(
+      (
+        await createTeam(
+          first.organization,
+          cookies[0],
+          "Denied",
+          "https://invalid.example",
+        )
+      ).status,
+      403,
+    );
+    const created = await createTeam(
+      first.organization,
+      cookies[0],
+      "تیم آزمایشی",
+    );
+    assert.equal(created.status, 201);
+    const saved = await created.json();
+    assert.equal(
+      (await createTeam(first.organization, cookies[0], saved.name)).status,
+      409,
+    );
+    assert.equal(
+      (
+        await fetch(teamPath(first.organization), {
+          headers: { cookie: cookies[1] },
+        })
+      ).status,
+      403,
+    );
+    const listed = await fetch(teamPath(first.organization), {
+      headers: { cookie: cookies[0] },
+    });
+    assert.equal(listed.status, 200);
+    assert.ok((await listed.json()).some((team) => team.id === saved.id));
+    assert.equal(
+      await db.auditEvent.count({
+        where: {
+          organizationId: first.organization.id,
+          action: "team.created",
+          objectId: saved.id,
+        },
+      }),
+      1,
+    );
+
     const [secondSession] = await (await sessionList(cookies[1])).json();
     const revokeAs = (cookie, id) =>
       fetch(base + "/sessions/" + id, {

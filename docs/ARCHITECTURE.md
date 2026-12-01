@@ -2,7 +2,7 @@
 
 ## ADR 001 — Application and storage
 
-Adopt a TypeScript modular monolith with a NestJS REST API and a separate BullMQ worker runtime. Use Next.js for Persian-first management and reviewer workspaces. PostgreSQL with Prisma owns durable application state. Redis handles queue delivery. MinIO stores protected media and generated files. Use PostgreSQL full-text and trigram indexes for authorized search. Use Nginx as the HTTPS ingress and Docker Compose for local reproduction.
+Adopt a TypeScript modular monolith with a NestJS REST API and a separate BullMQ worker runtime. Use Next.js for Persian-first management and reviewer workspaces. PostgreSQL with Prisma owns durable application state. Redis handles queue delivery. Native filesystem storage serves local development. S3-compatible storage serves external deployments. Use PostgreSQL full-text and trigram indexes for authorized search. Use HTTPS ingress for deployment. See [ADR 004](adr/004-native-windows.md) for the supported native Windows environment.
 
 ## ADR 002 — Ownership and authorization
 

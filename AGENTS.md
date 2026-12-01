@@ -10,3 +10,5 @@ Before working in this repository, read all of the following files in full.
 - docs/ACCEPTANCE.md
 
 Treat requirement IDs as permanent. Record product owner-approved changes and keep unresolved items visible. Update traceability and implementation status at each phase boundary. Link claims to reproducible evidence, distinguishing implementation, verification, and live integration. Keep credentials outside Git. Follow the master prompt's authorization requirements for live provider testing and production deployment.
+
+Use native Windows and PowerShell for local development and acceptance. Read docs/adr/004-native-windows.md. Keep container deployment optional and separate. Preserve every original ID and apply the Revision 02 clauses appended to the master requirements.

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { OrganizationTeams } from "./organization-teams";
 import { useEffect, useState } from "react";
 
 type Role = { name: string; permissions: { permissionKey: string }[] };
@@ -131,6 +132,12 @@ export function Workspace({ management }: { management: boolean }) {
             <dt>تیم‌های در دسترس</dt>
             <dd>{new Intl.NumberFormat("fa-IR").format(teams.length)}</dd>
           </dl>
+          {management && canManage(selected.role) && !selectedTeam && (
+            <OrganizationTeams
+              key={selected.organization.id}
+              organizationId={selected.organization.id}
+            />
+          )}
         </>
       )}
     </main>
