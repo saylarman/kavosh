@@ -1,0 +1,47 @@
+# Architecture and roadmap
+
+## ADR 001 — Application and storage
+
+Adopt a TypeScript modular monolith with a NestJS REST API and a separate BullMQ worker runtime. Use Next.js for Persian-first management and reviewer workspaces. PostgreSQL with Prisma owns durable application state. Redis handles queue delivery. MinIO stores protected media and generated files. Use PostgreSQL full-text and trigram indexes for authorized search. Use Nginx as the HTTPS ingress and Docker Compose for local reproduction.
+
+## ADR 002 — Ownership and authorization
+
+Identity owns principals, memberships, roles and sessions. Connections own credentials and capability observations. Sources own source access policies and bindings. Collection owns runs, checkpoints and observations. Matching owns versioned rules and matches. Review owns case transitions. Shared infrastructure owns outbox dispatch, audit, file access and delivery. Mutations enter through the owning module.
+
+Actor context includes principal, session, organization, applicable team memberships, effective permissions and correlation ID. Derive permissions server-side. Scope database queries by tenant and object visibility before selecting rows or computing aggregates. Require a separate content grant for operators with platform permissions. Re-resolve access for background jobs and downloads.
+
+| Actor | Intended scope |
+|---|---|
+| Platform administrator | Platform operations with separate content authorization |
+| Organization administrator | Organization configuration and authorized records |
+| Team manager | Assigned teams and explicitly authorized records |
+| Reviewer | Work and records authorized through ownership, visibility or grants |
+| Read-only viewer | Read-only access within applicable visibility and grants |
+
+## ADR 003 — Asynchronous work
+
+Commit mutations and outbox records in one transaction. Workers treat deliveries as repeatable and check current resource access before side effects. Durable idempotency keys and checkpoint transactions protect retries. Keep job state, audit metadata and correlation IDs queryable. Store UTC timestamps and localize at the web boundary.
+
+## Threats and retention
+
+Tenant leakage, session theft, malicious files, stale authorization, credential exposure, webhook replay, untrusted provider content and outbound requests cross trust boundaries. Use tenant and object predicates, short-lived access, CSRF defenses, redacted audit metadata, quarantine, signed webhook verification and restricted outbound networking. Include generated files, caches, indexes and AI derivatives in revocation and deletion workflows.
+
+Retention is organization-scoped and must cover database, object storage, search and AI derivatives. Exact durations and jurisdictional prerequisites are pending. Live collection requires legal and platform review.
+
+## Phase order
+
+| Phase | Delivery |
+|---|---|
+| 00 | Baseline, architecture, toolchain and reproducible setup |
+| 01 | Identity, tenancy and portals |
+| 02 | Social connections |
+| 03 | Source registry |
+| 04 | Collection and evidence |
+| 05 | Matching |
+| 06 | Archive and profiles |
+| 07 | Search |
+| 08 | AI and ranking |
+| 09 | Review cases |
+| 10 | Reports and notifications |
+| 11 | Security and privacy closure |
+| 12 | Deployment and acceptance |
