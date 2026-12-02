@@ -87,3 +87,7 @@ Revision 09 remains partial in phases 08 through 10. Migration 016 adds durable 
 10 PARTIAL. In-app case assignment and decision notices publish in the case transaction. Inbox, unread count and writes enforce the current underlying case grant. Broader notifications, dashboards and exports remain open.
 
 Phase 08 remains PARTIAL. The existing worker supports an explicit Claude mode, binds a pinned model and prompt digest, reserves tokens and settles reported usage, and preserves human summary corrections separately. Native worker, live Claude, prompt administration, automatic policies and broader human review remain open.
+
+## Revision 11 collaborative review
+
+Phase 09 remains PARTIAL. Case owners assign eligible teams with a reason and guarded version. Current team members gain read access only after case and source checks. Observation evidence references use their own current ACL. Personal and team board filters also constrain aggregate counts. File evidence, collaborative mutation permissions and reports remain open.

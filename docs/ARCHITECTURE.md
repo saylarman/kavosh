@@ -90,3 +90,5 @@ AI token accounting serializes reservation and start on the tenant policy row. U
 Review assignment and decision events write minimal in-app notification references in the domain transaction. Inbox reads, counts and mutations apply the same live case ACL before projecting rows.
 
 Claude mode uses the existing leased analysis queue. A durable reservation keyed by analysis run fences external dispatch; started or uncertain work cannot be sent again on lease recovery. Successful usage settles before authorized result publication. Human summary corrections are appended to a separate table.
+
+Team case access adds an explicit current membership branch beside owner and individual assignment, with the original source and connection predicate applied to every branch. Only owner actions manage team grants and evidence. Observation evidence links are independently filtered on every read.

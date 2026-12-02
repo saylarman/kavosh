@@ -660,7 +660,7 @@ test("a reviewer receives and archives a case assignment notification", async ({
       .getByRole("button", { name: "تخصیص بازبین", exact: true })
       .click();
     await page
-      .getByRole("combobox", { name: "بازبین" })
+      .getByRole("combobox", { name: "بازبین", exact: true })
       .selectOption({ label: reviewerEmail });
     const assigned = page.waitForResponse(
       (response) =>
@@ -679,6 +679,87 @@ test("a reviewer receives and archives a case assignment notification", async ({
     await expect(page.getByText("خوانده‌نشده: ۰")).toBeVisible();
     await page.getByRole("button", { name: "بایگانی", exact: true }).click();
     await expect(page.getByText("اعلانی وجود ندارد.")).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("an owner assigns a team from the Persian review board and sees the assignment after reload", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const key = randomUUID();
+  const email = key + "@example.invalid";
+  const password = "Synthetic team reviewer " + key;
+  try {
+    const passwordHash = await hashPassword(password);
+    const organization = await db.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: { slug: key, name: "فضای بازبینی تیمی" },
+      });
+      const role = await tx.role.create({
+        data: { organizationId: org.id, name: "Reviewer" },
+      });
+      const user = await tx.user.create({
+        data: { email, passwordHash, verifiedAt: new Date() },
+      });
+      await tx.membership.create({
+        data: { organizationId: org.id, roleId: role.id, userId: user.id },
+      });
+      const team = await tx.team.create({
+        data: { organizationId: org.id, name: "تیم بازبینی" },
+      });
+      await tx.teamMembership.create({
+        data: {
+          organizationId: org.id,
+          teamId: team.id,
+          roleId: role.id,
+          userId: user.id,
+        },
+      });
+      return org;
+    });
+    await page.goto("/sessions");
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(password);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+    await page.goto("/review/" + organization.id);
+    await page.getByLabel("عنوان پرونده").fill("پروندهٔ بررسی تیمی");
+    await page
+      .getByRole("button", { name: "ایجاد پرونده", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "تیم و شواهد", exact: true })
+      .click();
+    await page
+      .getByRole("combobox", { name: "تیم پرونده", exact: true })
+      .selectOption({ label: "تیم بازبینی" });
+    await page.getByLabel("دلیل تخصیص").fill("این تیم پرونده را بررسی می‌کند");
+    await page
+      .getByRole("button", { name: "ثبت تیم پرونده", exact: true })
+      .click();
+    await expect(
+      page.getByText("این تیم پرونده را بررسی می‌کند", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await page
+      .getByRole("button", { name: "تیم و شواهد", exact: true })
+      .click();
+    await expect(
+      page.getByText("این تیم پرونده را بررسی می‌کند", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("combobox", { name: "تیم پرونده", exact: true })
+        .locator("option:checked"),
+    ).toHaveText("تیم بازبینی");
   } finally {
     await db.$disconnect();
   }

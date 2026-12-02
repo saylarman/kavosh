@@ -12,6 +12,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import { Transform } from "class-transformer";
@@ -71,6 +72,23 @@ class Assignment {
   version!: number;
 }
 
+class TeamAssignment {
+  @ValidateIf((_object, value) => value !== null)
+  @IsUUID()
+  teamId!: string | null;
+  @IsInt()
+  @Min(1)
+  version!: number;
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @Length(1, 1000)
+  reason!: string;
+}
+class EvidenceInput {
+  @IsUUID()
+  observationId!: string;
+}
+
 class Transition {
   @IsIn(Object.keys(transitions))
   status!: string;
@@ -100,7 +118,21 @@ export function caseScope(
   return {
     organizationId,
     ...(includeAssigned
-      ? { AND: [{ OR: [{ ownerId: userId }, { assigneeId: userId }] }] }
+      ? {
+          AND: [
+            {
+              OR: [
+                { ownerId: userId },
+                { assigneeId: userId },
+                {
+                  assignedTeam: {
+                    members: { some: { organizationId, userId } },
+                  },
+                },
+              ],
+            },
+          ],
+        }
       : { ownerId: userId }),
     organization: {
       memberships: {
@@ -114,6 +146,24 @@ export function caseScope(
   };
 }
 
+function boardScope(
+  organizationId: string,
+  userId: string,
+  scope: unknown,
+): Prisma.ReviewCaseWhereInput {
+  const grant = caseScope(organizationId, userId, true);
+  if (scope === undefined || scope === "all") return grant;
+  const team: Prisma.ReviewCaseWhereInput = {
+    assignedTeam: { members: { some: { organizationId, userId } } },
+  };
+  if (scope === "team") return { AND: [grant, team] };
+  if (scope === "mine")
+    return {
+      AND: [grant, { OR: [{ ownerId: userId }, { assigneeId: userId }] }],
+    };
+  throw new BadRequestException("Unknown review scope");
+}
+
 @Controller("organizations/:organizationId/review-cases")
 export class ReviewCasesController {
   constructor(
@@ -125,12 +175,13 @@ export class ReviewCasesController {
   @Header("Cache-Control", "no-store")
   async list(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Query("scope") scope: unknown,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
     await this.verifyMembership(this.db, organizationId, userId);
     const rows = await this.db.reviewCase.findMany({
-      where: caseScope(organizationId, userId, true),
+      where: boardScope(organizationId, userId, scope),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
@@ -141,13 +192,14 @@ export class ReviewCasesController {
   @Header("Cache-Control", "no-store")
   async summary(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Query("scope") scope: unknown,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
     await this.verifyMembership(this.db, organizationId, userId);
     const groups = await this.db.reviewCase.groupBy({
       by: ["status"],
-      where: caseScope(organizationId, userId, true),
+      where: boardScope(organizationId, userId, scope),
       _count: { _all: true },
     });
     const byStatus = Object.fromEntries(
@@ -243,6 +295,173 @@ export class ReviewCasesController {
         eligible.push(user);
     }
     return eligible;
+  }
+
+  @Get(":id/teams")
+  @Header("Cache-Control", "no-store")
+  async teams(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    if (
+      !(await this.db.reviewCase.findFirst({
+        where: { id, ...caseScope(organizationId, userId) },
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException();
+    return this.db.team.findMany({
+      where: { organizationId, members: { some: { organizationId, userId } } },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: 100,
+    });
+  }
+
+  @Get(":id/team-history")
+  @Header("Cache-Control", "no-store")
+  async teamHistory(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const row = await this.db.reviewCase.findFirst({
+      where: { id, ...caseScope(organizationId, userId) },
+      select: { teamAssignments: { orderBy: { version: "desc" }, take: 100 } },
+    });
+    if (!row) throw new NotFoundException();
+    return row.teamAssignments;
+  }
+
+  @Patch(":id/team")
+  async assignTeam(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+    @Body() input: TeamAssignment,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(async (tx) => {
+      const where = { id, ...caseScope(organizationId, userId) };
+      if (!(await tx.reviewCase.findFirst({ where, select: { id: true } })))
+        throw new NotFoundException();
+      if (
+        input.teamId &&
+        !(await tx.teamMembership.findFirst({
+          where: { organizationId, teamId: input.teamId, userId },
+          select: { teamId: true },
+        }))
+      )
+        throw new ForbiddenException();
+      const [row] = await tx.reviewCase.updateManyAndReturn({
+        where: {
+          ...where,
+          version: input.version,
+          status: { not: "ARCHIVED" },
+        },
+        data: { assignedTeamId: input.teamId, version: { increment: 1 } },
+      });
+      if (!row) throw new ConflictException();
+      await tx.reviewTeamAssignment.create({
+        data: {
+          organizationId,
+          caseId: id,
+          teamId: input.teamId,
+          actorId: userId,
+          version: row.version,
+          reason: input.reason,
+        },
+      });
+      await this.audit(
+        tx,
+        request,
+        organizationId,
+        userId,
+        id,
+        "review.team_assignment_changed",
+      );
+      return row;
+    });
+  }
+
+  @Get(":id/evidence")
+  @Header("Cache-Control", "no-store")
+  async evidence(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const row = await this.db.reviewCase.findFirst({
+      where: { id, ...caseScope(organizationId, userId, true) },
+      select: {
+        evidence: {
+          where: { observation: allowedObservation(organizationId, userId) },
+          select: { id: true, observationId: true, createdAt: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 100,
+        },
+      },
+    });
+    if (!row) throw new NotFoundException();
+    return row.evidence;
+  }
+
+  @Post(":id/evidence")
+  async attachEvidence(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+    @Body() input: EvidenceInput,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(async (tx) => {
+      const review = await tx.reviewCase.findFirst({
+        where: {
+          id,
+          ...caseScope(organizationId, userId),
+          status: { notIn: ["ARCHIVED", "CLOSED"] },
+        },
+        select: { id: true },
+      });
+      const observation = await tx.contentObservation.findFirst({
+        where: {
+          id: input.observationId,
+          ...allowedObservation(organizationId, userId),
+        },
+        select: { id: true },
+      });
+      if (!review || !observation) throw new NotFoundException();
+      const scope = {
+        organizationId,
+        caseId: id,
+        observationId: input.observationId,
+      };
+      const inserted = await tx.reviewObservationEvidence.createMany({
+        data: [{ ...scope, actorId: userId }],
+        skipDuplicates: true,
+      });
+      const row = await tx.reviewObservationEvidence.findUniqueOrThrow({
+        where: { organizationId_caseId_observationId: scope },
+        select: { id: true, observationId: true, createdAt: true },
+      });
+      if (inserted.count)
+        await this.audit(
+          tx,
+          request,
+          organizationId,
+          userId,
+          row.id,
+          "review.observation_attached",
+          "reviewEvidence",
+        );
+      return row;
+    });
   }
 
   @Patch(":id/assignee")

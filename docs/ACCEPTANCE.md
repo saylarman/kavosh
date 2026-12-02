@@ -211,3 +211,5 @@ Revision 08 slice acceptance requires snapshot idempotency, actor isolation and 
 ## Revision 10 local acceptance
 
 Verify GET/PUT intelligence/budget as a tenant administrator and deny ordinary members. Verify review-cases task assignment, permitted completion and guarded review decisions. Verify notifications GET and read/read-all/archive action routes against revoked assignments and revoked source access. The production worker requires prompt binding, reservation enforcement and reconciliation before live Claude acceptance.
+
+Revision 11 local review acceptance validates assigned team membership independently of observation and connection access, a read-only team grant, and audited owner team changes. Observation evidence is a reference accessed through the existing observation authorization. Binary attachment and expiring grant acceptance remain pending.

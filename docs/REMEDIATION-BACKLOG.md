@@ -20,3 +20,5 @@ Revision 09 verifies deterministic queued execution and individual case assignme
 Revision 10 verified local token, review and inbox foundations. Provider-run settlement, pricing, correction, team review, evidence, external delivery, full dashboards and exports remain under the existing execution queue.
 
 Manual Claude inference now has a fixture-verified worker path. Live Redis and Claude, configurable prompts, automatic execution, pricing and uncertain-reservation administration are open. Summary correction is append-only; broader correction approval and classification remain open.
+
+Revision 11 adds read-only team assignment, reason history, scoped case totals and currently authorized observation evidence. File evidence, comparative reports, exports, broader collaborative permissions and runtime acceptance are open.

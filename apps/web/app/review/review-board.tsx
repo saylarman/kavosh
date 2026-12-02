@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { CaseResources } from "./case-resources";
 import { ReviewTasks } from "./review-tasks";
 
 const columns = [
@@ -30,6 +31,7 @@ type CaseRow = {
   version: number;
   canManage: boolean;
   assigneeId: string | null;
+  assignedTeamId: string | null;
 };
 
 export function ReviewBoard({
@@ -45,6 +47,7 @@ export function ReviewBoard({
     "/review-cases";
   const [rows, setRows] = useState<CaseRow[]>();
   const [taskCaseId, setTaskCaseId] = useState<string>();
+  const [resourceCaseId, setResourceCaseId] = useState<string>();
   const [decision, setDecision] = useState<{ id: string; target: Status }>();
   const [history, setHistory] = useState<{
     id: string;
@@ -89,9 +92,13 @@ export function ReviewBoard({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [scope, setScope] = useState("all");
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(path, { cache: "no-store", signal: controller.signal })
+    void fetch(path + "?scope=" + scope, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
       .then(async (response) => {
         if (!response.ok) throw new Error();
         const items = await response.json();
@@ -100,7 +107,7 @@ export function ReviewBoard({
       .catch(() => {
         if (!controller.signal.aborted) setError("دریافت پرونده‌ها ممکن نشد.");
       });
-    void fetch(path + "/summary", {
+    void fetch(path + "/summary?scope=" + scope, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -113,7 +120,7 @@ export function ReviewBoard({
         if (!controller.signal.aborted) setSummary(undefined);
       });
     return () => controller.abort();
-  }, [path, refresh]);
+  }, [path, refresh, scope]);
 
   async function mutate(url: string, method: "POST" | "PATCH", body: object) {
     setPending(true);
@@ -149,6 +156,21 @@ export function ReviewBoard({
   return (
     <main>
       <h1>تابلوی بازبینی من</h1>
+      <label>
+        محدودهٔ بازبینی{" "}
+        <select
+          value={scope}
+          onChange={(event) => {
+            setRows(undefined);
+            setSummary(undefined);
+            setScope(event.target.value);
+          }}
+        >
+          <option value="all">همهٔ پرونده‌های مجاز</option>
+          <option value="mine">پرونده‌های شخصی و تخصیص‌یافته</option>
+          <option value="team">پرونده‌های تیمی</option>
+        </select>
+      </label>
       {summary && (
         <p>پرونده‌های قابل دسترسی: {summary.total.toLocaleString("fa-IR")}</p>
       )}
@@ -245,6 +267,30 @@ export function ReviewBoard({
                           canManage={row.canManage}
                           reviewerId={row.assigneeId}
                           readOnly={["CLOSED", "ARCHIVED"].includes(row.status)}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        aria-expanded={resourceCaseId === row.id}
+                        onClick={() =>
+                          setResourceCaseId(
+                            resourceCaseId === row.id ? undefined : row.id,
+                          )
+                        }
+                      >
+                        تیم و شواهد
+                      </button>
+                      {resourceCaseId === row.id && (
+                        <CaseResources
+                          path={path + "/" + row.id}
+                          organizationId={organizationId}
+                          version={row.version}
+                          teamId={row.assignedTeamId}
+                          canManage={row.canManage}
+                          writable={
+                            !["ARCHIVED", "CLOSED"].includes(row.status)
+                          }
+                          onChange={() => setRefresh((n) => n + 1)}
                         />
                       )}
                       {row.observationId && (

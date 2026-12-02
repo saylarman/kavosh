@@ -36,3 +36,7 @@ Start HEAD bbaaec0. Migrations 018 through 021 add token reservations, explicit 
 ## Continuation after Revision 10
 
 Start HEAD 5ad1df2. Migrations 022 and 023 add explicit manual Claude jobs and append-only summary correction history. Next implement team assignments with independently scoped source access, and controlled reconciliation for provider attempts with uncertain outcomes.
+
+## Revision 11
+
+Start HEAD 4713e24. Migration 024 adds versioned case team assignment, assignment history and protected observation references. Next implement resource-level file attachment authorization over packages/storage/filesystem.ts, then actor-bound expiring file grants and redemption-time source tests. Collaborative decision grants and task editing remain independently executable.

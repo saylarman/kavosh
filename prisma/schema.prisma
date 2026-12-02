@@ -26,6 +26,7 @@ model Organization {
 }
 
 model Team {
+  assignedCases ReviewCase[]
   id             String           @id @default(uuid()) @db.Uuid
   organizationId String          @db.Uuid
   name           String
@@ -40,6 +41,8 @@ model Team {
 }
 
 model User {
+  reviewTeamAssignments ReviewTeamAssignment[]
+  reviewObservationEvidence ReviewObservationEvidence[]
   id              String       @id @default(uuid()) @db.Uuid
   email           String       @unique
   passwordHash    String?
@@ -286,6 +289,7 @@ model ContentVersion {
 }
 
 model ContentObservation {
+  reviewEvidence ReviewObservationEvidence[]
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   contentId String @db.Uuid
@@ -401,6 +405,11 @@ model AnalysisSnapshot {
   @@unique([organizationId, observationId, actorId, algorithm], map: "AnalysisSnapshot_identity_key")
 }
 model ReviewCase {
+  assignedTeamId String? @db.Uuid
+  assignedTeam Team? @relation(fields: [organizationId, assignedTeamId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "ReviewCase_assignedTeam_fkey")
+  teamAssignments ReviewTeamAssignment[]
+  evidence ReviewObservationEvidence[]
+  @@index([organizationId, assignedTeamId])
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ownerId String @db.Uuid
@@ -531,4 +540,30 @@ model AnalysisCorrection {
   run AnalysisRun @relation(fields: [organizationId, runId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
   actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   @@index([organizationId, runId, createdAt])
+}
+model ReviewTeamAssignment {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  caseId String @db.Uuid
+  teamId String? @db.Uuid
+  actorId String? @db.Uuid
+  version Int
+  reason String @db.VarChar(1000)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  reviewCase ReviewCase @relation(fields: [organizationId, caseId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  @@unique([organizationId, caseId, version])
+}
+
+model ReviewObservationEvidence {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  caseId String @db.Uuid
+  observationId String @db.Uuid
+  actorId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  reviewCase ReviewCase @relation(fields: [organizationId, caseId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  @@unique([organizationId, caseId, observationId])
 }

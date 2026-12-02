@@ -132,3 +132,12 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Prisma validation, lint, typecheck and format check exited 0.
 
 - npm.cmd run test:e2e, exit 0. Two public Edge tests passed in 7.1 s on port 43192. npm.cmd run build, exit 0. No deployment.
+
+## Revision 11 collaborative review
+
+- npm.cmd run test:isolated, exit 0. 36 passed, 0 failed, 0 skipped in 26.91 s with PGlite. Independent tests cover owner team authorization, stale version rejection, current team visibility, removed membership, scoped totals, duplicate attachment and observation evidence authorization. A source access change also denies the protected evidence list.
+- npm.cmd run test:unit, exit 0. 11 passed, 0 failed, 0 skipped in 3.25 s.
+- npm.cmd run test:e2e, exit 0. Two public Edge tests passed in 8.6 s on port 43198.
+- Prisma validation, lint, typecheck, format check and npm.cmd run build, exit 0. No deployment.
+
+- Final npm.cmd run test:e2e:isolated, exit 0. Seven authenticated scenarios passed, 0 failed, 0 skipped in 52.5 s on Edge (ports 43200 and 43201). The new test verifies team assignment and reason after reload. Earlier runs exposed selector ambiguity in the team and reviewer forms; exact accessible role names corrected the tests.

@@ -615,6 +615,99 @@ test(
         });
       },
     );
+    await suite.test(
+      "team assignment grants read-only access and membership removal revokes it",
+      async () => {
+        const org = await db.organization.create({
+          data: {
+            slug: "team-case-" + randomUUID(),
+            name: "Synthetic collaborative workspace",
+          },
+        });
+        const role = await db.role.create({
+          data: { organizationId: org.id, name: "Fixture reviewer" },
+        });
+        const team = await db.team.create({
+          data: { organizationId: org.id, name: "Fixture review team" },
+        });
+        const blocked = await db.team.create({
+          data: { organizationId: org.id, name: "Unrelated review team" },
+        });
+        await db.membership.createMany({
+          data: users.map((user) => ({
+            organizationId: org.id,
+            roleId: role.id,
+            userId: user.id,
+          })),
+        });
+        await db.teamMembership.createMany({
+          data: users.slice(0, 2).map((user) => ({
+            organizationId: org.id,
+            teamId: team.id,
+            roleId: role.id,
+            userId: user.id,
+          })),
+        });
+        const local = (actor, path, method, data) =>
+          request(actor, path, method, data, org.id);
+        const review = await (
+          await local(0, "/review-cases", "POST", {
+            title: "Synthetic team review",
+          })
+        ).json();
+        const path = "/review-cases/" + review.id;
+        const change = (teamId, version, reason) =>
+          local(0, path + "/team", "PATCH", { teamId, version, reason });
+        assert.deepEqual(
+          (await (await local(0, path + "/teams")).json()).map(({ id }) => id),
+          [team.id],
+        );
+        assert.equal(
+          (await change(blocked.id, 1, "Unauthorized team")).status,
+          403,
+        );
+        assert.equal(
+          (await change(team.id, 1, "Explicit team review")).status,
+          200,
+        );
+        assert.equal((await change(null, 1, "Stale edit")).status, 409);
+        const shared = await (await local(1, "/review-cases")).json();
+        assert.equal(shared[0].id, review.id);
+        assert.equal(shared[0].canManage, false);
+        assert.equal(
+          (await (await local(1, "/review-cases?scope=team")).json()).length,
+          1,
+        );
+        assert.deepEqual(
+          await (await local(1, "/review-cases?scope=mine")).json(),
+          [],
+        );
+        assert.deepEqual(
+          await (await local(2, "/review-cases/summary?scope=team")).json(),
+          { byStatus: {}, total: 0 },
+        );
+        assert.deepEqual(await (await local(2, "/review-cases")).json(), []);
+        assert.equal(
+          (
+            await local(1, path + "/status", "PATCH", {
+              status: "TRIAGED",
+              version: 2,
+            })
+          ).status,
+          404,
+        );
+        const history = await (await local(0, path + "/team-history")).json();
+        assert.equal(history[0].reason, "Explicit team review");
+        await db.teamMembership.deleteMany({
+          where: {
+            organizationId: org.id,
+            teamId: team.id,
+            userId: users[1].id,
+          },
+        });
+        assert.deepEqual(await (await local(1, "/review-cases")).json(), []);
+      },
+    );
     const credential = "12345:synthetic-team-token";
     let connection;
     let source;
@@ -1234,7 +1327,7 @@ test(
 
     await suite.test(
       "source sharing changes revoke details, matching and search while the connection stays shared",
-      async () => {
+      async (scopeTest) => {
         const added = await request(1, "/saved-rules", "POST", {
           name: "Source visibility fixture",
           rule: { kind: "term", value: "کتاب" },
@@ -1615,6 +1708,34 @@ test(
           await (await request(1, "/notifications")).json()
         ).items.find(({ caseId }) => caseId === sourceCase.id);
         assert.ok(notice);
+        const evidencePath = cases + "/" + sourceCase.id + "/evidence";
+        await scopeTest.test(
+          "observation evidence requires both case access and current source access",
+          async () => {
+            assert.equal(
+              (
+                await request(1, evidencePath, "POST", {
+                  observationId: observation.observationId,
+                })
+              ).status,
+              404,
+            );
+            const attached = await request(0, evidencePath, "POST", {
+              observationId: observation.observationId,
+            });
+            assert.equal(attached.status, 201);
+            const evidence = await attached.json();
+            const duplicate = await request(0, evidencePath, "POST", {
+              observationId: observation.observationId,
+            });
+            assert.equal((await duplicate.json()).id, evidence.id);
+            assert.equal(
+              (await (await request(1, evidencePath)).json())[0].id,
+              evidence.id,
+            );
+            assert.equal((await request(2, evidencePath)).status, 404);
+          },
+        );
         const url = "/sources/" + source.id;
         assert.equal(
           (
@@ -1637,6 +1758,7 @@ test(
           1,
         );
         assert.equal((await request(1, url)).status, 403);
+        assert.equal((await request(1, evidencePath)).status, 404);
         assert.deepEqual(await (await request(1, "/notifications")).json(), {
           items: [],
           unread: 0,
@@ -1686,7 +1808,7 @@ test(
 
     await suite.test(
       "disconnect erases credential and blocks new sources until reauthorization",
-      async () => {
+      async (scopeTest) => {
         assert.equal(
           (await request(1, "/connections/" + connection.id, "DELETE")).status,
           403,
