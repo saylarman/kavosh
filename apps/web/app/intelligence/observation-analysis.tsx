@@ -74,10 +74,79 @@ export function ObservationAnalysis({
       });
     return () => controller.abort();
   }, [organizationId, observationId]);
+  const runPath = snapshotPath.replace(/snapshot$/u, "run");
+  const [run, setRun] = useState<{
+    status: string;
+    result: { excerpt: string } | null;
+  }>();
+  const [runError, setRunError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(runPath, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (response.status === 404) {
+          if (!controller.signal.aborted) setRun(undefined);
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const value = await response.json();
+        if (!controller.signal.aborted) setRun(value);
+      } catch {
+        if (!controller.signal.aborted) setRunError(true);
+      }
+    }
+    void load();
+    const timer =
+      run?.status === "QUEUED" || run?.status === "RUNNING"
+        ? setInterval(() => void load(), 4000)
+        : undefined;
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [runPath, run?.status]);
+
+  async function changeRun(cancel: boolean) {
+    setRunError(false);
+    try {
+      const response = await fetch(runPath + (cancel ? "/cancel" : ""), {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error();
+      const value = await response.json();
+      setRun(cancel ? { status: "CANCELLED", result: null } : value);
+    } catch {
+      setRunError(true);
+    }
+  }
+  const runStatus: Record<string, string> = {
+    QUEUED: "در صف",
+    RUNNING: "در حال اجرا",
+    SUCCEEDED: "تکمیل شد",
+    FAILED: "ناموفق",
+    CANCELLED: "لغو شد",
+  };
   const displayed = saved?.result ?? result;
   return (
     <main>
       <h1>تحلیل قطعی مشاهده</h1>
+      {result && !run && (
+        <button type="button" onClick={() => void changeRun(false)}>
+          افزودن تحلیل قطعی به صف
+        </button>
+      )}
+      {result && run && <p role="status">اجرای صف: {runStatus[run.status]}</p>}
+      {result && run?.result && <p dir="auto">{run.result.excerpt}</p>}
+      {result && run && ["QUEUED", "RUNNING"].includes(run.status) && (
+        <button type="button" onClick={() => void changeRun(true)}>
+          لغو اجرای صف
+        </button>
+      )}
+      {runError && <p role="alert">دریافت یا تغییر وضعیت صف ممکن نشد.</p>}
       {failed && (
         <p role="alert">مشاهده در دسترس نیست یا دریافت تحلیل ممکن نشد.</p>
       )}

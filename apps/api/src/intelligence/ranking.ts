@@ -169,7 +169,7 @@ export class IntelligenceController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    return this.analysis(this.db, organizationId, observationId, userId);
+    return analyzeObservation(this.db, organizationId, observationId, userId);
   }
 
   @Post("observations/:observationId/snapshot")
@@ -183,7 +183,7 @@ export class IntelligenceController {
     const { userId } = await this.access.authenticate(request);
     return this.db.$transaction(
       async (tx) => {
-        const current = await this.analysis(
+        const current = await analyzeObservation(
           tx,
           organizationId,
           observationId,
@@ -253,51 +253,51 @@ export class IntelligenceController {
     if (!snapshot) throw new NotFoundException();
     return snapshot;
   }
+}
 
-  private async analysis(
-    db: Prisma.TransactionClient,
-    organizationId: string,
-    observationId: string,
-    userId: string,
-  ) {
-    const observation = await db.contentObservation.findFirst({
-      where: {
-        id: observationId,
-        organizationId,
-        version: {
-          content: { source: authorizedSource(organizationId, userId) },
-        },
+export async function analyzeObservation(
+  db: Prisma.TransactionClient,
+  organizationId: string,
+  observationId: string,
+  userId: string,
+) {
+  const observation = await db.contentObservation.findFirst({
+    where: {
+      id: observationId,
+      organizationId,
+      version: {
+        content: { source: authorizedSource(organizationId, userId) },
       },
-      select: {
-        id: true,
-        versionId: true,
-        version: { select: { text: true } },
-        matches: {
-          where: { ruleVersion: { rule: { ownerId: userId } } },
-          select: { ruleId: true, version: true, spans: true },
-          orderBy: [{ ruleId: "asc" }, { version: "asc" }],
-        },
+    },
+    select: {
+      id: true,
+      versionId: true,
+      version: { select: { text: true } },
+      matches: {
+        where: { ruleVersion: { rule: { ownerId: userId } } },
+        select: { ruleId: true, version: true, spans: true },
+        orderBy: [{ ruleId: "asc" }, { version: "asc" }],
       },
-    });
-    if (!observation) throw new NotFoundException();
-    const text = observation.version.text;
-    const counts = new Map<string, number>();
-    for (const word of normalizeContent(text).match(/[\p{L}\p{M}]{3,}/gu) ?? [])
-      counts.set(word, (counts.get(word) ?? 0) + 1);
-    const keywords = [...counts]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fa"))
-      .slice(0, 10);
-    const hashtags = [
-      ...new Set(text.match(/#[\p{L}\p{M}\p{N}_\u200c]+/gu) ?? []),
-    ].slice(0, 20);
-    return {
-      method: "DETERMINISTIC",
-      observationId: observation.id,
-      versionId: observation.versionId,
-      excerpt: Array.from(text.trim()).slice(0, 280).join(""),
-      keywords,
-      hashtags,
-      matches: observation.matches,
-    };
-  }
+    },
+  });
+  if (!observation) throw new NotFoundException();
+  const text = observation.version.text;
+  const counts = new Map<string, number>();
+  for (const word of normalizeContent(text).match(/[\p{L}\p{M}]{3,}/gu) ?? [])
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  const keywords = [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "fa"))
+    .slice(0, 10);
+  const hashtags = [
+    ...new Set(text.match(/#[\p{L}\p{M}\p{N}_\u200c]+/gu) ?? []),
+  ].slice(0, 20);
+  return {
+    method: "DETERMINISTIC",
+    observationId: observation.id,
+    versionId: observation.versionId,
+    excerpt: Array.from(text.trim()).slice(0, 280).join(""),
+    keywords,
+    hashtags,
+    matches: observation.matches,
+  };
 }

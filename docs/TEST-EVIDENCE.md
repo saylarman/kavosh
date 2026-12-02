@@ -104,3 +104,11 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - npm.cmd run test:e2e:isolated, exit 0 on Edge with KAVOSH_E2E_PORT=43176 and KAVOSH_E2E_API_PORT=43177. 4 passed, 0 failed, 0 skipped in approximately 1.6 minutes. The provider scenario saves and reloads settings and verifies an empty key field. No fixture made a live provider request.
 
 - Final Prisma validation, lint, typecheck, format check and npm.cmd run build all exited 0 after provider changes.
+
+## Revision 09
+
+- npm.cmd run test:isolated, exit 0. Native Windows with PGlite. 28 passed, 0 failed, 0 skipped in 78.87 s. The monitoring suite processes submitted analysis through an injected dispatcher and production job handler, verifying deduplication, persistence, cancellation and revocation. It also checks eligible reviewer selection, cross-scope assignment denial, version conflicts, read-only assigned access and assignment auditing.
+- npm.cmd run test:e2e:isolated, exit 0 on Edge with KAVOSH_E2E_PORT=43180 and KAVOSH_E2E_API_PORT=43181. 4 passed, 0 failed, 0 skipped in approximately 1.5 minutes. Queue status survives reload and cancellation is persistent. No Redis worker or live provider was used by the browser suite.
+- Prisma validation, lint, typecheck and format check exited 0.
+
+- npm.cmd run test:unit, exit 0. 11 passed, 0 failed, 0 skipped in 1.55 s. npm.cmd run build, exit 0.

@@ -75,3 +75,5 @@ Phase 10, PARTIAL. The Persian review board uses authorized database totals by s
 Migration 014 adds case tasks with optional due dates and idempotent audited completion. The Persian board loads tasks on demand. Tasks inherit current case and observation access. Assignment, editing and reminders remain open.
 
 Phase 08 remains PARTIAL. The Claude settings route supports encrypted configuration, enable and disable, key rotation and explicit model discovery. Fixture tests cover the structured request and provider response parser. Queued provider-run execution, prompt versioning, budgets and corrections remain open.
+
+Revision 09 remains partial in phases 08 through 10. Migration 016 adds durable deterministic runs, Redis dispatch wiring and authorized query/cancel endpoints. Migration 017 adds individual case assignment to eligible organization members with independent source access. Reports, notifications and provider-backed job execution remain open.

@@ -28,6 +28,8 @@ type CaseRow = {
   observationId: string | null;
   status: Status;
   version: number;
+  canManage: boolean;
+  assigneeId: string | null;
 };
 
 export function ReviewBoard({
@@ -43,6 +45,24 @@ export function ReviewBoard({
     "/review-cases";
   const [rows, setRows] = useState<CaseRow[]>();
   const [taskCaseId, setTaskCaseId] = useState<string>();
+  const [assignment, setAssignment] = useState<{
+    id: string;
+    members: { id: string; email: string }[];
+  }>();
+
+  async function loadAssignees(id: string) {
+    setError("");
+    setAssignment(undefined);
+    try {
+      const response = await fetch(path + "/" + id + "/assignees", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      setAssignment({ id, members: await response.json() });
+    } catch {
+      setError("دریافت بازبین‌های مجاز ممکن نشد.");
+    }
+  }
   const [summary, setSummary] = useState<{
     byStatus: Record<string, number>;
     total: number;
@@ -147,8 +167,50 @@ export function ReviewBoard({
                   .map((row) => (
                     <li key={row.id}>
                       <p dir="auto">{row.title}</p>
+                      {row.canManage && row.status !== "ARCHIVED" && (
+                        <button
+                          type="button"
+                          onClick={() => void loadAssignees(row.id)}
+                        >
+                          تخصیص بازبین
+                        </button>
+                      )}
+                      {row.canManage && assignment?.id === row.id && (
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const assigneeId =
+                              new FormData(event.currentTarget).get(
+                                "assignee",
+                              ) || null;
+                            void mutate(
+                              path + "/" + row.id + "/assignee",
+                              "PATCH",
+                              { assigneeId, version: row.version },
+                            );
+                            setAssignment(undefined);
+                          }}
+                        >
+                          <label>
+                            بازبین{" "}
+                            <select
+                              name="assignee"
+                              defaultValue={row.assigneeId ?? ""}
+                            >
+                              <option value="">بدون تخصیص</option>
+                              {assignment.members.map((member) => (
+                                <option key={member.id} value={member.id}>
+                                  {member.email}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <button disabled={pending}>ثبت تخصیص</button>
+                        </form>
+                      )}
                       <button
                         type="button"
+                        hidden={!row.canManage}
                         aria-expanded={taskCaseId === row.id}
                         onClick={() =>
                           setTaskCaseId(
@@ -177,22 +239,23 @@ export function ReviewBoard({
                         </a>
                       )}
                       <div>
-                        {moves[status].map((target) => (
-                          <button
-                            key={target}
-                            type="button"
-                            disabled={pending}
-                            onClick={() =>
-                              void mutate(
-                                path + "/" + row.id + "/status",
-                                "PATCH",
-                                { status: target, version: row.version },
-                              )
-                            }
-                          >
-                            {columns.find(([key]) => key === target)?.[1]}
-                          </button>
-                        ))}
+                        {row.canManage &&
+                          moves[status].map((target) => (
+                            <button
+                              key={target}
+                              type="button"
+                              disabled={pending}
+                              onClick={() =>
+                                void mutate(
+                                  path + "/" + row.id + "/status",
+                                  "PATCH",
+                                  { status: target, version: row.version },
+                                )
+                              }
+                            >
+                              {columns.find(([key]) => key === target)?.[1]}
+                            </button>
+                          ))}
                       </div>
                     </li>
                   ))}

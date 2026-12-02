@@ -17,6 +17,10 @@ import {
 } from "../../dist/apps/api/src/matching/pipeline.js";
 import { ObservationWriter } from "../../dist/apps/api/src/monitoring/observation-writer.js";
 import { ClaudeIntelligenceProvider } from "../../dist/apps/api/src/intelligence/provider.js";
+import {
+  dispatchAnalysis,
+  runAnalysis,
+} from "../../dist/apps/api/src/intelligence/runs.js";
 import { openSecret } from "../../dist/apps/api/src/security/secrets.js";
 
 test(
@@ -886,6 +890,39 @@ test(
         const analysis = await request(1, analysisPath);
         assert.equal(analysis.status, 200);
         const analyzed = await analysis.json();
+        const runPath = analysisPath + "/run";
+        const queued = await request(1, runPath, "POST");
+        assert.equal(queued.status, 201);
+        const run = await queued.json();
+        assert.equal(run.status, "QUEUED");
+        assert.equal(
+          (await (await request(1, runPath, "POST")).json()).id,
+          run.id,
+        );
+        const dispatched = new Map();
+        await dispatchAnalysis(db, async (id, generation) =>
+          dispatched.set(id, generation),
+        );
+        assert.equal(dispatched.get(run.id), 0);
+        await Promise.all([
+          runAnalysis(db, run.id, 0),
+          runAnalysis(db, run.id, 0),
+        ]);
+        const success = await (await request(1, runPath)).json();
+        assert.equal(success.status, "SUCCEEDED");
+        assert.equal(success.attempts, 1);
+        assert.equal(success.result.method, "DETERMINISTIC");
+        assert.equal((await request(0, runPath)).status, 404);
+        const cancel = await (await request(0, runPath, "POST")).json();
+        assert.equal(
+          (await request(0, runPath + "/cancel", "POST")).status,
+          201,
+        );
+        await runAnalysis(db, cancel.id, 0);
+        assert.equal(
+          (await (await request(0, runPath)).json()).status,
+          "CANCELLED",
+        );
         const snapshotPath = analysisPath + "/snapshot";
         assert.equal((await request(1, snapshotPath)).status, 404);
         const firstSave = await request(1, snapshotPath, "POST");
@@ -1006,6 +1043,70 @@ test(
           }),
           1,
         );
+        const assignmentPath = cases + "/" + review.id + "/assignee";
+        const candidates = await (
+          await request(1, cases + "/" + review.id + "/assignees")
+        ).json();
+        assert.ok(candidates.some(({ id }) => id === users[0].id));
+        assert.ok(!candidates.some(({ id }) => id === users[2].id));
+        assert.equal(
+          (
+            await request(1, assignmentPath, "PATCH", {
+              assigneeId: users[2].id,
+              version: 2,
+            })
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(1, assignmentPath, "PATCH", {
+              assigneeId: randomUUID(),
+              version: 2,
+            })
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(1, assignmentPath, "PATCH", {
+              assigneeId: users[0].id,
+              version: 2,
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (
+            await request(1, assignmentPath, "PATCH", {
+              assigneeId: null,
+              version: 2,
+            })
+          ).status,
+          409,
+        );
+        const assigned = (await (await request(0, cases)).json()).find(
+          ({ id }) => id === review.id,
+        );
+        assert.equal(assigned.canManage, false);
+        assert.equal(
+          (
+            await request(0, statusPath, "PATCH", {
+              status: "IN_REVIEW",
+              version: 3,
+            })
+          ).status,
+          404,
+        );
+        assert.equal(
+          await db.auditEvent.count({
+            where: {
+              objectId: review.id,
+              action: "review.case_assignment_changed",
+            },
+          }),
+          1,
+        );
         const rankingPath = "/intelligence/rankings?source=" + source.id;
         const before = await request(1, rankingPath);
         assert.equal(before.status, 200);
@@ -1046,6 +1147,7 @@ test(
         assert.equal((await request(1, analysisPath)).status, 404);
         assert.equal((await request(1, snapshotPath)).status, 404);
         assert.equal((await request(1, snapshotPath, "POST")).status, 404);
+        assert.equal((await request(1, runPath)).status, 404);
         assert.equal((await request(1, tasksPath)).status, 404);
         assert.deepEqual(await (await request(1, cases + "/summary")).json(), {
           byStatus: { NEW: 1 },

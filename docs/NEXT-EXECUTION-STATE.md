@@ -24,3 +24,7 @@ Revision 08 added deterministic snapshot persistence, private review cases, pers
 Owner-scoped task creation and completion now run through W09-B1. The next review slice is authorized shared assignment with independent source access checks.
 
 Revision 08 also adds migration 015 and tenant-scoped Claude provider configuration. W08-B2 now needs the worker-backed run model and prompt binding. Gate provider execution on concurrent budget reservation from W08-C1 before sending content.
+
+## Revision 09
+
+Start HEAD 361ac94. Deterministic analysis runs are now durably dispatched on the existing BullMQ queue. Individual case assignment requires current organization and source authorization, and assignees have read-only case visibility. Next executable slices are guarded team and task assignment and concurrent provider budget reservation.

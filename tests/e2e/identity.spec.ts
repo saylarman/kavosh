@@ -441,6 +441,18 @@ test("a reviewer saves deterministic analysis and loses access after source revo
         "/observations/" +
         fixture.observationId,
     );
+    await page.getByRole("button", { name: "افزودن تحلیل قطعی به صف" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "اجرای صف: در صف" }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("status").filter({ hasText: "اجرای صف: در صف" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "لغو اجرای صف" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "اجرای صف: لغو شد" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "ثبت نتیجهٔ تحلیل" }).click();
     await expect(
       page.getByRole("status").filter({ hasText: "زمان ثبت" }),

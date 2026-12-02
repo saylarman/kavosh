@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { AnalysisRunsController } from "./intelligence/runs";
 import { AiProviderController } from "./intelligence/provider-controller";
 import { ClaudeIntelligenceProvider } from "./intelligence/provider";
 import { ReviewCasesController } from "./review/cases";
@@ -58,6 +59,7 @@ class HealthController {
   controllers: [
     HealthController,
     IntelligenceController,
+    AnalysisRunsController,
     AiProviderController,
     ReviewCasesController,
     SessionsController,

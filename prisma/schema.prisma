@@ -54,7 +54,9 @@ model User {
   socialConnections SocialConnection[]
   monitoringSources MonitoringSource[]
   matchingRules MatchingRule[]
-  reviewCases ReviewCase[]
+  assignedReviewCases ReviewCase[] @relation("AssignedReviewCases")
+  reviewCases ReviewCase[] @relation("OwnedReviewCases")
+  analysisRuns AnalysisRun[]
   analysisSnapshots AnalysisSnapshot[]
   auditEvents     AuditEvent[]
   collectionSchedules CollectionSchedule[]
@@ -290,6 +292,7 @@ model ContentObservation {
   @@unique([organizationId, contentId, observationKey])
   @@index([organizationId, contentId, observedAt])
   reviewCases ReviewCase[]
+  analysisRuns AnalysisRun[]
   analysisSnapshots AnalysisSnapshot[]
   outbox MonitoringOutbox?
   matches ObservationMatch[]
@@ -395,18 +398,21 @@ model ReviewCase {
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ownerId String @db.Uuid
+  assigneeId String? @db.Uuid
   observationId String? @db.Uuid
   title String @db.VarChar(180)
   status String @default("NEW")
   version Int @default(1)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner User @relation("OwnedReviewCases", fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  assignee User? @relation("AssignedReviewCases", fields: [assigneeId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   observation ContentObservation? @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
   tasks ReviewTask[]
   @@unique([organizationId, id])
   @@unique([organizationId, ownerId, observationId], map: "ReviewCase_observation_owner_key")
   @@index([organizationId, ownerId, createdAt])
+  @@index([organizationId, assigneeId])
 }
 model ReviewTask {
   id String @id @default(uuid()) @db.Uuid
@@ -427,4 +433,23 @@ model AiProviderSettings {
   encryptedCredential String
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+model AnalysisRun {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  observationId String @db.Uuid
+  actorId String @db.Uuid
+  status String @default("QUEUED")
+  attempts Int @default(0)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  leaseUntil DateTime? @db.Timestamptz(3)
+  leaseToken String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  failureCode String?
+  result Json?
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  @@unique([organizationId, observationId, actorId], map: "AnalysisRun_actor_observation_key")
+  @@index([status, availableAt])
 }
