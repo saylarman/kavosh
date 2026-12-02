@@ -195,6 +195,11 @@ export function Workspace({ management }: { management: boolean }) {
             <dt>تیم‌های در دسترس</dt>
             <dd>{new Intl.NumberFormat("fa-IR").format(teams.length)}</dd>
           </dl>
+          <p>
+            <a href={"/intelligence/" + selected.organization.id}>
+              رتبه‌بندی ارتباط منابع
+            </a>
+          </p>
           <MonitoringJobs
             key={"jobs-" + selected.organization.id}
             organizationId={selected.organization.id}

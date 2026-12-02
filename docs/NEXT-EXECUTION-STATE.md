@@ -1,16 +1,18 @@
 # Next execution state
 
-Revision 06 builds on local checkpoint `8e86dd8`. The current Git reference is the checked-out HEAD. [Revision 05 checkpoint](checkpoints/REVISION-05.md) preserves the historical record.
+Revision 07 starts from bb51eb7. Earlier state is in [Revision 06](checkpoints/REVISION-06.md). Release remains NOT READY.
 
 ## Current implementation
 
-Phase 04 remains partial. Telegram metadata runs support manual requests, per-source intervals, pause/resume, bounded retries, lease recovery, duplicate protection, cancellation and scoped source history. The worker revalidates the actor, provider connection and source before refresh. Telegram channel posts still enter through the authenticated webhook. See [test evidence](TEST-EVIDENCE.md) and [traceability](REQUIREMENTS-TRACEABILITY.md).
+Phase 08 has a deterministic source ranking endpoint and Persian page. It uses existing ObservationMatch records and current tenant, source and connection grants. Review and reporting remain open.
 
-Phase 07 now includes keyset pagination for authorized archive and search results. The browser uses pages while the existing API array stays compatible.
+## Dependency-ordered queue
 
-## Next dependency-ready work
+| IDs and phase | Dependencies and modules | Remaining implementation and verification |
+|---|---|---|
+| KAV-10-001 through KAV-10-011, KAV-17-019, Phase 08 | Observation and matching, intelligence module, shared queue and audit | Add migrations for enabled provider configuration, encrypted credentials, prompt versions, analysis runs and usage. Build scoped analysis execution, fallback, budgets, human corrections and history pages. Test locally with controlled inputs and exercise revocation on every derived projection. Live AI requires authorized configuration. |
+| KAV-11-001 through KAV-11-008, KAV-17-020, Phase 09 | Identity grants, observation ACL and audit | Add case, task and timeline migrations. Implement guarded transitions, assignment, evidence projection and Persian board/detail. Verify concurrency, persistence, decisions and revoked evidence. |
+| KAV-12-001 through KAV-12-009, KAV-17-021, Phase 10 | Scoped queries, case/task state, shared delivery and protected storage | Build dashboard totals, report jobs and exports, then notification preferences and delivery. Verify ACL, formula handling and revocation. Live SMTP and Telegram require authorized configuration. |
+| Remaining Phase 00–07, 11–12 requirements | Existing native modules and verified domain slices | Use the [cumulative backlog](REMEDIATION-BACKLOG.md) and [full matrix](REQUIREMENTS-TRACEABILITY.md) for all IDs. Native PostgreSQL, Redis and live provider acceptance remain open. |
 
-1. Complete provider capability and lifecycle controls and health visibility in the Job Center.
-2. Finish shared matching, topics, source profiles, media access controls and remaining search requirements.
-3. Implement intelligence processing, review cases, Kanban and tasks, dashboards, reporting and notifications.
-4. Verify native Windows worker and Redis recovery, browser acceptance, live provider paths with approved credentials, and deployment and recovery gates. Release remains NOT READY.
+The Phase 08 observation page now computes deterministic term frequencies, hashtags and a bounded excerpt on demand, with current observation access enforced. The next Phase 08 slice is durable analysis configuration and run persistence.

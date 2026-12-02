@@ -10,3 +10,5 @@ Revision 05 added authorized channel push intake, observation matching, processi
 ## Revision 06 collection follow-up
 
 Complete organization-wide Job Center health and matching-job recovery controls, collection cursors and quotas, and native Redis and Telegram acceptance.
+
+Revision 07 priority is remaining Phase 08 (KAV-10-001 through KAV-10-011), Phase 09 (KAV-11-001 through KAV-11-008), then Phase 10 (KAV-12-001 through KAV-12-009). Earlier outstanding requirements remain in the traceability matrix.

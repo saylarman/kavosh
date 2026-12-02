@@ -13,3 +13,5 @@ Treat requirement IDs as permanent. Record product owner-approved changes and ke
 
 Use native Windows and PowerShell for local development and acceptance. Read docs/adr/004-native-windows.md. Keep container deployment optional and separate. Preserve every original ID and apply the Revision 02 clauses appended to the master requirements.
 Read docs/NEXT-EXECUTION-STATE.md before editing. Update it after each meaningful checkpoint with verified evidence and the next dependency-ready work.
+
+Apply Revision 07 priority after checking essential authorization. Continue through intelligence, review and reporting before returning to earlier gaps. Run relevant tests, update the matrix and continuation queue, create local checkpoints and select the next executable item. Never push.

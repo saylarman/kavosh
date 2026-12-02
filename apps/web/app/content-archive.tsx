@@ -110,6 +110,13 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
                 <bdi>{item.content.source.identifier}</bdi>
               </a>
               <p dir="auto">{item.text}</p>
+              <a
+                href={
+                  "/intelligence/" + organizationId + "/observations/" + item.id
+                }
+              >
+                تحلیل مشاهده
+              </a>
               <dl>
                 <dt>انتشار</dt>
                 <dd>

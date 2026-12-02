@@ -59,3 +59,7 @@ Phase 04 remains partial. Telegram metadata collection now supports manual and s
 
 
 Phase 07 remains partial. The archive and normalized full-text results now support scoped keyset pagination. Saved searches, advanced filters, source and case indexing, and production search benchmarks remain open.
+
+Revision 07 begins Phase 08 with an authenticated deterministic source ranking API and Persian explanation page. Implementation, verification and integration remain partial. External AI, persisted analysis, configurable rankings, review workflows and reporting remain open.
+
+Phase 08 also supports on-demand deterministic analysis with normalized term frequencies, hashtags, a bounded excerpt and the current actor’s matching evidence. The Persian observation page links from the archive. Persisted runs, provider administration and human corrections remain open.

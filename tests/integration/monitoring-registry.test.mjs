@@ -782,6 +782,33 @@ test(
         });
         await processObservation(db, event.id);
         assert.equal((await (await request(1, "/matches")).json()).length, 1);
+        const analysisPath =
+          "/intelligence/observations/" + observation.observationId;
+        const analysis = await request(1, analysisPath);
+        assert.equal(analysis.status, 200);
+        const analyzed = await analysis.json();
+        assert.equal(analyzed.method, "DETERMINISTIC");
+        assert.deepEqual(analyzed.keywords, [["کتاب", 1]]);
+        assert.equal(analyzed.matches.length, 1);
+        assert.equal(
+          (await request(1, analysisPath, "GET", undefined, unrelated.id))
+            .status,
+          404,
+        );
+        const rankingPath = "/intelligence/rankings?source=" + source.id;
+        const before = await request(1, rankingPath);
+        assert.equal(before.status, 200);
+        const { method, rankings } = await before.json();
+        assert.equal(method, "DETERMINISTIC");
+        assert.equal(rankings.length, 1);
+        assert.equal(rankings[0].factors.posts, 1);
+        assert.equal(rankings[0].factors.rules, 1);
+        assert.equal(rankings[0].score, 6 + rankings[0].factors.recency);
+        assert.equal(
+          (await request(1, rankingPath, "GET", undefined, unrelated.id))
+            .status,
+          403,
+        );
         const url = "/sources/" + source.id;
         assert.equal(
           (
@@ -805,6 +832,11 @@ test(
         );
         assert.equal((await request(1, url)).status, 403);
         assert.deepEqual(await (await request(1, "/matches")).json(), []);
+        assert.equal((await request(1, analysisPath)).status, 404);
+        assert.deepEqual(
+          (await (await request(1, rankingPath)).json()).rankings,
+          [],
+        );
         assert.deepEqual(
           await (
             await request(1, "/content?query=" + encodeURIComponent("کتاب"))

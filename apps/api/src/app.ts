@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { IntelligenceController } from "./intelligence/ranking";
 import { ApiExceptionFilter } from "./api-exception-filter";
 import { Database } from "./identity/database";
 import { SessionsController } from "./identity/sessions";
@@ -53,6 +54,7 @@ class HealthController {
 @Module({
   controllers: [
     HealthController,
+    IntelligenceController,
     SessionsController,
     TeamsController,
     OrganizationsController,

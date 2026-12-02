@@ -78,3 +78,7 @@ The final `npm run test:e2e:isolated` run on loopback ports 39884–39885 exited
 The serial Windows run of `npm.cmd run test:isolated` reported 27 passing tests, zero failures and zero cancellations with PGlite. Earlier runs reached fixture time limits. Collection fixtures exercised duplicate submissions and processing, schedule deduplication, rate-limit backoff, expired lease recovery, actor revocation, Job Center visibility, scoped cancellation and audited idempotent retry. These runs used fixture provider transport and an injected dispatcher. Native Redis, live Telegram and browser acceptance remain pending. The sandboxed unit run hit Windows EPERM while creating a symlink for the storage fixture. The native Windows rerun passed all 8 unit tests, including the storage fixture.
 
 The full isolated suite reran after the archive pagination update and passed all 27 tests. The archive fixture verifies two pages with 52 distinct results sharing the same rank and timestamp, and rejects cursor reuse by another actor or search. The existing authenticated administration browser smoke passed in Microsoft Edge on alternate local ports. Its scope is the Persian identity and administration workspace.
+
+## Revision 07 intelligence
+
+The native Windows command npm.cmd run test:isolated passed all 27 tests with PGlite. The scope revocation fixture verifies deterministic keyword analysis, private match evidence, ranking factors, cross-tenant denial and immediate source revocation for both endpoints. New intelligence browser scenarios and live AI are pending.
