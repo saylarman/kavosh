@@ -49,3 +49,5 @@ See [next execution state](NEXT-EXECUTION-STATE.md) for routes, outstanding acce
 | 08–12 | PENDING. | PENDING. |
 
 No live provider or production deployment was attempted. Telegram webhook delivery does not provide arbitrary history or a scheduler.
+
+Revision 05 follow-up adds owner-controlled source visibility editing, audited within the mutation transaction. Source scope changes apply to details, archive, search and persisted matching results at read time.

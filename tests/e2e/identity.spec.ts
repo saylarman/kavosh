@@ -220,6 +220,48 @@ test("an authenticated administrator manages teams, organizations and roles in t
       await expect(
         reviewer.getByRole("button", { name: /قاعده آزمایشی.*نسخه 1/u }),
       ).toBeVisible();
+
+      const org = await db.organization.findUniqueOrThrow({ where: { slug } });
+      const owner = await db.user.findUniqueOrThrow({ where: { email } });
+      const connection = await db.socialConnection.create({
+        data: {
+          organizationId: org.id,
+          ownerId: owner.id,
+          provider: "TELEGRAM",
+          externalId: "100",
+          label: "browser_fixture_bot",
+          visibility: "ORGANIZATION",
+          encryptedCredential: "synthetic-unused",
+        },
+      });
+      const source = await db.monitoringSource.create({
+        data: {
+          organizationId: org.id,
+          ownerId: owner.id,
+          connectionId: connection.id,
+          provider: "TELEGRAM",
+          identifier: "browser_fixture_channel",
+          canonicalUrl: "https://t.me/browser_fixture_channel",
+          visibility: "ORGANIZATION",
+        },
+      });
+      const sourcePath = "/sources/" + org.id + "/" + source.id;
+      await reviewer.goto(sourcePath);
+      await expect(
+        reviewer.getByRole("link", { name: "browser_fixture_channel" }),
+      ).toBeVisible();
+      await page.goto(sourcePath);
+      await page.getByRole("button", { name: "تغییر دامنهٔ دسترسی" }).click();
+      await page.getByLabel("دامنهٔ جدید").selectOption("PERSONAL");
+      page.once("dialog", (dialog) => void dialog.accept());
+      await page.getByRole("button", { name: "ذخیرهٔ دامنهٔ دسترسی" }).click();
+      await expect(
+        page.getByRole("status").filter({ hasText: "دامنهٔ دسترسی تغییر کرد." }),
+      ).toBeVisible();
+      await reviewer.reload({ waitUntil: "domcontentloaded" });
+      await expect(reviewer.getByRole("main").getByRole("alert")).toContainText(
+        "برای مشاهدهٔ این منبع دسترسی ندارید.",
+      );
     } finally {
       await context.close();
     }

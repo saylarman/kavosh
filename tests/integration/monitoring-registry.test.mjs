@@ -521,6 +521,67 @@ test(
     );
 
     await suite.test(
+      "source sharing changes revoke details, matching and search while the connection stays shared",
+      async () => {
+        const added = await request(1, "/saved-rules", "POST", {
+          name: "Source visibility fixture",
+          rule: { kind: "term", value: "کتاب" },
+        });
+        assert.equal(added.status, 201);
+        const observation = await app.get(ObservationWriter).write({
+          organizationId: organization.id,
+          sourceId: source.id,
+          actorId: users[0].id,
+          verifiedRemoteId: "-10012345",
+          externalId: "27",
+          observationKey: "scope-fixture",
+          observedAt: new Date(),
+          text: "کتاب",
+        });
+        const event = await db.monitoringOutbox.findUniqueOrThrow({
+          where: {
+            organizationId_observationId: {
+              organizationId: organization.id,
+              observationId: observation.observationId,
+            },
+          },
+        });
+        await processObservation(db, event.id);
+        assert.equal((await (await request(1, "/matches")).json()).length, 1);
+        const url = "/sources/" + source.id;
+        assert.equal(
+          (
+            await request(1, url + "/visibility", "PATCH", {
+              visibility: "PERSONAL",
+            })
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(0, url + "/visibility", "PATCH", {
+              visibility: "PERSONAL",
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (await (await request(1, "/connections")).json()).length,
+          1,
+        );
+        assert.equal((await request(1, url)).status, 403);
+        assert.deepEqual(await (await request(1, "/matches")).json(), []);
+        assert.deepEqual(
+          await (
+            await request(1, "/content?query=" + encodeURIComponent("کتاب"))
+          ).json(),
+          [],
+        );
+        assert.equal((await request(0, url)).status, 200);
+      },
+    );
+
+    await suite.test(
       "disconnect erases credential and blocks new sources until reauthorization",
       async () => {
         assert.equal(

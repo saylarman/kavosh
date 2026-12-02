@@ -66,3 +66,8 @@ Windows and isolated PGlite loopback. A controlled Telegram adapter captured del
 | `npx prisma validate`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | 0 each | — | — | — |
 
 The final API suite exercised webhook authentication, source filtering, duplicate delivery, observation/outbox creation, repeated dispatch and processing, version-bound evidence, job status, source detail, archive and Persian search. The browser run covers the existing authenticated identity and rule-management journey. It does not cover the complete operational journey described in Revision 05. An earlier browser run exhausted its 60-second timeout during a reload. The successful run used a bounded 120-second scenario timeout and waited for the document instead of all page resources at that reload.
+
+### Source revocation follow-up
+
+`npm run test:isolated` exited 0 with 25 passing tests, no failures and no skips. The new isolated case processed an observation for a team member's rule and then restricted the source to its owner. The team member retained visibility of the connection and lost the source detail, search hit and already-persisted match. `npm run lint`, `npm run format:check`, `npm run typecheck` and `npm run build` passed. An initial browser check resolved both the application's permission alert and the framework route announcer. The final selector is scoped to the page's main content.
+The final `npm run test:e2e:isolated` run on loopback ports 39884–39885 exited 0 with one scenario passed, zero failures and zero skips. The administrator restricted the source in the browser and the reviewer saw the permission-denied state after reload.

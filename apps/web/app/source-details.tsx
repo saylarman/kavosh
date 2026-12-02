@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 
 type Detail = {
@@ -9,6 +10,8 @@ type Detail = {
   accessState: string;
   accessCheckedAt: string | null;
   visibility: string;
+  teamId: string | null;
+  canManage: boolean;
   connection: { label: string; state: string };
   history: {
     id: string;
@@ -50,6 +53,70 @@ export function SourceDetails({
 }) {
   const [detail, setDetail] = useState<Detail>();
   const [error, setError] = useState("");
+  const [visibility, setVisibility] = useState("");
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState("");
+  const endpoint =
+    "/api/v1/organizations/" +
+    encodeURIComponent(organizationId) +
+    "/sources/" +
+    encodeURIComponent(sourceId);
+
+  async function editPolicy() {
+    if (!detail) return;
+    setPending(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/v1/sessions/scopes", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      const scopes = (await response.json()) as {
+        organization: { id: string };
+        teams: { team: { id: string; name: string } }[];
+      }[];
+      setTeams(
+        scopes
+          .find((item) => item.organization.id === organizationId)
+          ?.teams.map(({ team }) => team) ?? [],
+      );
+      setVisibility(detail.visibility);
+    } catch {
+      setNotice("دریافت تیم‌های مجاز ممکن نشد.");
+    } finally {
+      setPending(false);
+    }
+  }
+  async function savePolicy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!detail || !window.confirm("دامنهٔ دسترسی این منبع تغییر کند؟")) return;
+    const values = new FormData(event.currentTarget);
+    setPending(true);
+    setNotice("");
+    try {
+      const response = await fetch(endpoint + "/visibility", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          visibility,
+          ...(visibility === "TEAM" ? { teamId: values.get("team") } : {}),
+        }),
+      });
+      if (!response.ok) throw new Error();
+      const changed = (await response.json()) as {
+        visibility: string;
+        teamId: string | null;
+      };
+      setDetail({ ...detail, ...changed });
+      setVisibility("");
+      setNotice("دامنهٔ دسترسی تغییر کرد.");
+    } catch {
+      setNotice("تغییر دامنهٔ دسترسی ممکن نشد.");
+    } finally {
+      setPending(false);
+    }
+  }
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -107,6 +174,62 @@ export function SourceDetails({
                 : "ثبت نشده"}
             </dd>
           </dl>
+          {detail.canManage && !visibility && (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => void editPolicy()}
+            >
+              تغییر دامنهٔ دسترسی
+            </button>
+          )}
+          {detail.canManage && visibility && (
+            <form onSubmit={savePolicy}>
+              <label>
+                دامنهٔ جدید{" "}
+                <select
+                  value={visibility}
+                  onChange={(event) => setVisibility(event.target.value)}
+                >
+                  {["PERSONAL", "TEAM", "ORGANIZATION"].map((item) => (
+                    <option key={item} value={item}>
+                      {state[item]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {visibility === "TEAM" && (
+                <label>
+                  تیم منبع{" "}
+                  <select
+                    name="team"
+                    required
+                    defaultValue={detail.teamId ?? ""}
+                  >
+                    <option value="" disabled>
+                      تیم را انتخاب کنید
+                    </option>
+                    {teams.map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button type="submit" disabled={pending}>
+                ذخیرهٔ دامنهٔ دسترسی
+              </button>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setVisibility("")}
+              >
+                انصراف
+              </button>
+            </form>
+          )}
+          <p role="status">{notice}</p>
           <h2>تاریخچهٔ مشاهده‌ها</h2>
           {detail.history.length === 0 ? (
             <p>مشاهدهٔ قابل نمایش وجود ندارد.</p>

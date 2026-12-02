@@ -53,6 +53,13 @@ class SourceInput {
   @IsUUID()
   teamId?: string;
 }
+class SourcePolicy {
+  @IsIn(["PERSONAL", "TEAM", "ORGANIZATION"])
+  visibility!: "PERSONAL" | "TEAM" | "ORGANIZATION";
+  @IsOptional()
+  @IsUUID()
+  teamId?: string;
+}
 class Lifecycle {
   @IsIn(["ACTIVE", "SUSPENDED", "ARCHIVED"])
   state!: "ACTIVE" | "SUSPENDED" | "ARCHIVED";
@@ -542,6 +549,46 @@ export class MonitoringRegistryController {
         organizationId,
         userId,
         "source.access_checked",
+        "source",
+        id,
+      );
+      return updated[0];
+    });
+  }
+
+  @Patch("sources/:id/visibility")
+  @Header("Cache-Control", "no-store")
+  async changeSourcePolicy(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() input: SourcePolicy,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    if ((input.visibility === "TEAM") !== !!input.teamId)
+      throw new BadRequestException("Team visibility requires a team");
+    return this.transaction(async (tx) => {
+      await this.requireMembership(tx, organizationId, userId, input.teamId);
+      const updated = await tx.monitoringSource.updateManyAndReturn({
+        where: {
+          id,
+          organizationId,
+          ownerId: userId,
+          ...sourceVisibility(userId),
+          connection: readableConnection(organizationId, userId),
+        },
+        data: { visibility: input.visibility, teamId: input.teamId ?? null },
+        select: sourceView,
+      });
+      if (updated.length !== 1) throw new ForbiddenException();
+      await this.audit(
+        tx,
+        response,
+        organizationId,
+        userId,
+        "source.visibility_changed",
         "source",
         id,
       );
