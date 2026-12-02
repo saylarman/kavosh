@@ -45,6 +45,25 @@ export function ReviewBoard({
     "/review-cases";
   const [rows, setRows] = useState<CaseRow[]>();
   const [taskCaseId, setTaskCaseId] = useState<string>();
+  const [decision, setDecision] = useState<{ id: string; target: Status }>();
+  const [history, setHistory] = useState<{
+    id: string;
+    rows: { id: string; reason: string; toStatus: Status }[];
+  }>();
+
+  async function loadDecisions(id: string) {
+    setError("");
+    setHistory(undefined);
+    try {
+      const response = await fetch(path + "/" + id + "/decisions", {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      setHistory({ id, rows: await response.json() });
+    } catch {
+      setError("دریافت تاریخچهٔ تصمیم‌ها ممکن نشد.");
+    }
+  }
   const [assignment, setAssignment] = useState<{
     id: string;
     members: { id: string; email: string }[];
@@ -165,7 +184,7 @@ export function ReviewBoard({
                 {rows
                   .filter((row) => row.status === status)
                   .map((row) => (
-                    <li key={row.id}>
+                    <li key={row.id} id={"case-" + row.id}>
                       <p dir="auto">{row.title}</p>
                       {row.canManage && row.status !== "ARCHIVED" && (
                         <button
@@ -210,7 +229,7 @@ export function ReviewBoard({
                       )}
                       <button
                         type="button"
-                        hidden={!row.canManage}
+
                         aria-expanded={taskCaseId === row.id}
                         onClick={() =>
                           setTaskCaseId(
@@ -223,6 +242,8 @@ export function ReviewBoard({
                       {taskCaseId === row.id && (
                         <ReviewTasks
                           path={path + "/" + row.id + "/tasks"}
+                          canManage={row.canManage}
+                          reviewerId={row.assigneeId}
                           readOnly={["CLOSED", "ARCHIVED"].includes(row.status)}
                         />
                       )}
@@ -245,18 +266,89 @@ export function ReviewBoard({
                               key={target}
                               type="button"
                               disabled={pending}
-                              onClick={() =>
-                                void mutate(
-                                  path + "/" + row.id + "/status",
-                                  "PATCH",
-                                  { status: target, version: row.version },
-                                )
-                              }
+                              onClick={() => {
+                                if (
+                                  target === "COMPLETED" ||
+                                  target === "CLOSED" ||
+                                  (status === "CLOSED" &&
+                                    target === "IN_REVIEW")
+                                ) {
+                                  setDecision({ id: row.id, target });
+                                } else {
+                                  void mutate(
+                                    path + "/" + row.id + "/status",
+                                    "PATCH",
+                                    { status: target, version: row.version },
+                                  );
+                                }
+                              }}
                             >
                               {columns.find(([key]) => key === target)?.[1]}
                             </button>
                           ))}
                       </div>
+                      {decision?.id === row.id && row.canManage && (
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            const reason = new FormData(
+                              event.currentTarget,
+                            ).get("reason");
+                            void mutate(
+                              path + "/" + row.id + "/status",
+                              "PATCH",
+                              {
+                                status: decision.target,
+                                version: row.version,
+                                reason,
+                              },
+                            );
+                            setDecision(undefined);
+                            setHistory(undefined);
+                          }}
+                        >
+                          <label>
+                            دلیل تصمیم{" "}
+                            <textarea name="reason" maxLength={1000} required />
+                          </label>
+                          <button disabled={pending}>ثبت تصمیم</button>
+                          <button
+                            type="button"
+                            onClick={() => setDecision(undefined)}
+                          >
+                            انصراف
+                          </button>
+                        </form>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          history?.id === row.id
+                            ? setHistory(undefined)
+                            : void loadDecisions(row.id)
+                        }
+                      >
+                        تاریخچهٔ تصمیم‌ها
+                      </button>
+                      {history?.id === row.id &&
+                        (history.rows.length ? (
+                          <ul>
+                            {history.rows.map((item) => (
+                              <li key={item.id}>
+                                <span>
+                                  {
+                                    columns.find(
+                                      ([key]) => key === item.toStatus,
+                                    )?.[1]
+                                  }
+                                </span>{" "}
+                                · <bdi>{item.reason}</bdi>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p>تصمیمی ثبت نشده است.</p>
+                        ))}
                     </li>
                   ))}
               </ul>

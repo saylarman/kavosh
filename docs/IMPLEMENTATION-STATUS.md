@@ -77,3 +77,11 @@ Migration 014 adds case tasks with optional due dates and idempotent audited com
 Phase 08 remains PARTIAL. The Claude settings route supports encrypted configuration, enable and disable, key rotation and explicit model discovery. Fixture tests cover the structured request and provider response parser. Queued provider-run execution, prompt versioning, budgets and corrections remain open.
 
 Revision 09 remains partial in phases 08 through 10. Migration 016 adds durable deterministic runs, Redis dispatch wiring and authorized query/cancel endpoints. Migration 017 adds individual case assignment to eligible organization members with independent source access. Reports, notifications and provider-backed job execution remain open.
+
+## Revision 10
+
+08 PARTIAL. The organization token ledger enforces UTC daily and monthly allowances. Pricing and provider dispatch remain open.
+
+09 PARTIAL. Owner task assignment grants completion only for the current case reviewer. Decision history captures reasons for completion, closure and reopening. Team grants and protected evidence remain open.
+
+10 PARTIAL. In-app case assignment and decision notices publish in the case transaction. Inbox, unread count and writes enforce the current underlying case grant. Broader notifications, dashboards and exports remain open.

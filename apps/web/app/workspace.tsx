@@ -212,6 +212,9 @@ export function Workspace({ management }: { management: boolean }) {
               </a>
             </p>
           )}
+          <p>
+            <a href={"/notifications/" + selected.organization.id}>اعلان‌ها</a>
+          </p>
           <MonitoringJobs
             key={"jobs-" + selected.organization.id}
             organizationId={selected.organization.id}

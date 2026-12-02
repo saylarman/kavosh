@@ -28,3 +28,7 @@ Revision 08 also adds migration 015 and tenant-scoped Claude provider configurat
 ## Revision 09
 
 Start HEAD 361ac94. Deterministic analysis runs are now durably dispatched on the existing BullMQ queue. Individual case assignment requires current organization and source authorization, and assignees have read-only case visibility. Next executable slices are guarded team and task assignment and concurrent provider budget reservation.
+
+## Revision 10
+
+Start HEAD bbaaec0. Migrations 018 through 021 add token reservations, explicit task participation, review decisions and scoped in-app notices. Next implement immutable prompt binding plus worker-side verified model bounds, and bind Claude execution to reservation settlement and uncertain-outcome reconciliation. Team assignment and protected evidence are independent next work.

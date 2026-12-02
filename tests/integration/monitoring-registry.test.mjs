@@ -21,6 +21,11 @@ import {
   dispatchAnalysis,
   runAnalysis,
 } from "../../dist/apps/api/src/intelligence/runs.js";
+import {
+  reserveTokens,
+  startReservation,
+  finishReservation,
+} from "../../dist/apps/api/src/intelligence/budget.js";
 import { openSecret } from "../../dist/apps/api/src/security/secrets.js";
 
 test(
@@ -238,6 +243,376 @@ test(
             data: { roleId: role.id },
           });
         }
+      },
+    );
+    await suite.test(
+      "token quota serializes competing reservations and rejects replay",
+      async () => {
+        await db.aiBudgetPolicy.create({
+          data: {
+            organizationId: organization.id,
+            dailyTokens: 100n,
+            monthlyTokens: 300n,
+          },
+        });
+        const ids = [randomUUID(), randomUUID()];
+        const entries = await Promise.all(
+          ids.map((id) => reserveTokens(db, organization.id, id, 70n)),
+        );
+        assert.deepEqual(entries.map(({ state }) => state).sort(), [
+          "INSUFFICIENT",
+          "RESERVED",
+        ]);
+        const selected =
+          ids[entries.findIndex(({ state }) => state === "RESERVED")];
+        assert.equal(
+          (await reserveTokens(db, organization.id, selected, 70n)).state,
+          "REPLAY",
+        );
+        assert.equal(
+          (await reserveTokens(db, unrelated.id, selected, 70n)).state,
+          "UNCONFIGURED",
+        );
+        assert.equal(
+          await finishReservation(db, organization.id, selected, {
+            state: "RELEASED",
+          }),
+          true,
+        );
+        assert.equal(
+          await startReservation(db, organization.id, selected),
+          false,
+        );
+      },
+    );
+
+    await suite.test(
+      "uncertain usage stays reserved and provider usage settles exactly once",
+      async () => {
+        const key = randomUUID();
+        assert.equal(
+          (await reserveTokens(db, organization.id, key, 70n)).state,
+          "RESERVED",
+        );
+        assert.equal(await startReservation(db, organization.id, key), true);
+        assert.equal(
+          await finishReservation(db, organization.id, key, {
+            state: "UNCERTAIN",
+          }),
+          true,
+        );
+        assert.equal(
+          (await reserveTokens(db, organization.id, randomUUID(), 31n)).state,
+          "INSUFFICIENT",
+        );
+        const outcome = {
+          state: "SETTLED",
+          inputTokens: 10n,
+          outputTokens: 5n,
+        };
+        assert.equal(
+          await finishReservation(db, organization.id, key, outcome),
+          true,
+        );
+        assert.equal(
+          await finishReservation(db, organization.id, key, outcome),
+          false,
+        );
+        assert.equal(
+          (await reserveTokens(db, organization.id, randomUUID(), 85n)).state,
+          "RESERVED",
+        );
+      },
+    );
+
+    await suite.test(
+      "expired held reservations cannot start and release unused capacity",
+      async () => {
+        const hold = await db.aiUsageReservation.findFirstOrThrow({
+          where: { organizationId: organization.id, state: "HELD" },
+        });
+        await db.aiUsageReservation.update({
+          where: { id: hold.id },
+          data: { expiresAt: new Date(0) },
+        });
+        assert.equal(
+          await startReservation(db, organization.id, hold.executionKey),
+          false,
+        );
+        assert.equal(
+          (await reserveTokens(db, organization.id, randomUUID(), 85n)).state,
+          "RESERVED",
+        );
+        assert.equal((await request(1, "/intelligence/budget")).status, 403);
+        assert.equal(
+          (
+            await request(1, "/intelligence/budget", "PUT", {
+              dailyTokens: "10",
+              monthlyTokens: "100",
+            })
+          ).status,
+          403,
+        );
+      },
+    );
+    await suite.test(
+      "assigned reviewer can complete only the task explicitly assigned to them",
+      async () => {
+        const org = await db.organization.create({
+          data: {
+            slug: "task-" + randomUUID(),
+            name: "Synthetic task workspace",
+          },
+        });
+        const role = await db.role.create({
+          data: { organizationId: org.id, name: "Fixture reviewer" },
+        });
+        await db.membership.createMany({
+          data: users.map((user) => ({
+            organizationId: org.id,
+            roleId: role.id,
+            userId: user.id,
+          })),
+        });
+        const local = (actor, path, method, data) =>
+          request(actor, path, method, data, org.id);
+        const review = await (
+          await local(0, "/review-cases", "POST", {
+            title: "Synthetic collaborative review",
+          })
+        ).json();
+        const path = "/review-cases/" + review.id;
+        const task = await (
+          await local(0, path + "/tasks", "POST", {
+            title: "Synthetic assigned task",
+          })
+        ).json();
+        const privateTask = await (
+          await local(0, path + "/tasks", "POST", {
+            title: "Synthetic owner task",
+          })
+        ).json();
+        const assignment = path + "/tasks/" + task.id + "/assignee";
+        const completion = path + "/tasks/" + task.id + "/complete";
+        assert.equal(
+          (
+            await local(0, path + "/assignee", "PATCH", {
+              assigneeId: users[1].id,
+              version: 1,
+            })
+          ).status,
+          200,
+        );
+        assert.equal((await local(1, completion, "PATCH")).status, 404);
+        assert.equal(
+          (
+            await local(0, assignment, "PATCH", {
+              assigneeId: users[2].id,
+              version: 1,
+            })
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await local(0, assignment, "PATCH", {
+              assigneeId: users[1].id,
+              version: 1,
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (
+            await local(0, assignment, "PATCH", {
+              assigneeId: null,
+              version: 1,
+            })
+          ).status,
+          409,
+        );
+        const visible = await (await local(1, path + "/tasks")).json();
+        assert.deepEqual(
+          visible.map(({ id }) => id),
+          [task.id],
+        );
+        assert.equal(
+          (
+            await local(
+              1,
+              path + "/tasks/" + privateTask.id + "/complete",
+              "PATCH",
+            )
+          ).status,
+          404,
+        );
+        assert.equal(
+          (
+            await local(1, assignment, "PATCH", {
+              assigneeId: null,
+              version: 2,
+            })
+          ).status,
+          404,
+        );
+        assert.equal((await local(1, completion, "PATCH")).status, 200);
+        assert.equal(
+          await db.auditEvent.count({
+            where: {
+              objectId: task.id,
+              action: "review.task_completed",
+              actorId: users[1].id,
+            },
+          }),
+          1,
+        );
+      },
+    );
+    await suite.test(
+      "review decisions require reasons and preserve closure and reopening history",
+      async () => {
+        const org = await db.organization.create({
+          data: {
+            slug: "decision-" + randomUUID(),
+            name: "Synthetic decision workspace",
+          },
+        });
+        const role = await db.role.create({
+          data: { organizationId: org.id, name: "Fixture reviewer" },
+        });
+        await db.membership.create({
+          data: {
+            organizationId: org.id,
+            roleId: role.id,
+            userId: users[0].id,
+          },
+        });
+        const local = (path, method, data) =>
+          request(0, path, method, data, org.id);
+        const review = await (
+          await local("/review-cases", "POST", {
+            title: "Synthetic decision review",
+          })
+        ).json();
+        const path = "/review-cases/" + review.id;
+        const change = (status, version, reason) =>
+          local(path + "/status", "PATCH", { status, version, reason });
+        assert.equal((await change("TRIAGED", 1)).status, 200);
+        assert.equal((await change("IN_REVIEW", 2)).status, 200);
+        assert.equal((await change("COMPLETED", 3)).status, 400);
+        assert.equal(
+          (await change("COMPLETED", 3, "Evidence checked")).status,
+          200,
+        );
+        assert.equal(
+          (await change("CLOSED", 4, "Review concluded")).status,
+          200,
+        );
+        assert.equal(
+          (await change("IN_REVIEW", 5, "New evidence requires review")).status,
+          200,
+        );
+        const history = await (await local(path + "/decisions")).json();
+        assert.deepEqual(
+          history.map(({ fromStatus, toStatus, reason }) => [
+            fromStatus,
+            toStatus,
+            reason,
+          ]),
+          [
+            ["CLOSED", "IN_REVIEW", "New evidence requires review"],
+            ["COMPLETED", "CLOSED", "Review concluded"],
+            ["IN_REVIEW", "COMPLETED", "Evidence checked"],
+          ],
+        );
+        assert.ok(
+          history.every(
+            ({ actorId, createdAt }) => actorId === users[0].id && createdAt,
+          ),
+        );
+        assert.equal((await request(0, path + "/decisions")).status, 404);
+      },
+    );
+    await suite.test(
+      "review inbox only exposes current assignments and supports read and archive",
+      async () => {
+        const org = await db.organization.create({
+          data: {
+            slug: "inbox-" + randomUUID(),
+            name: "Synthetic inbox workspace",
+          },
+        });
+        const role = await db.role.create({
+          data: { organizationId: org.id, name: "Fixture reviewer" },
+        });
+        await db.membership.createMany({
+          data: users.map((user) => ({
+            organizationId: org.id,
+            roleId: role.id,
+            userId: user.id,
+          })),
+        });
+        const local = (actor, path, method, data) =>
+          request(actor, path, method, data, org.id);
+        const review = await (
+          await local(0, "/review-cases", "POST", {
+            title: "Synthetic inbox case",
+          })
+        ).json();
+        const path = "/review-cases/" + review.id + "/assignee";
+        const inboxPath = "/notifications";
+        assert.equal(
+          (
+            await local(0, path, "PATCH", {
+              assigneeId: users[1].id,
+              version: 1,
+            })
+          ).status,
+          200,
+        );
+        const first = await (await local(1, inboxPath)).json();
+        assert.equal(first.unread, 1);
+        const [item] = first.items;
+        assert.equal(item.kind, "CASE_ASSIGNED");
+        assert.equal(
+          (await local(2, inboxPath + "/" + item.id + "/read", "POST")).status,
+          404,
+        );
+        assert.equal(
+          (await local(1, inboxPath + "/read-all", "POST")).status,
+          201,
+        );
+        assert.equal((await (await local(1, inboxPath)).json()).unread, 0);
+        assert.equal(
+          (await local(1, inboxPath + "/" + item.id + "/archive", "POST"))
+            .status,
+          201,
+        );
+        assert.deepEqual((await (await local(1, inboxPath)).json()).items, []);
+        assert.equal(
+          (await local(0, path, "PATCH", { assigneeId: null, version: 2 }))
+            .status,
+          200,
+        );
+        assert.equal(
+          (
+            await local(0, path, "PATCH", {
+              assigneeId: users[1].id,
+              version: 3,
+            })
+          ).status,
+          200,
+        );
+        assert.equal((await (await local(1, inboxPath)).json()).unread, 1);
+        assert.equal(
+          (await local(0, path, "PATCH", { assigneeId: null, version: 4 }))
+            .status,
+          200,
+        );
+        assert.deepEqual(await (await local(1, inboxPath)).json(), {
+          items: [],
+          unread: 0,
+        });
       },
     );
     const credential = "12345:synthetic-team-token";
@@ -1121,6 +1496,27 @@ test(
             .status,
           403,
         );
+        const sourceCase = await (
+          await request(0, cases, "POST", {
+            title: "Synthetic inbox scope",
+            observationId: observation.observationId,
+          })
+        ).json();
+        assert.equal(
+          (
+            await request(
+              0,
+              cases + "/" + sourceCase.id + "/assignee",
+              "PATCH",
+              { assigneeId: users[1].id, version: 1 },
+            )
+          ).status,
+          200,
+        );
+        const notice = (
+          await (await request(1, "/notifications")).json()
+        ).items.find(({ caseId }) => caseId === sourceCase.id);
+        assert.ok(notice);
         const url = "/sources/" + source.id;
         assert.equal(
           (
@@ -1143,6 +1539,15 @@ test(
           1,
         );
         assert.equal((await request(1, url)).status, 403);
+        assert.deepEqual(await (await request(1, "/notifications")).json(), {
+          items: [],
+          unread: 0,
+        });
+        assert.equal(
+          (await request(1, "/notifications/" + notice.id + "/read", "POST"))
+            .status,
+          404,
+        );
         assert.deepEqual(await (await request(1, "/matches")).json(), []);
         assert.equal((await request(1, analysisPath)).status, 404);
         assert.equal((await request(1, snapshotPath)).status, 404);

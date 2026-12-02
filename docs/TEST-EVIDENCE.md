@@ -112,3 +112,14 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Prisma validation, lint, typecheck and format check exited 0.
 
 - npm.cmd run test:unit, exit 0. 11 passed, 0 failed, 0 skipped in 1.55 s. npm.cmd run build, exit 0.
+
+## Revision 10
+
+- npm.cmd run test:isolated, exit 0. 34 passed, 0 failed, 0 skipped in 24.87 s on Windows and PGlite. Named scenarios cover concurrent token reservations, replay, insufficient quota, exactly-once settlement, uncertain usage, expiry, scoped reviewer completion, decision reasons and inbox isolation. The source fixture verifies that revoked notices disappear from list and unread counts and cannot be marked read.
+- npm.cmd run test:unit, exit 0. 11 passed, 0 failed, 0 skipped in 2.28 s.
+- npm.cmd run test:e2e, exit 0. 2 public scenarios passed, 0 failed, 0 skipped in 9.4 s, Edge with KAVOSH_E2E_PORT=43184.
+- Prisma validation, lint, typecheck and format check, exit 0.
+
+- Final npm.cmd run test:e2e:isolated, exit 0. 6 authenticated scenarios passed, 0 failed, 0 skipped in approximately 1.1 minutes on Edge (ports 43188 and 43189). New scenarios cover budget persistence in Persian and English, plus assignment and inbox read/archive. The first inbox browser run timed out on a logout control that the session page does not display after navigation; the corrected run isolates the reviewer using a cleared browser cookie jar.
+
+- npm.cmd run build, exit 0. No production deployment.

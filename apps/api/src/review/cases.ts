@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   ConflictException,
   Controller,
@@ -29,6 +30,7 @@ import type { Request } from "express";
 import type { Prisma } from "@prisma/client";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
+import { publishReviewNotification } from "../notifications/events";
 import { authorizedSource } from "../intelligence/ranking";
 
 const transitions: Record<string, string[]> = {
@@ -72,6 +74,12 @@ class Assignment {
 class Transition {
   @IsIn(Object.keys(transitions))
   status!: string;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @Length(1, 1000)
+  reason?: string;
   @IsInt()
   @Min(1)
   version!: number;
@@ -84,7 +92,7 @@ function allowedObservation(organizationId: string, userId: string) {
   };
 }
 
-function caseScope(
+export function caseScope(
   organizationId: string,
   userId: string,
   includeAssigned = false,
@@ -274,6 +282,15 @@ export class ReviewCasesController {
         data: { assigneeId: input.assigneeId, version: { increment: 1 } },
       });
       if (!updated) throw new ConflictException();
+      if (updated.assigneeId && updated.assigneeId !== userId) {
+        await publishReviewNotification(tx, {
+          organizationId,
+          caseId: id,
+          recipientId: updated.assigneeId,
+          kind: "CASE_ASSIGNED",
+          version: updated.version,
+        });
+      }
       await this.audit(
         tx,
         request,
@@ -284,6 +301,22 @@ export class ReviewCasesController {
       );
       return updated;
     });
+  }
+
+  @Get(":id/decisions")
+  @Header("Cache-Control", "no-store")
+  async decisions(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const row = await this.db.reviewCase.findFirst({
+      where: { id, ...caseScope(organizationId, userId, true) },
+      select: { decisions: { orderBy: { caseVersion: "desc" }, take: 100 } },
+    });
+    if (!row) throw new NotFoundException();
+    return row.decisions;
   }
 
   @Patch(":id/status")
@@ -307,11 +340,38 @@ export class ReviewCasesController {
         !transitions[current.status].includes(input.status)
       )
         throw new ConflictException();
+      if (
+        (["COMPLETED", "CLOSED"].includes(input.status) ||
+          (current.status === "CLOSED" && input.status === "IN_REVIEW")) &&
+        !input.reason
+      )
+        throw new BadRequestException("Review decision requires a reason");
       const [next] = await tx.reviewCase.updateManyAndReturn({
         where: { ...where, version: input.version },
         data: { status: input.status, version: { increment: 1 } },
       });
       if (!next) throw new ConflictException();
+      if (input.reason)
+        await tx.reviewDecision.create({
+          data: {
+            organizationId,
+            caseId: id,
+            actorId: userId,
+            caseVersion: next.version,
+            fromStatus: current.status,
+            toStatus: next.status,
+            reason: input.reason,
+          },
+        });
+      if (input.reason && next.assigneeId && next.assigneeId !== userId) {
+        await publishReviewNotification(tx, {
+          organizationId,
+          caseId: id,
+          recipientId: next.assigneeId,
+          kind: "REVIEW_DECISION",
+          version: next.version,
+        });
+      }
       await this.audit(
         tx,
         request,
@@ -333,13 +393,26 @@ export class ReviewCasesController {
   ) {
     const { userId } = await this.access.authenticate(request);
     const row = await this.db.reviewCase.findFirst({
-      where: { id, ...caseScope(organizationId, userId) },
+      where: { id, ...caseScope(organizationId, userId, true) },
       select: {
-        tasks: { orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 },
+        ownerId: true,
+        tasks: {
+          where: {
+            OR: [{ assigneeId: userId }, { reviewCase: { ownerId: userId } }],
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 100,
+        },
       },
     });
     if (!row) throw new NotFoundException();
-    return row.tasks;
+    const canManage = row.ownerId === userId;
+    return row.tasks
+      .filter((task) => canManage || task.assigneeId === userId)
+      .map((task) => ({
+        ...task,
+        canComplete: canManage || task.assigneeId === userId,
+      }));
   }
 
   @Post(":id/tasks")
@@ -380,6 +453,69 @@ export class ReviewCasesController {
     });
   }
 
+  @Patch(":id/tasks/:taskId/assignee")
+  async assignTask(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("taskId", ParseUUIDPipe) taskId: string,
+    @Body() input: Assignment,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(async (tx) => {
+      const row = await tx.reviewCase.findFirst({
+        where: { id, ...caseScope(organizationId, userId) },
+        select: { assigneeId: true, observationId: true, status: true },
+      });
+      if (!row) throw new NotFoundException();
+      if (["ARCHIVED", "CLOSED"].includes(row.status))
+        throw new ConflictException();
+      if (input.assigneeId) {
+        if (input.assigneeId !== userId && input.assigneeId !== row.assigneeId)
+          throw new ForbiddenException();
+        await this.verifyMembership(tx, organizationId, input.assigneeId);
+        if (
+          row.observationId &&
+          !(await tx.contentObservation.findFirst({
+            where: {
+              id: row.observationId,
+              ...allowedObservation(organizationId, input.assigneeId),
+            },
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+      }
+      const [next] = await tx.reviewTask.updateManyAndReturn({
+        where: {
+          id: taskId,
+          caseId: id,
+          organizationId,
+          version: input.version,
+          completedAt: null,
+          reviewCase: {
+            ...caseScope(organizationId, userId),
+            assigneeId: row.assigneeId,
+            status: { notIn: ["ARCHIVED", "CLOSED"] },
+          },
+        },
+        data: { assigneeId: input.assigneeId, version: { increment: 1 } },
+      });
+      if (!next) throw new ConflictException();
+      await this.audit(
+        tx,
+        request,
+        organizationId,
+        userId,
+        taskId,
+        "review.task_assignment_changed",
+        "reviewTask",
+      );
+      return next;
+    });
+  }
+
   @Patch(":id/tasks/:taskId/complete")
   async completeTask(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
@@ -394,14 +530,15 @@ export class ReviewCasesController {
         id: taskId,
         organizationId,
         caseId: id,
+        OR: [{ reviewCase: { ownerId: userId } }, { assigneeId: userId }],
         reviewCase: {
-          ...caseScope(organizationId, userId),
+          ...caseScope(organizationId, userId, true),
           status: { notIn: ["CLOSED", "ARCHIVED"] },
         },
       };
       const [task] = await tx.reviewTask.updateManyAndReturn({
         where: { ...scope, completedAt: null },
-        data: { completedAt: new Date() },
+        data: { completedAt: new Date(), version: { increment: 1 } },
       });
       if (!task) {
         const previous = await tx.reviewTask.findFirst({ where: scope });

@@ -84,3 +84,7 @@ Revision 08 saves deterministic results transactionally with a unique observatio
 Migration 015 persists one Claude configuration per organization. Provider settings use the existing credential envelope bound to the tenant and provider. Password confirmation, current organization permission, a live session and an audit record protect changes. Catalogue discovery uses a fixed Anthropic HTTPS host and rejects redirects.
 
 Deterministic analysis runs use the existing kavosh job queue and database-backed leased dispatch. Job generations and lease tokens fence duplicate or stale work. Scope is checked on submission, execution, writeback and read. Assigned case visibility adds an assignment predicate in addition to the current source and connection ACL, while the owner retains mutation authority.
+
+AI token accounting serializes reservation and start on the tenant policy row. Unstarted expired holds cease counting. Started or uncertain holds remain charged against the reservation period until reconciled. The current ledger tracks tokens, with monetary cost projected as unavailable.
+
+Review assignment and decision events write minimal in-app notification references in the domain transaction. Inbox reads, counts and mutations apply the same live case ACL before projecting rows.

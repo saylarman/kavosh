@@ -7,14 +7,21 @@ type Task = {
   title: string;
   dueAt: string | null;
   completedAt: string | null;
+  assigneeId: string | null;
+  version: number;
+  canComplete: boolean;
 };
 
 export function ReviewTasks({
   path,
   readOnly,
+  canManage,
+  reviewerId,
 }: {
   path: string;
   readOnly: boolean;
+  canManage: boolean;
+  reviewerId: string | null;
 }) {
   const [tasks, setTasks] = useState<Task[]>();
   const [pending, setPending] = useState(false);
@@ -62,7 +69,7 @@ export function ReviewTasks({
   }
   return (
     <section aria-label="وظایف پرونده">
-      {!readOnly && (
+      {!readOnly && canManage && (
         <form onSubmit={create}>
           <label>
             عنوان وظیفه <input name="taskTitle" maxLength={180} required />
@@ -89,10 +96,27 @@ export function ReviewTasks({
                 })}
               </span>
             )}
+            {canManage && !readOnly && !task.completedAt && reviewerId && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  void mutate(path + "/" + task.id + "/assignee", "PATCH", {
+                    assigneeId: task.assigneeId ? null : reviewerId,
+                    version: task.version,
+                  })
+                }
+              >
+                {task.assigneeId
+                  ? "برداشتن تخصیص وظیفه"
+                  : "تخصیص وظیفه به بازبین پرونده"}
+              </button>
+            )}
             {task.completedAt ? (
               <span> · انجام شد</span>
             ) : (
-              !readOnly && (
+              !readOnly &&
+              task.canComplete && (
                 <button
                   type="button"
                   disabled={pending}

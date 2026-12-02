@@ -540,3 +540,146 @@ test("an organization administrator configures the AI provider without exposing 
     await db.$disconnect();
   }
 });
+
+test("an organization administrator saves a token budget in Persian and reads it in English", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const key = randomUUID();
+  const email = key + "@example.invalid";
+  const password = "Synthetic budget administrator " + key;
+  try {
+    const passwordHash = await hashPassword(password);
+    const organization = await db.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: { slug: key, name: "بودجهٔ آزمایشی" },
+      });
+      const role = await tx.role.create({
+        data: { organizationId: org.id, name: "Manager" },
+      });
+      const user = await tx.user.create({
+        data: { email, passwordHash, verifiedAt: new Date() },
+      });
+      await tx.permission.upsert({
+        where: { key: "workspace.manage" },
+        create: { key: "workspace.manage" },
+        update: {},
+      });
+      await tx.rolePermission.create({
+        data: {
+          organizationId: org.id,
+          roleId: role.id,
+          permissionKey: "workspace.manage",
+        },
+      });
+      await tx.membership.create({
+        data: { organizationId: org.id, roleId: role.id, userId: user.id },
+      });
+      return org;
+    });
+    await page.goto("/sessions");
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(password);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+    await page.goto("/intelligence/" + organization.id + "/budget");
+    await page.getByLabel("سقف روزانهٔ توکن").fill("1000");
+    await page.getByLabel("سقف ماهانهٔ توکن").fill("20000");
+    await page.getByRole("button", { name: "ذخیره", exact: true }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "بودجه ذخیره شد" }),
+    ).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "English", exact: true }).click();
+    await expect(page.getByLabel("Daily token limit")).toHaveValue("1000");
+    await expect(page.getByLabel("Monthly token limit")).toHaveValue("20000");
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("a reviewer receives and archives a case assignment notification", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const key = randomUUID();
+  const ownerEmail = "owner-" + key + "@example.invalid";
+  const reviewerEmail = "reviewer-" + key + "@example.invalid";
+  const password = "Synthetic notification account " + key;
+  try {
+    const passwordHash = await hashPassword(password);
+    const organization = await db.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: { slug: key, name: "اعلان آزمایشی" },
+      });
+      const role = await tx.role.create({
+        data: { organizationId: org.id, name: "Reviewer" },
+      });
+      const users = await tx.user.createManyAndReturn({
+        data: [ownerEmail, reviewerEmail].map((email) => ({
+          email,
+          passwordHash,
+          verifiedAt: new Date(),
+        })),
+      });
+      await tx.membership.createMany({
+        data: users.map((user) => ({
+          organizationId: org.id,
+          roleId: role.id,
+          userId: user.id,
+        })),
+      });
+      return org;
+    });
+    async function signIn(email: string) {
+      await page.goto("/sessions");
+      await page.getByLabel("ایمیل").fill(email);
+      await page.getByLabel("گذرواژه").fill(password);
+      await page.getByRole("button", { name: "ورود", exact: true }).click();
+      await expect(
+        page.getByRole("button", { name: "خروج", exact: true }),
+      ).toBeVisible();
+    }
+    await signIn(ownerEmail);
+    await page.goto("/review/" + organization.id);
+    await page.getByLabel("عنوان پرونده").fill("پروندهٔ اعلان");
+    await page
+      .getByRole("button", { name: "ایجاد پرونده", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "تخصیص بازبین", exact: true })
+      .click();
+    await page
+      .getByRole("combobox", { name: "بازبین" })
+      .selectOption({ label: reviewerEmail });
+    const assigned = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/assignee") &&
+        response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "ثبت تخصیص", exact: true }).click();
+    expect((await assigned).ok()).toBe(true);
+    await page.context().clearCookies();
+    await signIn(reviewerEmail);
+    await page.goto("/notifications/" + organization.id);
+    await expect(page.getByText("خوانده‌نشده: ۱")).toBeVisible();
+    await page
+      .getByRole("button", { name: "علامت خوانده‌شده", exact: true })
+      .click();
+    await expect(page.getByText("خوانده‌نشده: ۰")).toBeVisible();
+    await page.getByRole("button", { name: "بایگانی", exact: true }).click();
+    await expect(page.getByText("اعلانی وجود ندارد.")).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});

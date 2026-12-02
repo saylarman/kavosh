@@ -100,6 +100,11 @@ export function ProviderSettings({
   return (
     <main>
       <h1>تنظیمات ارائه‌دهندهٔ تحلیل</h1>
+      <a
+        href={"/intelligence/" + encodeURIComponent(organizationId) + "/budget"}
+      >
+        بودجه و مصرف تحلیل
+      </a>
       <p>Claude · بررسی اتصال و فهرست مدل‌ها</p>
       <p>در حال حاضر تحلیل مشاهده از روش قطعی داخلی استفاده می‌کند.</p>
       {error && <p role="alert">{error}</p>}

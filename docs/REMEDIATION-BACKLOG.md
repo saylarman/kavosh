@@ -16,3 +16,5 @@ Revision 07 priority is remaining Phase 08 (KAV-10-001 through KAV-10-011), Phas
 Revision 08 follows the [persistent execution queue](EXECUTION-QUEUE.md). Pending work includes provider configuration and transport, worker execution, usage and correction, case assignment and tasks, decisions, reports and delivery.
 
 Revision 09 verifies deterministic queued execution and individual case assignment. Remaining core gaps include provider-worker dispatch and budget reservation, prompt binding, team and task assignments, decisions, notifications, dashboards, reports and protected exports.
+
+Revision 10 verified local token, review and inbox foundations. Provider-run settlement, pricing, correction, team review, evidence, external delivery, full dashboards and exports remain under the existing execution queue.

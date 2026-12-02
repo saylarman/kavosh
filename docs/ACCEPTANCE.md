@@ -207,3 +207,7 @@ Each master requirement has a gate below. A gate passes only when every applicab
 A source owner can request a refresh and configure or pause a schedule. Duplicate requests produce one durable run. Scheduling coalesces missed slots. Rate limits trigger bounded retries, revoked actors cannot fetch metadata, and the console displays scoped run history. Verify real queue recovery and a live authorized Telegram source before closing the Phase 04 gate.
 
 Revision 08 slice acceptance requires snapshot idempotency, actor isolation and source revocation, and case creation, duplicate prevention, valid and conflicting transitions, board persistence and authorized aggregate counts. Live AI, shared review, reporting and notifications remain separate open gates.
+
+## Revision 10 local acceptance
+
+Verify GET/PUT intelligence/budget as a tenant administrator and deny ordinary members. Verify review-cases task assignment, permitted completion and guarded review decisions. Verify notifications GET and read/read-all/archive action routes against revoked assignments and revoked source access. The production worker requires prompt binding, reservation enforcement and reconciliation before live Claude acceptance.

@@ -1,4 +1,6 @@
 import "reflect-metadata";
+import { NotificationController } from "./notifications/controller";
+import { AiBudgetController } from "./intelligence/budget-controller";
 import { AnalysisRunsController } from "./intelligence/runs";
 import { AiProviderController } from "./intelligence/provider-controller";
 import { ClaudeIntelligenceProvider } from "./intelligence/provider";
@@ -61,6 +63,8 @@ class HealthController {
     IntelligenceController,
     AnalysisRunsController,
     AiProviderController,
+    AiBudgetController,
+    NotificationController,
     ReviewCasesController,
     SessionsController,
     TeamsController,
