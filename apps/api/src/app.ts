@@ -14,6 +14,7 @@ import { ObservationMatchesController } from "./matching/pipeline";
 import { SavedRulesController } from "./matching/saved-rules";
 import { RulePreviewController } from "./matching/preview";
 import { TelegramDeliveryController } from "./monitoring/telegram-delivery";
+import { CollectionController } from "./monitoring/collection";
 import { MonitoringJobsController } from "./monitoring/jobs";
 import { MonitoringRegistryController } from "./monitoring/registry";
 import { ProviderRegistry, TelegramBotAdapter } from "./monitoring/providers";
@@ -61,6 +62,7 @@ class HealthController {
     MonitoringRegistryController,
     TelegramDeliveryController,
     MonitoringJobsController,
+    CollectionController,
     RulePreviewController,
     SavedRulesController,
     ObservationMatchesController,

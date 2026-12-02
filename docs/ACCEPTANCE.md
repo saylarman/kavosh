@@ -200,3 +200,8 @@ Each master requirement has a gate below. A gate passes only when every applicab
 ## Revision 04 gate
 
 - [ ] **KAV-19-001** Verify the current continuation state exists and AGENTS requires it. Confirm the file records executable work and known acceptance limits.
+
+
+## Telegram metadata collection acceptance
+
+A source owner can request a refresh and configure or pause a schedule. Duplicate requests produce one durable run. Scheduling coalesces missed slots. Rate limits trigger bounded retries, revoked actors cannot fetch metadata, and the console displays scoped run history. Verify real queue recovery and a live authorized Telegram source before closing the Phase 04 gate.

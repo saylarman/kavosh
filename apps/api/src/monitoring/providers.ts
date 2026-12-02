@@ -37,6 +37,8 @@ type TelegramResult = {
   username?: string;
   type?: string;
   status?: string;
+  title?: string;
+  description?: string;
 };
 
 @Injectable()
@@ -108,6 +110,32 @@ export class TelegramBotAdapter implements ProviderAdapter {
         "Telegram returned an invalid bot identity",
       );
     return { externalId: String(bot.id), label: bot.username };
+  }
+
+  async refreshMetadata(
+    credential: string,
+    identifier: string,
+    accountId: string,
+  ) {
+    const remoteId = await this.verifySource(credential, identifier, accountId);
+    if (!remoteId) return null;
+    const chat = await this.invoke(credential, "getChat", {
+      chat_id: remoteId,
+    });
+    if (
+      !chat ||
+      String(chat.id) !== remoteId ||
+      !["channel", "supergroup"].includes(chat.type ?? "")
+    )
+      return null;
+    return {
+      remoteId,
+      title: typeof chat.title === "string" ? chat.title.slice(0, 256) : null,
+      description:
+        typeof chat.description === "string"
+          ? chat.description.slice(0, 4096)
+          : null,
+    };
   }
 
   async verifySource(

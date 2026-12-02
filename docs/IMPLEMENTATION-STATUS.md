@@ -51,3 +51,8 @@ See [next execution state](NEXT-EXECUTION-STATE.md) for routes, outstanding acce
 No live provider or production deployment was attempted. Telegram webhook delivery does not provide arbitrary history or a scheduler.
 
 Revision 05 follow-up adds owner-controlled source visibility editing, audited within the mutation transaction. Source scope changes apply to details, archive, search and persisted matching results at read time.
+
+
+### Revision 06 collection checkpoint
+
+Phase 04 remains partial. Telegram metadata collection now supports manual and scheduled runs, pause/resume, cancellation, source-scoped history, renewable scheduling, expiring leases and bounded retries. The Job Center lists collection and matching for owned sources. Source-level audited retry is available. Provider cursors and native Redis acceptance remain open.

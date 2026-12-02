@@ -26,48 +26,72 @@ export class MonitoringJobsController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    const rows = await this.db.monitoringOutbox.findMany({
-      where: {
-        organizationId,
-        observation: {
-          version: {
-            content: {
-              source: {
-                organizationId,
-                ownerId: userId,
-                ...sourceVisibility(userId),
-                state: "ACTIVE",
-                accessState: "AUTHORIZED",
-                connection: {
-                  ...readableConnection(organizationId, userId),
-                  state: "CONNECTED",
-                },
-              },
-            },
-          },
-        },
-      },
-      select: {
-        id: true,
-        createdAt: true,
-        completedAt: true,
-        failedAt: true,
-        observation: {
-          select: {
+    const [rows, collection] = await Promise.all([
+      this.db.monitoringOutbox.findMany({
+        where: {
+          organizationId,
+          observation: {
             version: {
-              select: {
-                content: {
-                  select: { source: { select: { identifier: true } } },
+              content: {
+                source: {
+                  organizationId,
+                  ownerId: userId,
+                  ...sourceVisibility(userId),
+                  state: "ACTIVE",
+                  accessState: "AUTHORIZED",
+                  connection: {
+                    ...readableConnection(organizationId, userId),
+                    state: "CONNECTED",
+                  },
                 },
               },
             },
           },
         },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 50,
-    });
-    return rows.map(
+        select: {
+          id: true,
+          createdAt: true,
+          completedAt: true,
+          failedAt: true,
+          observation: {
+            select: {
+              version: {
+                select: {
+                  content: {
+                    select: { source: { select: { identifier: true } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      }),
+      this.db.collectionRun.findMany({
+        where: {
+          organizationId,
+          source: {
+            organizationId,
+            ownerId: userId,
+            ...sourceVisibility(userId),
+            connection: readableConnection(organizationId, userId),
+          },
+        },
+        select: {
+          id: true,
+          createdAt: true,
+          finishedAt: true,
+          status: true,
+          attempts: true,
+          failureCode: true,
+          source: { select: { identifier: true } },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      }),
+    ]);
+    const matching = rows.map(
       ({ id, createdAt, completedAt, failedAt, observation }) => ({
         id,
         kind: "MATCH_OBSERVATION",
@@ -77,5 +101,17 @@ export class MonitoringJobsController {
         finishedAt: failedAt ?? completedAt,
       }),
     );
+    const collecting = collection.map(({ source, ...run }) => ({
+      ...run,
+      kind: "COLLECT_METADATA",
+      source: source.identifier,
+    }));
+    return [...matching, ...collecting]
+      .sort(
+        (a, b) =>
+          b.createdAt.getTime() - a.createdAt.getTime() ||
+          b.id.localeCompare(a.id),
+      )
+      .slice(0, 50);
   }
 }

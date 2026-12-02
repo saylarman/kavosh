@@ -33,3 +33,8 @@ The Telegram connection probe uses the official `getMe` endpoint. A source acces
 | Group access | CONDITIONAL, only authorized eligible bot access | UNVERIFIED | UNAVAILABLE as a Telegram capability |
 
 Conditional entries describe documented interface possibilities. The current implementation qualifies account identity and source membership only. The automated test adapter uses synthetic fixtures. Live production capability and permission behavior remain unverified.
+
+
+## Telegram metadata refresh
+
+A confirmed bot can refresh the title and description of an accessible Telegram channel or supergroup. The worker verifies access and the immutable chat ID before requesting metadata. Manual and scheduled runs use this capability. Historical message retrieval is unavailable through this operation. Live-provider acceptance remains pending.

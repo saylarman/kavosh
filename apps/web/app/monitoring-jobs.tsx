@@ -4,10 +4,15 @@ import { useState } from "react";
 type Job = {
   id: string;
   source: string;
-  status: "PENDING" | "COMPLETED" | "FAILED";
+  status: keyof typeof text;
+  kind: "MATCH_OBSERVATION" | "COLLECT_METADATA";
+  attempts?: number;
   createdAt: string;
 };
 const text = {
+  QUEUED: "در صف گردآوری",
+  RUNNING: "در حال گردآوری",
+  CANCELLED: "لغوشده",
   PENDING: "در انتظار پردازش",
   COMPLETED: "پردازش شده",
   FAILED: "ناموفق",
@@ -41,7 +46,7 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
   }
   return (
     <section aria-labelledby="job-center">
-      <h2 id="job-center">وضعیت پردازش تطبیق</h2>
+      <h2 id="job-center">مرکز کارهای پایش</h2>
       <button type="button" disabled={pending} onClick={() => void load()}>
         دریافت وضعیت پردازش
       </button>
@@ -54,8 +59,18 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
         <ul>
           {results.map((job) => (
             <li key={job.id}>
-              <bdi>{job.source}</bdi> · {text[job.status]} ·{" "}
+              <bdi>{job.source}</bdi> ·{" "}
+              {job.kind === "COLLECT_METADATA"
+                ? "گردآوری فراداده"
+                : "تطبیق مشاهده"}{" "}
+              · {text[job.status]} ·{" "}
               {dateFormat.format(new Date(job.createdAt))} UTC
+              {job.attempts !== undefined && (
+                <span>
+                  {" "}
+                  · تعداد تلاش: {job.attempts.toLocaleString("fa-IR")}
+                </span>
+              )}
               <small dir="ltr">{job.id}</small>
             </li>
           ))}

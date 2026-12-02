@@ -66,3 +66,8 @@ For the first local development iteration, services bind to loopback and infrast
 The Telegram webhook (only channel text posts and edits) validates the provider header and checks the bot's current access before writing new observations. Credential rotation and disconnect invalidate local webhook authentication. The owner has to opt in to provider webhook configuration. A public HTTPS ingress and authorized credentials are still required for live acceptance. [Telegram Bot API webhook contract](https://core.telegram.org/bots/api#setwebhook)
 
 Observation and matching outbox entries commit together. The existing BullMQ worker republishes pending outbox IDs, deduplicates jobs with that stable ID, and completes an event only after the authorized matching transaction completes. The database is the durable reference across process restarts. The current capability is push intake and automatic matching. Scheduler, pull collection jobs, cursor recording and native Redis recovery acceptance are outstanding.
+
+
+## Telegram metadata collection
+
+CollectionSchedule stores the next due slot for each source. CollectionRun is the durable dispatch record. The scheduler coalesces missed slots, the dispatcher republishes eligible work, and the worker obtains a bounded lease before contacting Telegram. Lease tokens fence completion writes. The worker revalidates source, connection and actor eligibility before obtaining metadata and before persisting it. Existing webhook ingestion handles new channel posts.

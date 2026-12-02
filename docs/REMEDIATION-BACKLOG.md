@@ -5,3 +5,8 @@ The [requirements traceability matrix](REQUIREMENTS-TRACEABILITY.md) records all
 Revision 04 adds durable identity tokens, MFA and the fixture-backed monitoring workflows. The live SMTP gate includes delivery retry durability. Public recovery responds uniformly before processing email. Deploy a durable outbox before production use. Configure the credential key before using MFA or the provider registry. The exact follow-up files and tests are listed in [next execution state](NEXT-EXECUTION-STATE.md).
 
 Revision 05 added authorized channel push intake, observation matching, processing statuses and source history. Remaining Phase 04 work includes durable scheduled/manual collection, run and cursor handling, queue reconciliation, remote webhook deactivation and actual Redis recovery. Remaining access work includes identity lifecycle, role revocation beyond existing checks, source profiles and protected evidence. See [next work](NEXT-EXECUTION-STATE.md).
+
+
+## Revision 06 collection follow-up
+
+Complete organization-wide Job Center health and matching-job recovery controls, collection cursors and quotas, and native Redis and Telegram acceptance.

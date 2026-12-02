@@ -6,6 +6,14 @@ import {
   processObservation,
 } from "../../api/src/matching/pipeline";
 
+import {
+  dispatchCollection,
+  scheduleDue,
+  runCollection,
+} from "../../api/src/monitoring/collection-engine";
+import { TelegramBotAdapter } from "../../api/src/monitoring/providers";
+
+const provider = new TelegramBotAdapter();
 const connection = readRedisConnection(process.env.REDIS_URL);
 const db = new Database();
 const queue = new Queue("kavosh", { connection });
@@ -13,6 +21,11 @@ const attempts = 5;
 const worker = new Worker(
   "kavosh",
   async (job) => {
+    if (job.name === "collect-metadata") {
+      const match = /^([0-9a-f-]{36})-([0-4])$/u.exec(job.id ?? "");
+      if (!match) throw new Error("Invalid collection job");
+      return runCollection(db, provider, match[1], Number(match[2]));
+    }
     if (
       job.name !== "match-observation" ||
       !job.id ||
@@ -50,20 +63,38 @@ worker.on("ready", () => log("queue.ready"));
 let running: Promise<void> | undefined;
 function poll() {
   if (running) return;
-  running = dispatchObservations(db, (id) =>
-    queue.add(
-      "match-observation",
-      {},
-      {
-        jobId: id,
-        attempts,
-        backoff: { type: "exponential", delay: 5000 },
-        removeOnComplete: true,
-        removeOnFail: { count: 1000 },
-      },
+  running = Promise.allSettled([
+    dispatchObservations(db, (id) =>
+      queue.add(
+        "match-observation",
+        {},
+        {
+          jobId: id,
+          attempts,
+          backoff: { type: "exponential", delay: 5000 },
+          removeOnComplete: true,
+          removeOnFail: { count: 1000 },
+        },
+      ),
     ),
-  )
-    .catch(() => log("dispatch.error"))
+    scheduleDue(db).then(() =>
+      dispatchCollection(db, (id, generation) =>
+        queue.add(
+          "collect-metadata",
+          {},
+          {
+            jobId: id + "-" + generation,
+            removeOnComplete: true,
+            removeOnFail: true,
+          },
+        ),
+      ),
+    ),
+  ])
+    .then((results) => {
+      if (results.some(({ status }) => status === "rejected"))
+        log("dispatch.error");
+    })
     .finally(() => {
       running = undefined;
     });

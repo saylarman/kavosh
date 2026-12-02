@@ -1,3 +1,9 @@
+import { HttpException } from "@nestjs/common";
+import {
+  dispatchCollection,
+  scheduleDue,
+  runCollection,
+} from "../../dist/apps/api/src/monitoring/collection-engine.js";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { test } from "node:test";
@@ -517,6 +523,198 @@ test(
           [2, 1],
         );
         assert.equal(history.versions[1].definition.value, "کتاب خانه");
+      },
+    );
+
+    await suite.test(
+      "manual collection is durable and duplicate processing does not call the provider twice",
+      async () => {
+        const path = "/sources/" + source.id + "/collection";
+        const key = randomUUID();
+        assert.equal(
+          (
+            await request(1, path + "/runs", "POST", {
+              key,
+              operation: "METADATA",
+            })
+          ).status,
+          403,
+        );
+        const accepted = await request(0, path + "/runs", "POST", {
+          key,
+          operation: "METADATA",
+        });
+        assert.equal(accepted.status, 201);
+        const run = await accepted.json();
+        assert.equal(run.status, "QUEUED");
+        assert.equal(
+          (
+            await (
+              await request(0, path + "/runs", "POST", {
+                key,
+                operation: "METADATA",
+              })
+            ).json()
+          ).id,
+          run.id,
+        );
+        assert.equal(
+          (
+            await request(0, path + "/runs", "POST", {
+              key,
+              operation: "HISTORY",
+            })
+          ).status,
+          409,
+        );
+        const jobs = new Map();
+        await dispatchCollection(db, async (id, generation) =>
+          jobs.set(id, generation),
+        );
+        assert.equal(jobs.get(run.id), 0);
+        let calls = 0;
+        const provider = {
+          refreshMetadata: async () => {
+            calls++;
+            return {
+              remoteId: "-10012345",
+              title: "Synthetic metadata",
+              description: null,
+            };
+          },
+        };
+        await Promise.all([
+          runCollection(db, provider, run.id, 0),
+          runCollection(db, provider, run.id, 0),
+        ]);
+        assert.equal(calls, 1);
+        const ownJobs = await (await request(0, "/monitoring-jobs")).json();
+        assert.ok(
+          ownJobs.some(
+            (job) =>
+              job.id === run.id &&
+              job.kind === "COLLECT_METADATA" &&
+              job.status === "COMPLETED",
+          ),
+        );
+        const otherJobs = await (await request(1, "/monitoring-jobs")).json();
+        assert.ok(otherJobs.every((job) => job.id !== run.id));
+        const listing = await (await request(0, path)).json();
+        assert.ok(
+          listing.runs.some(
+            (row) =>
+              row.id === run.id &&
+              row.status === "COMPLETED" &&
+              row.metadata.title === "Synthetic metadata",
+          ),
+        );
+      },
+    );
+
+    await suite.test(
+      "scheduler coalesces missed slots, backs off rate limits and denies a revoked actor",
+      async () => {
+        const path = "/sources/" + source.id + "/collection";
+        const configured = await request(0, path + "/schedule", "PUT", {
+          intervalMinutes: 5,
+          enabled: true,
+        });
+        assert.equal(configured.status, 200);
+        const scheduledTime = new Date(Date.now() + 360000);
+        await scheduleDue(db, scheduledTime);
+        await scheduleDue(db, scheduledTime);
+        const runs = await db.collectionRun.findMany({
+          where: { sourceId: source.id, trigger: "SCHEDULED" },
+        });
+        assert.equal(runs.length, 1);
+        const run = runs[0];
+        await db.collectionRun.update({
+          where: { id: run.id },
+          data: { availableAt: new Date(Date.now() - 1000) },
+        });
+        await runCollection(
+          db,
+          {
+            refreshMetadata: async () => {
+              throw new HttpException("Fixture rate limit", 429);
+            },
+          },
+          run.id,
+          0,
+        );
+        const retry = await db.collectionRun.findUniqueOrThrow({
+          where: { id: run.id },
+        });
+        assert.equal(retry.status, "QUEUED");
+        assert.equal(retry.failureCode, "PROVIDER_RATE_LIMIT");
+        assert.ok(retry.availableAt > new Date());
+        await db.collectionRun.update({
+          where: { id: run.id },
+          data: { status: "RUNNING", leaseUntil: new Date(Date.now() - 1000) },
+        });
+        await db.user.update({
+          where: { id: users[0].id },
+          data: { disabledAt: new Date() },
+        });
+        try {
+          await runCollection(
+            db,
+            {
+              refreshMetadata: async () =>
+                assert.fail("revoked actor reached provider"),
+            },
+            run.id,
+            1,
+          );
+          assert.equal(
+            (
+              await db.collectionRun.findUniqueOrThrow({
+                where: { id: run.id },
+              })
+            ).failureCode,
+            "ACCESS_REVOKED",
+          );
+        } finally {
+          await db.user.update({
+            where: { id: users[0].id },
+            data: { disabledAt: null },
+          });
+        }
+        const retryPath = path + "/runs/" + run.id + "/retry";
+        assert.equal((await request(1, retryPath, "POST")).status, 403);
+        const accepted = await request(0, retryPath, "POST");
+        assert.equal(accepted.status, 201);
+        const replacement = await accepted.json();
+        assert.notEqual(replacement.id, run.id);
+        assert.equal(
+          (await (await request(0, retryPath, "POST")).json()).id,
+          replacement.id,
+        );
+        assert.equal(
+          await db.auditEvent.count({
+            where: { action: "collection.retried", objectId: run.id },
+          }),
+          1,
+        );
+        assert.equal(
+          (
+            await request(
+              0,
+              path + "/runs/" + replacement.id + "/cancel",
+              "POST",
+            )
+          ).status,
+          201,
+        );
+        assert.equal(
+          (
+            await request(0, path + "/schedule", "PUT", {
+              intervalMinutes: 5,
+              enabled: false,
+            })
+          ).status,
+          200,
+        );
       },
     );
 

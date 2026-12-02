@@ -53,6 +53,8 @@ model User {
   monitoringSources MonitoringSource[]
   matchingRules MatchingRule[]
   auditEvents     AuditEvent[]
+  collectionSchedules CollectionSchedule[]
+  collectionRuns CollectionRun[]
 }
 
 model Membership {
@@ -240,6 +242,8 @@ model MonitoringSource {
   @@unique([organizationId, id])
   @@unique([organizationId, provider, identifier])
   @@index([organizationId, connectionId])
+  collectionSchedule CollectionSchedule?
+  collectionRuns CollectionRun[]
 }
 
 model CollectedContent {
@@ -332,4 +336,39 @@ model ObservationMatch {
   observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade)
   ruleVersion MatchingRuleVersion @relation(fields: [organizationId, ruleId, version], references: [organizationId, ruleId, version], onDelete: Cascade)
   @@id([organizationId, observationId, ruleId, version])
+}
+
+model CollectionSchedule {
+ organizationId String @db.Uuid
+ sourceId String @db.Uuid
+ actorId String @db.Uuid
+ intervalMinutes Int
+ enabled Boolean
+ nextAt DateTime @db.Timestamptz(3)
+ lastAt DateTime? @db.Timestamptz(3)
+ actor User @relation(fields:[actorId], references:[id])
+ source MonitoringSource @relation(fields:[organizationId,sourceId], references:[organizationId,id], onDelete:Cascade)
+ @@id([organizationId,sourceId])
+ @@index([enabled,nextAt])
+}
+model CollectionRun {
+ id String @id @default(uuid()) @db.Uuid
+ organizationId String @db.Uuid
+ sourceId String @db.Uuid
+ actorId String @db.Uuid
+ key String
+ trigger String
+ status String @default("QUEUED")
+ attempts Int @default(0)
+ availableAt DateTime @db.Timestamptz(3)
+ leaseUntil DateTime? @db.Timestamptz(3)
+ leaseToken String? @db.Uuid
+ createdAt DateTime @default(now()) @db.Timestamptz(3)
+ finishedAt DateTime? @db.Timestamptz(3)
+ failureCode String?
+ metadata Json?
+ actor User @relation(fields:[actorId], references:[id])
+ source MonitoringSource @relation(fields:[organizationId,sourceId], references:[organizationId,id], onDelete:Cascade)
+ @@unique([organizationId,sourceId,key])
+ @@index([status,availableAt])
 }

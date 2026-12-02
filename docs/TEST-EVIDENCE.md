@@ -71,3 +71,8 @@ The final API suite exercised webhook authentication, source filtering, duplicat
 
 `npm run test:isolated` exited 0 with 25 passing tests, no failures and no skips. The new isolated case processed an observation for a team member's rule and then restricted the source to its owner. The team member retained visibility of the connection and lost the source detail, search hit and already-persisted match. `npm run lint`, `npm run format:check`, `npm run typecheck` and `npm run build` passed. An initial browser check resolved both the application's permission alert and the framework route announcer. The final selector is scoped to the page's main content.
 The final `npm run test:e2e:isolated` run on loopback ports 39884–39885 exited 0 with one scenario passed, zero failures and zero skips. The administrator restricted the source in the browser and the reviewer saw the permission-denied state after reload.
+
+
+## Revision 06 collection checkpoint
+
+The serial Windows run of `npm.cmd run test:isolated` reported 27 passing tests, zero failures and zero cancellations with PGlite. Earlier runs reached fixture time limits. Collection fixtures exercised duplicate submissions and processing, schedule deduplication, rate-limit backoff, expired lease recovery, actor revocation, Job Center visibility, scoped cancellation and audited idempotent retry. These runs used fixture provider transport and an injected dispatcher. Native Redis, live Telegram and browser acceptance remain pending. A sandboxed unit run hit Windows EPERM while creating a symlink for the storage fixture.
