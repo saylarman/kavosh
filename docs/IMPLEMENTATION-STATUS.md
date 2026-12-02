@@ -73,3 +73,5 @@ Phase 09, PARTIAL. Migration 013 supports owner-private manual and linked cases 
 Phase 10, PARTIAL. The Persian review board uses authorized database totals by status. Broader dashboards, reports, protected downloads and notifications remain open. Native infrastructure gates remain open.
 
 Migration 014 adds case tasks with optional due dates and idempotent audited completion. The Persian board loads tasks on demand. Tasks inherit current case and observation access. Assignment, editing and reminders remain open.
+
+Phase 08 remains PARTIAL. The Claude settings route supports encrypted configuration, enable and disable, key rotation and explicit model discovery. Fixture tests cover the structured request and provider response parser. Queued provider-run execution, prompt versioning, budgets and corrections remain open.

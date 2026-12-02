@@ -19,6 +19,8 @@ The Phase 08 observation page now computes deterministic term frequencies, hasht
 
 Revision 08 tracks dependency-ready work in the [persistent execution queue](EXECUTION-QUEUE.md).
 
-Revision 08 added deterministic snapshot persistence, private review cases, persistent board transitions and authorized case summaries. Next executable items are W08-A1 (provider configuration) and W09-B1 (assignments and tasks).
+Revision 08 added deterministic snapshot persistence, private review cases, persistent board transitions and authorized case summaries. The current implementation and remaining dependencies are tracked in the execution queue.
 
 Owner-scoped task creation and completion now run through W09-B1. The next review slice is authorized shared assignment with independent source access checks.
+
+Revision 08 also adds migration 015 and tenant-scoped Claude provider configuration. W08-B2 now needs the worker-backed run model and prompt binding. Gate provider execution on concurrent budget reservation from W08-C1 before sending content.

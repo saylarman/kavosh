@@ -16,6 +16,7 @@ import {
   processObservation,
 } from "../../dist/apps/api/src/matching/pipeline.js";
 import { ObservationWriter } from "../../dist/apps/api/src/monitoring/observation-writer.js";
+import { ClaudeIntelligenceProvider } from "../../dist/apps/api/src/intelligence/provider.js";
 import { openSecret } from "../../dist/apps/api/src/security/secrets.js";
 
 test(
@@ -137,6 +138,104 @@ test(
         body: data ? JSON.stringify(data) : undefined,
       });
     }
+    await suite.test(
+      "AI provider settings require a current tenant grant and store rotated credentials encrypted",
+      async (t) => {
+        const path = "/intelligence/provider";
+        const administrator = await db.role.create({
+          data: {
+            organizationId: organization.id,
+            name: "AI fixture administrator",
+          },
+        });
+        await db.permission.upsert({
+          where: { key: "workspace.manage" },
+          create: { key: "workspace.manage" },
+          update: {},
+        });
+        await db.rolePermission.create({
+          data: {
+            organizationId: organization.id,
+            roleId: administrator.id,
+            permissionKey: "workspace.manage",
+          },
+        });
+        await db.membership.update({
+          where: {
+            organizationId_userId: {
+              organizationId: organization.id,
+              userId: users[0].id,
+            },
+          },
+          data: { roleId: administrator.id },
+        });
+        t.mock.method(
+          app.get(ClaudeIntelligenceProvider),
+          "discover",
+          async (secret) => {
+            assert.equal(secret, "rotated-fixture-key");
+            return [{ id: "fixture-model", structuredOutput: true }];
+          },
+        );
+        const first = {
+          password,
+          enabled: true,
+          model: "fixture-model",
+          credential: "first-fixture-key",
+        };
+        try {
+          assert.equal((await request(1, path, "PUT", first)).status, 403);
+          assert.equal(
+            (await request(0, path, "GET", undefined, unrelated.id)).status,
+            403,
+          );
+          assert.equal(
+            (await request(0, path, "PUT", { ...first, password: "incorrect" }))
+              .status,
+            401,
+          );
+          const saved = await request(0, path, "PUT", first);
+          assert.equal(saved.status, 200);
+          const response = await saved.json();
+          assert.equal(response.configuration.enabled, true);
+          assert.ok(!JSON.stringify(response).includes(first.credential));
+          const disabled = await request(0, path, "PUT", {
+            ...first,
+            enabled: false,
+            credential: "rotated-fixture-key",
+          });
+          assert.equal(disabled.status, 200);
+          assert.equal((await disabled.json()).configuration.enabled, false);
+          const stored = await db.aiProviderSettings.findUniqueOrThrow({
+            where: { organizationId: organization.id },
+          });
+          assert.notEqual(stored.encryptedCredential, "rotated-fixture-key");
+          assert.equal(
+            openSecret(
+              stored.encryptedCredential,
+              "kavosh:ai:" + organization.id + ":CLAUDE",
+            ).toString(),
+            "rotated-fixture-key",
+          );
+          const verified = await request(0, path + "/verify", "POST");
+          assert.equal(verified.status, 201);
+          assert.deepEqual(await verified.json(), {
+            configuredModelFound: true,
+            models: [{ id: "fixture-model", structuredOutput: true }],
+          });
+        } finally {
+          await db.membership.update({
+            where: {
+              organizationId_userId: {
+                organizationId: organization.id,
+                userId: users[0].id,
+              },
+            },
+            data: { roleId: role.id },
+          });
+        }
+      },
+    );
     const credential = "12345:synthetic-team-token";
     let connection;
     let source;

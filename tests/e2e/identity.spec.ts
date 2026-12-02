@@ -463,3 +463,68 @@ test("a reviewer saves deterministic analysis and loses access after source revo
     await db.$disconnect();
   }
 });
+
+test("an organization administrator configures the AI provider without exposing its key", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const key = randomUUID();
+  const email = key + "@example.invalid";
+  const password = "Synthetic AI administrator " + key;
+  try {
+    const passwordHash = await hashPassword(password);
+    const organization = await db.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: { slug: key, name: "تنظیمات آزمایشی" },
+      });
+      const role = await tx.role.create({
+        data: { organizationId: org.id, name: "Manager" },
+      });
+      const user = await tx.user.create({
+        data: { email, passwordHash, verifiedAt: new Date() },
+      });
+      await tx.permission.upsert({
+        where: { key: "workspace.manage" },
+        create: { key: "workspace.manage" },
+        update: {},
+      });
+      await tx.rolePermission.create({
+        data: {
+          organizationId: org.id,
+          roleId: role.id,
+          permissionKey: "workspace.manage",
+        },
+      });
+      await tx.membership.create({
+        data: { organizationId: org.id, roleId: role.id, userId: user.id },
+      });
+      return org;
+    });
+    await page.goto("/sessions");
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(password);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+    await page.goto("/intelligence/" + organization.id + "/provider");
+    await page.getByLabel("شناسهٔ مدل").fill("fixture-model");
+    await page.getByLabel("کلید API").fill("browser-fixture-key");
+    await page.getByLabel("فعال‌سازی برای سازمان").check();
+    await page.getByLabel("گذرواژهٔ حساب کاوش").fill(password);
+    await page.getByRole("button", { name: "ذخیرهٔ تنظیمات" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "تنظیمات ذخیره شد" }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("شناسهٔ مدل")).toHaveValue("fixture-model");
+    await expect(page.getByLabel("فعال‌سازی برای سازمان")).toBeChecked();
+    await expect(page.getByLabel("کلید جدید")).toHaveValue("");
+  } finally {
+    await db.$disconnect();
+  }
+});

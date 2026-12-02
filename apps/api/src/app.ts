@@ -1,4 +1,6 @@
 import "reflect-metadata";
+import { AiProviderController } from "./intelligence/provider-controller";
+import { ClaudeIntelligenceProvider } from "./intelligence/provider";
 import { ReviewCasesController } from "./review/cases";
 import { IntelligenceController } from "./intelligence/ranking";
 import { ApiExceptionFilter } from "./api-exception-filter";
@@ -56,6 +58,7 @@ class HealthController {
   controllers: [
     HealthController,
     IntelligenceController,
+    AiProviderController,
     ReviewCasesController,
     SessionsController,
     TeamsController,
@@ -73,6 +76,10 @@ class HealthController {
     ContentArchiveController,
   ],
   providers: [
+    {
+      provide: ClaudeIntelligenceProvider,
+      useFactory: () => new ClaudeIntelligenceProvider(),
+    },
     Database,
     SessionAccess,
     AccountMail,

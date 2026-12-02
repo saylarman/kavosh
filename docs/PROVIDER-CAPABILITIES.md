@@ -38,3 +38,7 @@ Conditional entries describe documented interface possibilities. The current imp
 ## Telegram metadata refresh
 
 A confirmed bot can refresh the title and description of an accessible Telegram channel or supergroup. The worker verifies access and the immutable chat ID before requesting metadata. Manual and scheduled runs use this capability. Historical message retrieval is unavailable through this operation. Live-provider acceptance remains pending.
+
+## Claude intelligence adapter
+
+The provider adapter supports catalogue discovery and bounded structured summarization through fixed HTTPS endpoints. Structured-output availability comes from provider-returned metadata. The tenant administration route uses catalogue discovery to verify a configured credential and does not send monitored content. The summarization adapter is fixture-tested and is not wired to dispatch. [Models API](https://platform.claude.com/docs/en/api/models/list) and [Messages API](https://platform.claude.com/docs/en/api/messages/create).
