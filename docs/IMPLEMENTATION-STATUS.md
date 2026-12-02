@@ -85,3 +85,5 @@ Revision 09 remains partial in phases 08 through 10. Migration 016 adds durable 
 09 PARTIAL. Owner task assignment grants completion only for the current case reviewer. Decision history captures reasons for completion, closure and reopening. Team grants and protected evidence remain open.
 
 10 PARTIAL. In-app case assignment and decision notices publish in the case transaction. Inbox, unread count and writes enforce the current underlying case grant. Broader notifications, dashboards and exports remain open.
+
+Phase 08 remains PARTIAL. The existing worker supports an explicit Claude mode, binds a pinned model and prompt digest, reserves tokens and settles reported usage, and preserves human summary corrections separately. Native worker, live Claude, prompt administration, automatic policies and broader human review remain open.

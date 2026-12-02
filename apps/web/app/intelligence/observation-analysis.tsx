@@ -74,10 +74,14 @@ export function ObservationAnalysis({
       });
     return () => controller.abort();
   }, [organizationId, observationId]);
-  const runPath = snapshotPath.replace(/snapshot$/u, "run");
+  const [mode, setMode] = useState("DETERMINISTIC");
+  const runBase = snapshotPath.replace(/snapshot$/u, "run");
+  const query = "?mode=" + mode;
+  const runPath = runBase + query;
   const [run, setRun] = useState<{
     status: string;
-    result: { excerpt: string } | null;
+    corrections?: { id: string; summary: string; reason: string }[];
+    result: { excerpt?: string; summary?: string; model?: string } | null;
   }>();
   const [runError, setRunError] = useState(false);
   useEffect(() => {
@@ -113,12 +117,41 @@ export function ObservationAnalysis({
   async function changeRun(cancel: boolean) {
     setRunError(false);
     try {
-      const response = await fetch(runPath + (cancel ? "/cancel" : ""), {
-        method: "POST",
-      });
+      const response = await fetch(
+        runBase + (cancel ? "/cancel" : "") + query,
+        {
+          method: "POST",
+        },
+      );
       if (!response.ok) throw new Error();
       const value = await response.json();
       setRun(cancel ? { status: "CANCELLED", result: null } : value);
+    } catch {
+      setRunError(true);
+    }
+  }
+  async function saveCorrection(form: HTMLFormElement) {
+    setRunError(false);
+    const values = new FormData(form);
+    try {
+      const response = await fetch(runBase + "/corrections", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          summary: values.get("summary"),
+          reason: values.get("reason"),
+        }),
+      });
+      if (!response.ok) throw new Error();
+      const correction = await response.json();
+      setRun(
+        (current) =>
+          current && {
+            ...current,
+            corrections: [correction, ...(current.corrections ?? [])],
+          },
+      );
+      form.reset();
     } catch {
       setRunError(true);
     }
@@ -134,17 +167,65 @@ export function ObservationAnalysis({
   return (
     <main>
       <h1>تحلیل قطعی مشاهده</h1>
+      {result && (
+        <label>
+          روش تحلیل{" "}
+          <select
+            value={mode}
+            onChange={(event) => {
+              setMode(event.target.value);
+              setRun(undefined);
+              setRunError(false);
+            }}
+          >
+            <option value="DETERMINISTIC">قطعی داخلی</option>
+            <option value="CLAUDE">Claude</option>
+          </select>
+        </label>
+      )}
       {result && !run && (
         <button type="button" onClick={() => void changeRun(false)}>
-          افزودن تحلیل قطعی به صف
+          {mode === "CLAUDE"
+            ? "ارسال گزیده به Claude"
+            : "افزودن تحلیل قطعی به صف"}
         </button>
       )}
       {result && run && <p role="status">اجرای صف: {runStatus[run.status]}</p>}
-      {result && run?.result && <p dir="auto">{run.result.excerpt}</p>}
+      {result && run?.result && (
+        <p dir="auto">{run.result.summary ?? run.result.excerpt}</p>
+      )}
       {result && run && ["QUEUED", "RUNNING"].includes(run.status) && (
         <button type="button" onClick={() => void changeRun(true)}>
           لغو اجرای صف
         </button>
+      )}
+      {result && mode === "CLAUDE" && run?.status === "SUCCEEDED" && (
+        <section>
+          <h2>اصلاح انسانی</h2>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveCorrection(event.currentTarget);
+            }}
+          >
+            <label>
+              خلاصهٔ اصلاح‌شده{" "}
+              <textarea name="summary" maxLength={2000} required />
+            </label>
+            <label>
+              دلیل اصلاح <textarea name="reason" maxLength={1000} required />
+            </label>
+            <button type="submit">ثبت اصلاح</button>
+          </form>
+          <ol>
+            {run.corrections?.map((row) => (
+              <li key={row.id}>
+                <p dir="auto">{row.summary}</p>
+                <p dir="auto">{row.reason}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
       {runError && <p role="alert">دریافت یا تغییر وضعیت صف ممکن نشد.</p>}
       {failed && (

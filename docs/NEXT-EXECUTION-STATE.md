@@ -32,3 +32,7 @@ Start HEAD 361ac94. Deterministic analysis runs are now durably dispatched on th
 ## Revision 10
 
 Start HEAD bbaaec0. Migrations 018 through 021 add token reservations, explicit task participation, review decisions and scoped in-app notices. Next implement immutable prompt binding plus worker-side verified model bounds, and bind Claude execution to reservation settlement and uncertain-outcome reconciliation. Team assignment and protected evidence are independent next work.
+
+## Continuation after Revision 10
+
+Start HEAD 5ad1df2. Migrations 022 and 023 add explicit manual Claude jobs and append-only summary correction history. Next implement team assignments with independently scoped source access, and controlled reconciliation for provider attempts with uncertain outcomes.

@@ -88,3 +88,5 @@ Deterministic analysis runs use the existing kavosh job queue and database-backe
 AI token accounting serializes reservation and start on the tenant policy row. Unstarted expired holds cease counting. Started or uncertain holds remain charged against the reservation period until reconciled. The current ledger tracks tokens, with monetary cost projected as unavailable.
 
 Review assignment and decision events write minimal in-app notification references in the domain transaction. Inbox reads, counts and mutations apply the same live case ACL before projecting rows.
+
+Claude mode uses the existing leased analysis queue. A durable reservation keyed by analysis run fences external dispatch; started or uncertain work cannot be sent again on lease recovery. Successful usage settles before authorized result publication. Human summary corrections are appended to a separate table.

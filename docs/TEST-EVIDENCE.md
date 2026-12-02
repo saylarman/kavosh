@@ -123,3 +123,12 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Final npm.cmd run test:e2e:isolated, exit 0. 6 authenticated scenarios passed, 0 failed, 0 skipped in approximately 1.1 minutes on Edge (ports 43188 and 43189). New scenarios cover budget persistence in Persian and English, plus assignment and inbox read/archive. The first inbox browser run timed out on a logout control that the session page does not display after navigation; the corrected run isolates the reviewer using a cleared browser cookie jar.
 
 - npm.cmd run build, exit 0. No production deployment.
+
+## Continuation after Revision 10
+
+- npm.cmd run test:isolated, exit 0. 34 passed, 0 failed, 0 skipped in 47.80 s. A controlled transport uses the production Claude adapter and worker handler. The flow verifies server opt-in, administrator-only submission, pinned prompt digest, duplicate-execution prevention, settlement and original summary preservation after a separate human correction.
+- npm.cmd run test:unit, exit 0. 11 passed, 0 failed, 0 skipped in 4.29 s.
+- npm.cmd run test:e2e:isolated, exit 0. Six authenticated scenarios passed in approximately 1.1 minutes on Edge (ports 43190 and 43191). Claude inference itself was verified using the integration fixture.
+- Prisma validation, lint, typecheck and format check exited 0.
+
+- npm.cmd run test:e2e, exit 0. Two public Edge tests passed in 7.1 s on port 43192. npm.cmd run build, exit 0. No deployment.

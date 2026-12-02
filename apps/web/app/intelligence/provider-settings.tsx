@@ -106,7 +106,10 @@ export function ProviderSettings({
         بودجه و مصرف تحلیل
       </a>
       <p>Claude · بررسی اتصال و فهرست مدل‌ها</p>
-      <p>در حال حاضر تحلیل مشاهده از روش قطعی داخلی استفاده می‌کند.</p>
+      <p>
+        ارسال گزیده به Claude به درخواست مدیر، فعال‌سازی سازمان، مجوز سرور و
+        بودجهٔ کافی نیاز دارد.
+      </p>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {config === undefined && !error && (

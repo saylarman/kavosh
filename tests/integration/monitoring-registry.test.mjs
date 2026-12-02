@@ -1265,6 +1265,104 @@ test(
         const analysis = await request(1, analysisPath);
         assert.equal(analysis.status, 200);
         const analyzed = await analysis.json();
+        const externalPath = analysisPath + "/run?mode=CLAUDE";
+        const model = "claude-haiku-4-5-20251001";
+        assert.equal((await request(0, externalPath, "POST")).status, 403);
+        const admin = await db.role.findFirstOrThrow({
+          where: {
+            organizationId: organization.id,
+            name: "AI fixture administrator",
+          },
+        });
+        const membershipKey = {
+          organizationId_userId: {
+            organizationId: organization.id,
+            userId: users[0].id,
+          },
+        };
+        const beforeRole = await db.membership.findUniqueOrThrow({
+          where: membershipKey,
+        });
+        const priorFlag = process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS;
+        process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS = "1";
+        await db.membership.update({
+          where: membershipKey,
+          data: { roleId: admin.id },
+        });
+        try {
+          await db.aiProviderSettings.update({
+            where: { organizationId: organization.id },
+            data: { enabled: true, model },
+          });
+          await db.aiBudgetPolicy.update({
+            where: { organizationId: organization.id },
+            data: { dailyTokens: 500000n, monthlyTokens: 500000n },
+          });
+          assert.equal((await request(1, externalPath, "POST")).status, 403);
+          const queuedClaude = await request(0, externalPath, "POST");
+          assert.equal(queuedClaude.status, 201);
+          const claude = await queuedClaude.json();
+          assert.match(claude.promptVersion, /^[0-9a-f]{64}$/u);
+          let calls = 0;
+          const adapter = new ClaudeIntelligenceProvider(async (url, init) => {
+            calls++;
+            assert.equal(url, "https://api.anthropic.com/v1/messages");
+            assert.equal(JSON.parse(init.body).model, model);
+            return Response.json({
+              model,
+              stop_reason: "end_turn",
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({ summary: "Fixture summary" }),
+                },
+              ],
+              usage: { input_tokens: 80, output_tokens: 12 },
+            });
+          });
+          await Promise.all([
+            runAnalysis(db, claude.id, 0, adapter),
+            runAnalysis(db, claude.id, 0, adapter),
+          ]);
+          assert.equal(calls, 1);
+          const complete = await (await request(0, externalPath)).json();
+          assert.equal(complete.status, "SUCCEEDED");
+          assert.equal(complete.result.method, "AI_GENERATED");
+          assert.equal(complete.result.summary, "Fixture summary");
+          const usage = await db.aiUsageReservation.findUniqueOrThrow({
+            where: {
+              organizationId_executionKey: {
+                organizationId: organization.id,
+                executionKey: claude.id,
+              },
+            },
+          });
+          assert.equal(usage.state, "SETTLED");
+          assert.equal(usage.inputTokens, 80n);
+          assert.equal(usage.outputTokens, 12n);
+          const correctionPath = analysisPath + "/run/corrections";
+          const edit = {
+            summary: "Human summary",
+            reason: "Corrected the context",
+          };
+          assert.equal(
+            (await request(1, correctionPath, "POST", edit)).status,
+            404,
+          );
+          const correction = await request(0, correctionPath, "POST", edit);
+          assert.equal(correction.status, 201);
+          const refreshed = await (await request(0, externalPath)).json();
+          assert.equal(refreshed.result.summary, "Fixture summary");
+          assert.equal(refreshed.corrections[0].summary, edit.summary);
+        } finally {
+          if (priorFlag === undefined)
+            delete process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS;
+          else process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS = priorFlag;
+          await db.membership.update({
+            where: membershipKey,
+            data: { roleId: beforeRole.roleId },
+          });
+        }
         const runPath = analysisPath + "/run";
         const queued = await request(1, runPath, "POST");
         assert.equal(queued.status, 201);
