@@ -90,6 +90,14 @@ export class ContentArchiveController {
             WHERE tm."organizationId" = sc."organizationId" AND tm."teamId" = sc."teamId" AND tm."userId" = m."userId"
           ))
         )
+        AND (
+          (s."visibility" = 'PERSONAL' AND s."ownerId" = m."userId")
+          OR s."visibility" = 'ORGANIZATION'
+          OR (s."visibility" = 'TEAM' AND EXISTS (
+            SELECT 1 FROM "TeamMembership" sm
+            WHERE sm."organizationId" = s."organizationId" AND sm."teamId" = s."teamId" AND sm."userId" = m."userId"
+          ))
+        )
         ${search}
       ORDER BY ${rank} o."observedAt" DESC, o."id" DESC
       LIMIT 50`;

@@ -6,6 +6,20 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 
+export function deliveryOrigin() {
+  try {
+    const candidate = new URL(process.env.KAVOSH_TELEGRAM_WEBHOOK_ORIGIN ?? "");
+    return candidate.protocol === "https:" &&
+      candidate.origin === process.env.KAVOSH_TELEGRAM_WEBHOOK_ORIGIN &&
+      candidate.hostname.includes(".") &&
+      !/^[0-9.]+$/u.test(candidate.hostname)
+      ? candidate.origin
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export type ProviderName = "TELEGRAM" | "INSTAGRAM";
 export type ProviderIdentity = { externalId: string; label: string };
 export interface ProviderAdapter {
@@ -29,7 +43,7 @@ type TelegramResult = {
 export class TelegramBotAdapter implements ProviderAdapter {
   private async invoke(
     credential: string,
-    method: "getMe" | "getChat" | "getChatMember",
+    method: "getMe" | "getChat" | "getChatMember" | "setWebhook",
     input?: object,
   ): Promise<TelegramResult | null> {
     if (!/^[0-9]{5,16}:[A-Za-z0-9_-]{20,100}$/u.test(credential))
@@ -62,10 +76,23 @@ export class TelegramBotAdapter implements ProviderAdapter {
     if (
       payload?.ok !== true ||
       !payload.result ||
-      typeof payload.result !== "object"
+      (method === "setWebhook"
+        ? payload.result !== true
+        : typeof payload.result !== "object")
     )
       throw new BadGatewayException("Telegram returned an invalid response");
-    return payload.result;
+    return payload.result === true ? {} : payload.result;
+  }
+
+  async configureDelivery(credential: string, url: string, secret: string) {
+    const result = await this.invoke(credential, "setWebhook", {
+      url,
+      secret_token: secret,
+      allowed_updates: ["channel_post", "edited_channel_post"],
+      max_connections: 2,
+    });
+    if (!result)
+      throw new BadGatewayException("Telegram rejected webhook configuration");
   }
 
   async verifyCredential(credential: string): Promise<ProviderIdentity> {

@@ -22,7 +22,7 @@ import { accountRateLimit } from "../identity/account-rate-limit";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { openSecret, sealSecret } from "../security/secrets";
-import { ProviderRegistry } from "./providers";
+import { deliveryOrigin, ProviderRegistry } from "./providers";
 import type { ProviderName } from "./providers";
 import { canonicalSource } from "./source-url";
 
@@ -46,6 +46,12 @@ class SourceInput {
   @IsString()
   @MaxLength(300)
   url!: string;
+  @IsOptional()
+  @IsIn(["PERSONAL", "TEAM", "ORGANIZATION"])
+  visibility?: "PERSONAL" | "TEAM" | "ORGANIZATION";
+  @IsOptional()
+  @IsUUID()
+  teamId?: string;
 }
 class Lifecycle {
   @IsIn(["ACTIVE", "SUSPENDED", "ARCHIVED"])
@@ -71,6 +77,8 @@ const sourceView = {
   canonicalUrl: true,
   state: true,
   accessState: true,
+  visibility: true,
+  teamId: true,
   accessCheckedAt: true,
 } as const;
 
@@ -84,6 +92,18 @@ export function readableConnection(
   return {
     organizationId,
     organization: { memberships: { some: membership(userId) } },
+    OR: [
+      { ownerId: userId, visibility: "PERSONAL" },
+      { visibility: "ORGANIZATION" },
+      { visibility: "TEAM", team: { members: { some: { userId } } } },
+    ],
+  };
+}
+
+export function sourceVisibility(
+  userId: string,
+): Prisma.MonitoringSourceWhereInput {
+  return {
     OR: [
       { ownerId: userId, visibility: "PERSONAL" },
       { visibility: "ORGANIZATION" },
@@ -117,6 +137,11 @@ export class MonitoringRegistryController {
     return rows.map(({ ownerId, ...row }) => ({
       ...row,
       canManage: ownerId === userId,
+      canConfigureDelivery:
+        ownerId === userId &&
+        row.state === "CONNECTED" &&
+        row.provider === "TELEGRAM" &&
+        !!deliveryOrigin(),
     }));
   }
 
@@ -212,6 +237,7 @@ export class MonitoringRegistryController {
         where,
         data: {
           state: "CONNECTED",
+          webhookSecretDigest: null,
           label: bot.label,
           checkedAt: new Date(),
           encryptedCredential: sealSecret(
@@ -264,7 +290,11 @@ export class MonitoringRegistryController {
           ownerId: userId,
           state: "CONNECTED",
         },
-        data: { state: "DISCONNECTED", encryptedCredential: null },
+        data: {
+          state: "DISCONNECTED",
+          encryptedCredential: null,
+          webhookSecretDigest: null,
+        },
       });
       if (updated.count !== 1) throw new ForbiddenException();
       await tx.monitoringSource.updateMany({
@@ -299,6 +329,7 @@ export class MonitoringRegistryController {
     const rows = await this.db.monitoringSource.findMany({
       where: {
         organizationId,
+        ...sourceVisibility(userId),
         connection: readableConnection(organizationId, userId),
       },
       select: sourceView,
@@ -311,6 +342,74 @@ export class MonitoringRegistryController {
     }));
   }
 
+  @Get("sources/:id")
+  @Header("Cache-Control", "no-store")
+  async sourceDetails(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const record = await this.db.monitoringSource.findFirst({
+      where: {
+        id,
+        organizationId,
+        ...sourceVisibility(userId),
+        connection: readableConnection(organizationId, userId),
+      },
+      select: {
+        ...sourceView,
+        createdAt: true,
+        connection: { select: { label: true, state: true } },
+      },
+    });
+    if (!record) throw new ForbiddenException();
+    const { ownerId, ...details } = record;
+    const history = await this.db.contentObservation.findMany({
+      where: {
+        organizationId,
+        version: {
+          content: {
+            source: {
+              id,
+              organizationId,
+              ...sourceVisibility(userId),
+              state: { not: "ARCHIVED" },
+              accessState: "AUTHORIZED",
+              connection: {
+                ...readableConnection(organizationId, userId),
+                state: "CONNECTED",
+              },
+            },
+          },
+        },
+      },
+      select: {
+        id: true,
+        observedAt: true,
+        views: true,
+        engagement: true,
+        version: {
+          select: {
+            text: true,
+            content: { select: { publishedAt: true, originalUrl: true } },
+          },
+        },
+      },
+      orderBy: [{ observedAt: "desc" }, { id: "desc" }],
+      take: 30,
+    });
+    return {
+      ...details,
+      canManage: ownerId === userId,
+      history: history.map(({ views, engagement, ...row }) => ({
+        ...row,
+        views: views?.toString() ?? null,
+        engagement: engagement?.toString() ?? null,
+      })),
+    };
+  }
+
   @Post("sources")
   async register(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
@@ -320,7 +419,11 @@ export class MonitoringRegistryController {
   ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
+    const visibility = input.visibility ?? "PERSONAL";
+    if ((visibility === "TEAM") !== !!input.teamId)
+      throw new BadRequestException("Team visibility requires a team");
     return this.transaction(async (tx) => {
+      await this.requireMembership(tx, organizationId, userId, input.teamId);
       const connection = await tx.socialConnection.findFirst({
         where: {
           ...readableConnection(organizationId, userId),
@@ -346,6 +449,8 @@ export class MonitoringRegistryController {
           organizationId,
           ownerId: userId,
           connectionId: connection.id,
+          visibility,
+          teamId: input.teamId,
           provider: connection.provider,
           ...canonical,
         },
@@ -377,6 +482,7 @@ export class MonitoringRegistryController {
       organizationId,
       id,
       ownerId: userId,
+      ...sourceVisibility(userId),
       state: { not: "ARCHIVED" },
       connection: {
         ...readableConnection(organizationId, userId),
@@ -459,6 +565,7 @@ export class MonitoringRegistryController {
           id,
           organizationId,
           ownerId: userId,
+          ...sourceVisibility(userId),
           connection: {
             ...readableConnection(organizationId, userId),
             ...(input.state === "ACTIVE" ? { state: "CONNECTED" } : {}),

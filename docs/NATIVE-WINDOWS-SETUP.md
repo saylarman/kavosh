@@ -39,3 +39,7 @@ Optional container deployment artifacts are separate from this workflow and rema
 Use an authorized SMTP relay with TLS. Set `KAVOSH_SMTP_URL` and `KAVOSH_SMTP_FROM` in the ignored environment file. Set `KAVOSH_CREDENTIAL_KEY` to a cryptographically random 32-byte value encoded as 64 hexadecimal characters. Store the key separately from database backups and keep it stable across restarts. MFA and stored connection credentials need this key. Live delivery and key rotation remain acceptance items.
 
 Authenticated browser tests capture synthetic mail in a dedicated temporary test directory. Production mail delivery does not use that capture mode. Do not copy test settings into production.
+
+## Telegram channel delivery
+
+An operator may set `KAVOSH_TELEGRAM_WEBHOOK_ORIGIN` to the canonical public HTTPS origin of a configured ingress. The API webhook path must route to NestJS. The connection owner can then enable delivery in the portal. This explicitly replaces the bot's previously configured webhook. Use a bot dedicated to authorized Kavosh sources and coordinate any migration from another receiver. Credential rotation and disconnect revoke local acceptance immediately. Follow the [Telegram Bot API](https://core.telegram.org/bots/api#setwebhook) to remove a previously configured remote webhook when retiring a bot. Local Windows and fixture tests work without a public ingress.

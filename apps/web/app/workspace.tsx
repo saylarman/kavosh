@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { ObservationMatches } from "./observation-matches";
 import { ContentArchive } from "./content-archive";
 import { MatchingPreview } from "./matching-preview";
+import { MonitoringJobs } from "./monitoring-jobs";
 import { MonitoringRegistry } from "./monitoring-registry";
 import { OrganizationAdministration } from "./organization-administration";
 import { OrganizationTeams } from "./organization-teams";
@@ -193,6 +195,14 @@ export function Workspace({ management }: { management: boolean }) {
             <dt>تیم‌های در دسترس</dt>
             <dd>{new Intl.NumberFormat("fa-IR").format(teams.length)}</dd>
           </dl>
+          <MonitoringJobs
+            key={"jobs-" + selected.organization.id}
+            organizationId={selected.organization.id}
+          />
+          <ObservationMatches
+            key={"matches-" + selected.organization.id}
+            organizationId={selected.organization.id}
+          />
           <ContentArchive
             key={"archive-" + selected.organization.id}
             organizationId={selected.organization.id}

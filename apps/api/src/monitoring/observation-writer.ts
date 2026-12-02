@@ -9,13 +9,14 @@ import { Prisma } from "@prisma/client";
 import { Database } from "../identity/database";
 import { digestToken } from "../identity/credentials";
 import { normalizeContent } from "../matching/rules";
-import { readableConnection } from "./registry";
+import { readableConnection, sourceVisibility } from "./registry";
 
 type Observation = {
   organizationId: string;
   sourceId: string;
   actorId: string;
   verifiedRemoteId: string;
+  webhookSecretDigest?: string;
   externalId: string;
   observationKey: string;
   observedAt: Date;
@@ -54,6 +55,7 @@ export class ObservationWriter {
         const source = await tx.monitoringSource.findFirst({
           where: {
             id: sourceId,
+            ...sourceVisibility(input.actorId),
             organizationId,
             ownerId: input.actorId,
             state: "ACTIVE",
@@ -63,6 +65,7 @@ export class ObservationWriter {
             connection: {
               ...readableConnection(organizationId, input.actorId),
               state: "CONNECTED",
+              webhookSecretDigest: input.webhookSecretDigest,
             },
           },
           select: { provider: true, canonicalUrl: true },
@@ -119,8 +122,7 @@ export class ObservationWriter {
           if (
             previous.version.digest !== digest ||
             previous.views !== (input.views ?? null) ||
-            previous.engagement !== (input.engagement ?? null) ||
-            previous.observedAt.getTime() !== input.observedAt.getTime()
+            previous.engagement !== (input.engagement ?? null)
           ) {
             throw new ConflictException(
               "The provider observation key has different data",
@@ -155,6 +157,9 @@ export class ObservationWriter {
             engagement: input.engagement,
           },
           select: { id: true },
+        });
+        await tx.monitoringOutbox.create({
+          data: { organizationId, observationId: observation.id },
         });
         return { contentId, observationId: observation.id, created: true };
       },

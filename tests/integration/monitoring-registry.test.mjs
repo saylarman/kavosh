@@ -5,6 +5,10 @@ import { createApp } from "../../dist/apps/api/src/app.js";
 import { Database } from "../../dist/apps/api/src/identity/database.js";
 import { hashPassword } from "../../dist/apps/api/src/identity/credentials.js";
 import { TelegramBotAdapter } from "../../dist/apps/api/src/monitoring/providers.js";
+import {
+  dispatchObservations,
+  processObservation,
+} from "../../dist/apps/api/src/matching/pipeline.js";
 import { ObservationWriter } from "../../dist/apps/api/src/monitoring/observation-writer.js";
 import { openSecret } from "../../dist/apps/api/src/security/secrets.js";
 
@@ -45,6 +49,20 @@ test(
           : null,
     );
     const base = (await app.getUrl()) + "/api/v1";
+    process.env.KAVOSH_TELEGRAM_WEBHOOK_ORIGIN =
+      "https://monitoring.example.invalid";
+    let deliverySecret;
+    suite.mock.method(
+      app.get(TelegramBotAdapter),
+      "configureDelivery",
+      async (_credential, url, secret) => {
+        assert.match(
+          url,
+          /^https:\/\/monitoring\.example\.invalid\/api\/v1\/webhooks\/telegram\//u,
+        );
+        deliverySecret = secret;
+      },
+    );
     const db = app.get(Database);
     const organization = await db.organization.create({
       data: {
@@ -155,6 +173,8 @@ test(
         const registration = {
           connectionId: connection.id,
           url: "https://t.me/FixtureChannel/",
+          visibility: "TEAM",
+          teamId: team.id,
         };
         assert.equal(
           (await request(1, "/sources", "POST", registration)).status,
@@ -174,6 +194,14 @@ test(
         source = await created.json();
         assert.equal(source.canonicalUrl, "https://t.me/fixturechannel");
         assert.equal(source.accessState, "UNVERIFIED");
+        const personal = await request(0, "/sources", "POST", {
+          connectionId: connection.id,
+          url: "https://t.me/private_registry",
+        });
+        assert.equal(personal.status, 201);
+        const privateId = (await personal.json()).id;
+        const shared = await (await request(1, "/sources")).json();
+        assert.ok(!shared.some(({ id }) => id === privateId));
         assert.equal(
           (await request(1, "/sources/" + source.id + "/check-access", "POST"))
             .status,
@@ -324,6 +352,140 @@ test(
     );
 
     await suite.test(
+      "observation outbox dispatch and automatic matching are authorized and idempotent",
+      async () => {
+        const rule = await request(0, "/saved-rules", "POST", {
+          name: "Automatic Persian rule",
+          rule: { kind: "term", value: "کتاب" },
+        });
+        assert.equal(rule.status, 201);
+        const identifier = (await rule.json()).id;
+        const events = await db.monitoringOutbox.findMany({
+          where: { organizationId: organization.id },
+        });
+        assert.equal(events.length, 2);
+        const queued = new Set();
+        const push = async (id) => {
+          queued.add(id);
+        };
+        await dispatchObservations(db, push);
+        await dispatchObservations(db, push);
+        for (const event of events) {
+          assert.ok(queued.has(event.id));
+          await processObservation(db, event.id);
+          await processObservation(db, event.id);
+        }
+        const matches = await (await request(0, "/matches")).json();
+        assert.equal(matches.length, 1);
+        assert.equal(matches[0].ruleId, identifier);
+        assert.equal(matches[0].version, 1);
+        const { start, end } = matches[0].spans[0];
+        assert.equal(
+          matches[0].observation.version.text.slice(start, end),
+          "كِتاب",
+        );
+        assert.deepEqual(await (await request(1, "/matches")).json(), []);
+      },
+    );
+
+    await suite.test(
+      "authenticated Telegram channel delivery reaches matching, archive and search without duplicate receipt",
+      async () => {
+        const delivery = "/connections/" + connection.id + "/delivery";
+        assert.equal((await request(1, delivery, "POST")).status, 403);
+        const configured = await request(0, delivery, "POST");
+        assert.equal(configured.status, 201);
+        assert.deepEqual(await configured.json(), { configured: true });
+        const post = {
+          update_id: 250,
+          channel_post: {
+            message_id: 25,
+            date: Math.floor(Date.now() / 1000) - 1,
+            chat: { id: -10012345, type: "channel" },
+            text: "پایش کتاب تازه",
+          },
+        };
+        function deliver(secret, update) {
+          return fetch(base + "/webhooks/telegram/" + connection.id, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-telegram-bot-api-secret-token": secret,
+            },
+            body: JSON.stringify(update),
+          });
+        }
+        assert.equal((await deliver("invalid", post)).status, 403);
+        assert.deepEqual(
+          await (
+            await deliver(deliverySecret, {
+              ...post,
+              channel_post: {
+                ...post.channel_post,
+                chat: { id: -100888, type: "channel" },
+              },
+            })
+          ).json(),
+          { accepted: false },
+        );
+        for (let attempt = 0; attempt < 2; attempt++)
+          assert.deepEqual(await (await deliver(deliverySecret, post)).json(), {
+            accepted: true,
+          });
+        const receipt = await db.contentObservation.findMany({
+          where: {
+            organizationId: organization.id,
+            observationKey: "telegram-250",
+          },
+        });
+        assert.equal(receipt.length, 1);
+        const event = await db.monitoringOutbox.findUniqueOrThrow({
+          where: {
+            organizationId_observationId: {
+              organizationId: organization.id,
+              observationId: receipt[0].id,
+            },
+          },
+        });
+        const queuedRows = await (await request(0, "/monitoring-jobs")).json();
+        assert.ok(
+          queuedRows.some(
+            (row) => row.id === event.id && row.status === "PENDING",
+          ),
+        );
+        await processObservation(db, event.id);
+        const jobRows = await (await request(0, "/monitoring-jobs")).json();
+        assert.ok(
+          jobRows.some(
+            (row) => row.id === event.id && row.status === "COMPLETED",
+          ),
+        );
+        assert.deepEqual(
+          await (await request(1, "/monitoring-jobs")).json(),
+          [],
+        );
+        const results = await (await request(0, "/matches")).json();
+        assert.ok(results.some((item) => item.observationId === receipt[0].id));
+        const search = await (
+          await request(0, "/content?query=" + encodeURIComponent("تازه"))
+        ).json();
+        assert.equal(search[0].id, receipt[0].id);
+        const detail = await request(1, "/sources/" + source.id);
+        assert.equal(detail.status, 200);
+        assert.ok(
+          (await detail.json()).history.some(({ id }) => id === receipt[0].id),
+        );
+        assert.equal((await request(2, "/sources/" + source.id)).status, 403);
+        assert.deepEqual(
+          await (
+            await request(2, "/content?query=" + encodeURIComponent("تازه"))
+          ).json(),
+          [],
+        );
+      },
+    );
+
+    await suite.test(
       "saved rules are personal, versioned and reject stale edits",
       async () => {
         const body = {
@@ -394,6 +556,7 @@ test(
         );
         assert.equal(repaired.status, 200);
         assert.equal((await repaired.json()).state, "CONNECTED");
+        assert.deepEqual(await (await request(0, "/matches")).json(), []);
         await db.teamMembership.delete({
           where: {
             organizationId_teamId_userId: {

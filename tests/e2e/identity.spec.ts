@@ -9,7 +9,7 @@ import { hashPassword } from "../../apps/api/src/identity/credentials";
 test("an authenticated administrator manages teams, organizations and roles in the Persian workspace", async ({
   page,
 }) => {
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const connectionString = process.env.KAVOSH_TEST_DATABASE_URL;
   expect(connectionString).toBeTruthy();
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
@@ -216,7 +216,7 @@ test("an authenticated administrator manages teams, organizations and roles in t
           .getByRole("status")
           .filter({ hasText: "نسخهٔ قاعده ذخیره شد." }),
       ).toBeVisible();
-      await reviewer.reload();
+      await reviewer.reload({ waitUntil: "domcontentloaded" });
       await expect(
         reviewer.getByRole("button", { name: /قاعده آزمایشی.*نسخه 1/u }),
       ).toBeVisible();

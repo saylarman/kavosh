@@ -25,3 +25,17 @@ Migrations 002–007 cover account actions, MFA, monitoring, observations, saved
 Native PostgreSQL, authorized Redis, live SMTP and live Telegram/Instagram remain unverified. There was no additional host discovery for unchanged blockers. See the [setup guide](NATIVE-WINDOWS-SETUP.md) and [remediation backlog](REMEDIATION-BACKLOG.md).
 
 Remaining security work includes protected storage endpoints, outbox durability for account email, key rotation, complete role/team/user administration, event retention, collection-worker permission checks and cross-system reviews. The frontend still needs full English parity, portal shell and domain detail pages, persistent rule management, advanced filters and full responsive acceptance.
+
+### Revision 05 handoff
+
+Starting HEAD was `fcf7fb8`. All 189 existing requirement IDs were preserved. Migrations 008–010 add the observation outbox, version-bound match results, Telegram webhook authentication and standalone source visibility. Dedicated native databases still need those migrations.
+
+- `apps/api/src/monitoring/telegram-delivery.ts` registers Telegram Bot API delivery for owned connections via `POST /api/v1/organizations/:organizationId/connections/:connectionId/delivery` and accepts channel text through `POST /api/v1/webhooks/telegram/:connectionId`. The app checks source scope and the bot's current access before persisting new text.
+- `observation-writer.ts` writes the observation and matching event atomically. `apps/worker/src/main.ts` dispatches and processes matching events through the existing BullMQ queue. `apps/api/src/matching/pipeline.ts` computes personal rule matches and serves `GET /api/v1/organizations/:organizationId/matches`.
+- `apps/api/src/monitoring/jobs.ts` serves the owner-scoped durable processing statuses at `GET /api/v1/organizations/:organizationId/monitoring-jobs`. Portal components display results, match evidence and statuses. Archive and search require both source and connection visibility.
+
+Next work is to implement the durable collection request and scheduler, run/lease/checkpoint and cursor handling, provider-specific collection contracts, queue reconciliation and the full Job Center. Start in `apps/api/src/monitoring` and `apps/worker/src/main.ts`, reuse stable IDs and never reintroduce a duplicate production queue. Then finish Meta OAuth, membership lifecycle and final-administrator protections, and expand matching to team and organization scopes and safe historical reprocessing.
+
+Essential checks are `npm run test:isolated`, `npm run test:e2e:isolated`, `npm run test:unit` and `npm run build`. Native PostgreSQL, actual Redis/BullMQ or recovery, live Telegram, Instagram, SMTP and AI configuration remain separate acceptance gates. Protect Telegram enrollment against external/local configuration drift and add webhook deactivation and reconciliation. The automated test file `tests/integration/monitoring-registry.test.mjs` uses controlled provider fixtures. It does not establish a live provider or broker result.
+
+Source details are at `GET /api/v1/organizations/:organizationId/sources/:id` and `/sources/[organizationId]/[sourceId]`. The detail page combines independently authorized source and connection visibility with an allow-listed recent observation history. Metadata snapshots, evidence, pagination, sorting and lifetime collection status are still pending.

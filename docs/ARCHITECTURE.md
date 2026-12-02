@@ -60,3 +60,9 @@ Retention is organization-scoped and must cover database, object storage, search
 | Run platform operations | Platform operation scope | Explicit platform entitlement and separate content grants |
 
 For the first local development iteration, services bind to loopback and infrastructure uses local credentials. A production-like ingress and release qualification are tracked in Phase 12. Password checks use scrypt, opaque session tokens are stored as SHA-256 digests, and session operations require verified, enabled users. Phase 01 still needs MFA, recovery, provisioning, email workflows and cross-tenant acceptance before use.
+
+## Revision 05 monitoring integration
+
+The Telegram webhook (only channel text posts and edits) validates the provider header and checks the bot's current access before writing new observations. Credential rotation and disconnect invalidate local webhook authentication. The owner has to opt in to provider webhook configuration. A public HTTPS ingress and authorized credentials are still required for live acceptance. [Telegram Bot API webhook contract](https://core.telegram.org/bots/api#setwebhook)
+
+Observation and matching outbox entries commit together. The existing BullMQ worker republishes pending outbox IDs, deduplicates jobs with that stable ID, and completes an event only after the authorized matching transaction completes. The database is the durable reference across process restarts. The current capability is push intake and automatic matching. Scheduler, pull collection jobs, cursor recording and native Redis recovery acceptance are outstanding.

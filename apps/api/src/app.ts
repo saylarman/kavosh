@@ -10,8 +10,11 @@ import { InvitationsController } from "./identity/invitations";
 import { OrganizationsController } from "./identity/organizations";
 import { ObservationWriter } from "./monitoring/observation-writer";
 import { ContentArchiveController } from "./monitoring/content-archive";
+import { ObservationMatchesController } from "./matching/pipeline";
 import { SavedRulesController } from "./matching/saved-rules";
 import { RulePreviewController } from "./matching/preview";
+import { TelegramDeliveryController } from "./monitoring/telegram-delivery";
+import { MonitoringJobsController } from "./monitoring/jobs";
 import { MonitoringRegistryController } from "./monitoring/registry";
 import { ProviderRegistry, TelegramBotAdapter } from "./monitoring/providers";
 import { TeamsController } from "./identity/teams";
@@ -56,8 +59,11 @@ class HealthController {
     AccountActionsController,
     MfaController,
     MonitoringRegistryController,
+    TelegramDeliveryController,
+    MonitoringJobsController,
     RulePreviewController,
     SavedRulesController,
+    ObservationMatchesController,
     ContentArchiveController,
   ],
   providers: [

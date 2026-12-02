@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -9,6 +10,7 @@ type Connection = {
   visibility: string;
   state: string;
   canManage: boolean;
+  canConfigureDelivery: boolean;
 };
 type Source = {
   connectionId: string;
@@ -44,6 +46,7 @@ export function MonitoringRegistry({
     sources: Source[];
   }>();
   const [revision, setRevision] = useState(0);
+  const [sourceScope, setSourceScope] = useState("PERSONAL");
   const [scope, setScope] = useState("PERSONAL");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
@@ -132,6 +135,8 @@ export function MonitoringRegistry({
       await mutate("/sources", "POST", {
         connectionId: values.get("connection"),
         url: values.get("url"),
+        visibility: sourceScope,
+        ...(sourceScope === "TEAM" ? { teamId: values.get("sourceTeam") } : {}),
       })
     )
       form.reset();
@@ -199,6 +204,25 @@ export function MonitoringRegistry({
                     {scopeNames[item.visibility]} ·{" "}
                     {item.state === "CONNECTED" ? "متصل" : "قطع‌شده"}
                   </span>
+                  {item.canConfigureDelivery && (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => {
+                        if (
+                          window.confirm(
+                            "دریافت پیام کانال فعال شود؟ این کار وب‌هوک فعلی ربات را جایگزین می‌کند.",
+                          )
+                        )
+                          void mutate(
+                            "/connections/" + item.id + "/delivery",
+                            "POST",
+                          );
+                      }}
+                    >
+                      فعال‌سازی دریافت پیام تلگرام
+                    </button>
+                  )}
                   {item.canManage && (
                     <>
                       {item.state === "CONNECTED" && (
@@ -276,6 +300,34 @@ export function MonitoringRegistry({
                   placeholder="https://t.me/…"
                 />
               </label>
+              <label>
+                دامنه دسترسی منبع
+                <select
+                  value={sourceScope}
+                  onChange={(event) => setSourceScope(event.target.value)}
+                >
+                  {Object.entries(scopeNames).map(([key, name]) => (
+                    <option key={key} value={key}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {sourceScope === "TEAM" && (
+                <label>
+                  تیم منبع{" "}
+                  <select name="sourceTeam" required defaultValue="">
+                    <option value="" disabled>
+                      تیم را انتخاب کنید
+                    </option>
+                    {teams.map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <button type="submit" disabled={pending}>
                 ثبت منبع پایش
               </button>
@@ -291,6 +343,9 @@ export function MonitoringRegistry({
                 <a href={item.canonicalUrl} target="_blank" rel="noreferrer">
                   <bdi>{item.identifier}</bdi>
                 </a>
+                <Link href={"/sources/" + organizationId + "/" + item.id}>
+                  جزئیات منبع
+                </Link>
                 <span>
                   {states[item.state]} ·{" "}
                   {item.accessState === "UNVERIFIED"

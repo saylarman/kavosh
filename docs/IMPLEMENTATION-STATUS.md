@@ -36,3 +36,16 @@ Native environment discovery again found no configured application environment o
 | 08–12 | PENDING. | PENDING. | PENDING. |
 
 See [next execution state](NEXT-EXECUTION-STATE.md) for routes, outstanding acceptance and exact continuation files.
+
+## Revision 05 pipeline checkpoint
+
+| Phase | Implementation | Verification and integration |
+|---|---|---|
+| 02 | PARTIAL. The connection owner can explicitly configure Telegram channel delivery when a public HTTPS ingress is set. The shared secret is sent directly to Telegram and stored as a digest. Credential rotation and disconnect clear local webhook authorization. | Bot API operations use authorized fixtures in tests. No live credentials were used. Meta OAuth and authorized MTProto remain pending. |
+| 03 | PARTIAL. New sources are personal by default. Explicit team and organization sharing combine with existing connection permissions. Migration 010 backfills existing source visibility from the associated connection. | Isolated scope tests cover shared connections with personal sources and combined source/connection access. Native migration acceptance remains open. |
+| 04 | PARTIAL. Authenticated Telegram channel text creates an idempotent observation and outbox record together. BullMQ dispatch uses the durable event ID; workers retry with exponential backoff and record terminal failures. Both portals show durable matching work for owned sources. | Fixture tests cover delivery authentication, source eligibility, duplicate delivery, automatic matching and search. Redis runtime and recovery, scheduled/manual collection, collection-run tracking and complete Job Center remain open. |
+| 05 | PARTIAL. The worker processes active personal rule versions with current source visibility, records the source observation, rule version and evidence spans, and exposes authorized results. | Fixture dispatch and processing exercised through the production functions. Shared rules, topic rules and historical reprocessing remain open. |
+| 00–01, 06–07 | Remain PARTIAL. Archive and search now also apply independent source visibility. | Native and product acceptance remain open. |
+| 08–12 | PENDING. | PENDING. |
+
+No live provider or production deployment was attempted. Telegram webhook delivery does not provide arbitrary history or a scheduler.

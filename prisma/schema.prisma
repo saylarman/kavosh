@@ -32,6 +32,7 @@ model Team {
 
   @@unique([organizationId, id])
   @@unique([organizationId, name])
+  monitoringSources MonitoringSource[]
 }
 
 model User {
@@ -205,6 +206,7 @@ model SocialConnection {
   visibility String
   state String @default("CONNECTED")
   encryptedCredential String?
+  webhookSecretDigest String?
   checkedAt DateTime? @db.Timestamptz(3)
   organization Organization @relation(fields: [organizationId], references: [id])
   owner User @relation(fields: [ownerId], references: [id])
@@ -220,6 +222,9 @@ model MonitoringSource {
   organizationId String @db.Uuid
   connectionId String @db.Uuid
   ownerId String @db.Uuid
+  visibility String @default("PERSONAL")
+  teamId String? @db.Uuid
+  team Team? @relation(fields: [organizationId, teamId], references: [organizationId, id], onDelete: Restrict)
   provider String
   identifier String
   canonicalUrl String
@@ -276,6 +281,9 @@ model ContentObservation {
   version ContentVersion @relation(fields: [organizationId, contentId, versionId], references: [organizationId, contentId, id], onDelete: Cascade)
   @@unique([organizationId, contentId, observationKey])
   @@index([organizationId, contentId, observedAt])
+  outbox MonitoringOutbox?
+  matches ObservationMatch[]
+  @@unique([organizationId, id])
 }
 
 model MatchingRule {
@@ -300,4 +308,28 @@ model MatchingRuleVersion {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   rule MatchingRule @relation(fields: [organizationId, ruleId], references: [organizationId, id], onDelete: Cascade)
   @@id([organizationId, ruleId, version])
+  matches ObservationMatch[]
+}
+
+model MonitoringOutbox {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  observationId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  failedAt DateTime? @db.Timestamptz(3)
+  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade)
+  @@unique([organizationId, observationId])
+  @@index([completedAt, failedAt, createdAt])
+}
+
+model ObservationMatch {
+  organizationId String @db.Uuid
+  observationId String @db.Uuid
+  ruleId String @db.Uuid
+  version Int
+  spans Json
+  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade)
+  ruleVersion MatchingRuleVersion @relation(fields: [organizationId, ruleId, version], references: [organizationId, ruleId, version], onDelete: Cascade)
+  @@id([organizationId, observationId, ruleId, version])
 }

@@ -53,3 +53,16 @@ An initial browser run encountered multiplexed PGlite responses while the portal
 
 The saved-rule test checks immutable definitions, activation state, current ownership, version conflicts and persistence after a browser reload. The text-search query uses PostgreSQL's simple dictionary, normalized Persian text and a GIN expression index. The test verifies a Persian result and that an unrelated team receives no result for the same query. There are no native performance claims.
 The final production build, lint, formatting and type checks also exited 0.
+
+## Revision 05 verification
+
+Windows and isolated PGlite loopback. A controlled Telegram adapter captured delivery configuration and supplied source eligibility. The dispatch fixture accepted deterministic IDs and executed the same matching processor used by the BullMQ worker. No live Redis or Telegram operation was executed.
+
+| Command | Exit | Passed | Failed | Skipped |
+|---|---:|---:|---:|---:|
+| `npm run test:isolated` | 0 | 24 | 0 | 0 |
+| `npm run test:e2e:isolated` with headless Edge on 39876–39877 | 0 | 1 | 0 | 0 |
+| `npm run test:unit` | 0 | 8 | 0 | 0 |
+| `npx prisma validate`, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run build` | 0 each | — | — | — |
+
+The final API suite exercised webhook authentication, source filtering, duplicate delivery, observation/outbox creation, repeated dispatch and processing, version-bound evidence, job status, source detail, archive and Persian search. The browser run covers the existing authenticated identity and rule-management journey. It does not cover the complete operational journey described in Revision 05. An earlier browser run exhausted its 60-second timeout during a reload. The successful run used a bounded 120-second scenario timeout and waited for the document instead of all page resources at that reload.
