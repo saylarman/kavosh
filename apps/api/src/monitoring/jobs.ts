@@ -58,7 +58,9 @@ export class MonitoringJobsController {
               version: {
                 select: {
                   content: {
-                    select: { source: { select: { identifier: true } } },
+                    select: {
+                      source: { select: { id: true, identifier: true } },
+                    },
                   },
                 },
               },
@@ -85,7 +87,7 @@ export class MonitoringJobsController {
           status: true,
           attempts: true,
           failureCode: true,
-          source: { select: { identifier: true } },
+          source: { select: { id: true, identifier: true } },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 50,
@@ -96,6 +98,7 @@ export class MonitoringJobsController {
         id,
         kind: "MATCH_OBSERVATION",
         source: observation.version.content.source.identifier,
+        sourceId: observation.version.content.source.id,
         status: failedAt ? "FAILED" : completedAt ? "COMPLETED" : "PENDING",
         createdAt,
         finishedAt: failedAt ?? completedAt,
@@ -105,6 +108,7 @@ export class MonitoringJobsController {
       ...run,
       kind: "COLLECT_METADATA",
       source: source.identifier,
+      sourceId: source.id,
     }));
     return [...matching, ...collecting]
       .sort(

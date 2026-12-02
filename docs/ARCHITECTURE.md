@@ -71,3 +71,8 @@ Observation and matching outbox entries commit together. The existing BullMQ wor
 ## Telegram metadata collection
 
 CollectionSchedule stores the next due slot for each source. CollectionRun is the durable dispatch record. The scheduler coalesces missed slots, the dispatcher republishes eligible work, and the worker obtains a bounded lease before contacting Telegram. Lease tokens fence completion writes. The worker revalidates source, connection and actor eligibility before obtaining metadata and before persisting it. Existing webhook ingestion handles new channel posts.
+
+
+## Archive pagination
+
+Clients opt into paged archive results with `paged=true`. The cursor binds the next boundary to the actor, organization and normalized query. The database reapplies source and connection access for each page and sorts by rank, observation time and observation ID. Existing archive consumers can keep the original first-page array response.

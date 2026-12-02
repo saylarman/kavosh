@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ParseBoolPipe,
   Controller,
   ForbiddenException,
   Get,
@@ -11,6 +12,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { createHash } from "node:crypto";
 import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
@@ -18,6 +20,7 @@ import { normalizeContent } from "../matching/rules";
 
 type ArchiveEntry = {
   id: string;
+  rank: number;
   observedAt: Date;
   views: bigint | null;
   engagement: bigint | null;
@@ -43,6 +46,8 @@ export class ContentArchiveController {
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Req() request: Request,
     @Query("query") query?: string,
+    @Query("paged", new ParseBoolPipe({ optional: true })) paged?: boolean,
+    @Query("after") after?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
     if (
@@ -54,6 +59,36 @@ export class ContentArchiveController {
       throw new BadRequestException("Invalid archive search query");
     }
     const normalized = query === undefined ? "" : normalizeContent(query);
+    const cursorScope = createHash("sha256")
+      .update(JSON.stringify([organizationId, userId, normalized]))
+      .digest("base64url");
+    let boundary = Prisma.empty;
+    if (after !== undefined) {
+      if (
+        !paged ||
+        typeof after !== "string" ||
+        !/^[A-Za-z0-9_-]{1,250}$/u.test(after)
+      )
+        throw new BadRequestException("Invalid archive cursor");
+      try {
+        const [scope, score, timestamp, id] = JSON.parse(
+          Buffer.from(after, "base64url").toString("utf8"),
+        );
+        if (
+          scope !== cursorScope ||
+          !Number.isFinite(score) ||
+          score < 0 ||
+          typeof timestamp !== "string" ||
+          new Date(timestamp).toISOString() !== timestamp ||
+          typeof id !== "string" ||
+          !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(id)
+        )
+          throw new Error();
+        boundary = Prisma.sql`WHERE (rank, "observedAt", id) < (${score}::real, ${new Date(timestamp)}, ${id}::uuid)`;
+      } catch {
+        throw new BadRequestException("Invalid archive cursor");
+      }
+    }
     const membership = await this.db.membership.findFirst({
       where: {
         userId,
@@ -67,10 +102,11 @@ export class ContentArchiveController {
       ? Prisma.sql`AND to_tsvector('simple', v."normalizedText") @@ websearch_to_tsquery('simple', ${normalized})`
       : Prisma.empty;
     const rank = normalized
-      ? Prisma.sql`ts_rank_cd(to_tsvector('simple', v."normalizedText"), websearch_to_tsquery('simple', ${normalized})) DESC,`
-      : Prisma.empty;
+      ? Prisma.sql`ts_rank_cd(to_tsvector('simple', v."normalizedText"), websearch_to_tsquery('simple', ${normalized}))`
+      : Prisma.sql`0::real`;
     const rows = await this.db.$queryRaw<ArchiveEntry[]>`
-      SELECT o."id", o."observedAt", o."views", o."engagement", v."text",
+      WITH entries AS (
+      SELECT ${rank} AS rank, o."id", o."observedAt", o."views", o."engagement", v."text",
              c."id" AS "contentId", c."originalUrl", c."publishedAt",
              s."identifier", s."canonicalUrl", s."provider"
       FROM "ContentObservation" o
@@ -99,34 +135,53 @@ export class ContentArchiveController {
           ))
         )
         ${search}
-      ORDER BY ${rank} o."observedAt" DESC, o."id" DESC
-      LIMIT 50`;
-    return rows.map(
-      ({
-        id,
-        observedAt,
-        views,
-        engagement,
-        text,
-        contentId,
-        originalUrl,
-        publishedAt,
-        identifier,
-        canonicalUrl,
-        provider,
-      }) => ({
-        id,
-        observedAt,
-        views: views?.toString() ?? null,
-        engagement: engagement?.toString() ?? null,
-        text,
-        content: {
-          id: contentId,
+      )
+      SELECT * FROM entries
+      ${boundary}
+      ORDER BY rank DESC, "observedAt" DESC, id DESC
+      LIMIT ${paged ? 51 : 50}`;
+    const entries = rows
+      .slice(0, 50)
+      .map(
+        ({
+          id,
+          observedAt,
+          views,
+          engagement,
+          text,
+          contentId,
           originalUrl,
           publishedAt,
-          source: { identifier, canonicalUrl, provider },
-        },
-      }),
-    );
+          identifier,
+          canonicalUrl,
+          provider,
+        }) => ({
+          id,
+          observedAt,
+          views: views?.toString() ?? null,
+          engagement: engagement?.toString() ?? null,
+          text,
+          content: {
+            id: contentId,
+            originalUrl,
+            publishedAt,
+            source: { identifier, canonicalUrl, provider },
+          },
+        }),
+      );
+    if (!paged) return entries;
+    const tail = rows[49];
+    const next =
+      rows.length > 50
+        ? Buffer.from(
+            JSON.stringify([
+              cursorScope,
+              tail.rank,
+              tail.observedAt.toISOString(),
+              tail.id,
+            ]),
+          ).toString("base64url")
+        : null;
+    return { entries, next };
   }
 }

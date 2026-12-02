@@ -56,3 +56,6 @@ Revision 05 follow-up adds owner-controlled source visibility editing, audited w
 ### Revision 06 collection checkpoint
 
 Phase 04 remains partial. Telegram metadata collection now supports manual and scheduled runs, pause/resume, cancellation, source-scoped history, renewable scheduling, expiring leases and bounded retries. The Job Center lists collection and matching for owned sources. Source-level audited retry is available. Provider cursors and native Redis acceptance remain open.
+
+
+Phase 07 remains partial. The archive and normalized full-text results now support scoped keyset pagination. Saved searches, advanced filters, source and case indexing, and production search benchmarks remain open.

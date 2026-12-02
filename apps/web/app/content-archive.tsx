@@ -25,19 +25,25 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
+  const [after, setAfter] = useState<string>();
+  const [next, setNext] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       try {
+        const params = new URLSearchParams({ paged: "true" });
+        if (query) params.set("query", query);
+        if (after) params.set("after", after);
         const response = await fetch(
-          "/api/v1/organizations/" +
-            organizationId +
-            "/content" +
-            (query ? "?query=" + encodeURIComponent(query) : ""),
+          "/api/v1/organizations/" + organizationId + "/content?" + params,
           { cache: "no-store", signal: controller.signal },
         );
         if (!response.ok) throw new Error();
-        setEntries(await response.json());
+        const page: { entries: Entry[]; next: string | null } =
+          await response.json();
+        if (controller.signal.aborted) return;
+        setEntries(page.entries);
+        setNext(page.next);
         setError(false);
       } catch {
         if (!controller.signal.aborted) {
@@ -48,7 +54,7 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [organizationId, revision, query]);
+  }, [organizationId, revision, query, after]);
   return (
     <section aria-labelledby="archive-title">
       <h2 id="archive-title">مشاهده‌های اخیر</h2>
@@ -60,6 +66,8 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
           ).trim();
           setEntries(undefined);
           setError(false);
+          setAfter(undefined);
+          setNext(null);
           setQuery(text);
           setRevision((value) => value + 1);
         }}
@@ -75,6 +83,8 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
         onClick={() => {
           setEntries(undefined);
           setError(false);
+          setAfter(undefined);
+          setNext(null);
           setRevision((value) => value + 1);
         }}
       >
@@ -125,6 +135,18 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
             </li>
           ))}
         </ul>
+      )}
+      {entries && next && (
+        <button
+          type="button"
+          onClick={() => {
+            setEntries(undefined);
+            setNext(null);
+            setAfter(next);
+          }}
+        >
+          صفحهٔ بعد
+        </button>
       )}
     </section>
   );

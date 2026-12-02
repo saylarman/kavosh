@@ -1,9 +1,11 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 
 type Job = {
   id: string;
   source: string;
+  sourceId: string;
   status: keyof typeof text;
   kind: "MATCH_OBSERVATION" | "COLLECT_METADATA";
   attempts?: number;
@@ -59,7 +61,10 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
         <ul>
           {results.map((job) => (
             <li key={job.id}>
-              <bdi>{job.source}</bdi> ·{" "}
+              <Link href={"/sources/" + organizationId + "/" + job.sourceId}>
+                <bdi>{job.source}</bdi>
+              </Link>{" "}
+              ·{" "}
               {job.kind === "COLLECT_METADATA"
                 ? "گردآوری فراداده"
                 : "تطبیق مشاهده"}{" "}

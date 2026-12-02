@@ -309,6 +309,42 @@ test(
         const hits = await (await request(1, search)).json();
         assert.equal(hits.length, 1);
         assert.equal(hits[0].text, "كِتاب ۱۲");
+        const seeded = Array.from({ length: 51 }, (_, index) => ({
+          organizationId: original.organizationId,
+          contentId: original.contentId,
+          versionId: original.versionId,
+          observedAt: original.observedAt,
+          observationKey: "archive-page-fixture-" + index,
+        }));
+        await db.contentObservation.createMany({ data: seeded });
+        try {
+          const pagePath = search + "&paged=true";
+          const page = await (await request(1, pagePath)).json();
+          assert.equal(page.entries.length, 50);
+          assert.equal(typeof page.next, "string");
+          const restPath = pagePath + "&after=" + page.next;
+          const rest = await (await request(1, restPath)).json();
+          assert.equal(rest.entries.length, 2);
+          assert.equal(rest.next, null);
+          assert.equal(
+            new Set([...page.entries, ...rest.entries].map(({ id }) => id))
+              .size,
+            52,
+          );
+          assert.equal((await request(2, restPath)).status, 400);
+          assert.equal(
+            (await request(1, "/content?paged=true&after=" + page.next)).status,
+            400,
+          );
+        } finally {
+          await db.contentObservation.deleteMany({
+            where: {
+              organizationId: original.organizationId,
+              contentId: original.contentId,
+              observationKey: { startsWith: "archive-page-fixture-" },
+            },
+          });
+        }
         assert.deepEqual(await (await request(2, search)).json(), []);
         assert.deepEqual(await (await request(2, "/content")).json(), []);
         assert.equal(
