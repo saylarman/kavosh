@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { ReviewCasesController } from "./review/cases";
 import { IntelligenceController } from "./intelligence/ranking";
 import { ApiExceptionFilter } from "./api-exception-filter";
 import { Database } from "./identity/database";
@@ -55,6 +56,7 @@ class HealthController {
   controllers: [
     HealthController,
     IntelligenceController,
+    ReviewCasesController,
     SessionsController,
     TeamsController,
     OrganizationsController,

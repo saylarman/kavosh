@@ -787,6 +787,30 @@ test(
         const analysis = await request(1, analysisPath);
         assert.equal(analysis.status, 200);
         const analyzed = await analysis.json();
+        const snapshotPath = analysisPath + "/snapshot";
+        assert.equal((await request(1, snapshotPath)).status, 404);
+        const firstSave = await request(1, snapshotPath, "POST");
+        assert.equal(firstSave.status, 201);
+        const snapshot = await firstSave.json();
+        assert.equal(snapshot.result.method, "DETERMINISTIC");
+        assert.deepEqual(
+          (await (await request(1, snapshotPath, "POST")).json()).id,
+          snapshot.id,
+        );
+        assert.equal(
+          (await (await request(1, snapshotPath)).json()).id,
+          snapshot.id,
+        );
+        assert.equal((await request(0, snapshotPath)).status, 404);
+        assert.equal(
+          await db.auditEvent.count({
+            where: {
+              objectId: snapshot.id,
+              action: "analysis.snapshot_created",
+            },
+          }),
+          1,
+        );
         assert.equal(analyzed.method, "DETERMINISTIC");
         assert.deepEqual(analyzed.keywords, [["کتاب", 1]]);
         assert.equal(analyzed.matches.length, 1);
@@ -794,6 +818,94 @@ test(
           (await request(1, analysisPath, "GET", undefined, unrelated.id))
             .status,
           404,
+        );
+        const cases = "/review-cases";
+        const input = {
+          title: "Synthetic linked review",
+          observationId: observation.observationId,
+        };
+        const manual = await request(1, cases, "POST", {
+          title: "Synthetic manual review",
+        });
+        assert.equal(manual.status, 201);
+        const created = await request(1, cases, "POST", input);
+        assert.equal(created.status, 201);
+        const review = await created.json();
+        assert.equal(review.status, "NEW");
+        const tasksPath = cases + "/" + review.id + "/tasks";
+        assert.equal((await request(0, tasksPath)).status, 404);
+        assert.equal(
+          (
+            await request(1, tasksPath, "POST", {
+              title: "Check source",
+              dueAt: "2026-02-31",
+            })
+          ).status,
+          400,
+        );
+        const taskRequest = await request(1, tasksPath, "POST", {
+          title: "Check source",
+          dueAt: "2026-12-10",
+        });
+        assert.equal(taskRequest.status, 201);
+        const task = await taskRequest.json();
+        const completedPath = tasksPath + "/" + task.id + "/complete";
+        const completed = await request(1, completedPath, "PATCH");
+        assert.equal(completed.status, 200);
+        const firstCompletion = (await completed.json()).completedAt;
+        assert.ok(firstCompletion);
+        assert.equal(
+          (await (await request(1, completedPath, "PATCH")).json()).completedAt,
+          firstCompletion,
+        );
+        assert.equal(
+          await db.auditEvent.count({
+            where: { objectId: task.id, action: "review.task_completed" },
+          }),
+          1,
+        );
+        assert.deepEqual(await (await request(1, cases + "/summary")).json(), {
+          byStatus: { NEW: 2 },
+          total: 2,
+        });
+        assert.equal(
+          (await request(1, cases + "/summary", "GET", undefined, unrelated.id))
+            .status,
+          403,
+        );
+        assert.equal((await request(1, cases, "POST", input)).status, 409);
+        assert.equal((await request(2, cases, "POST", input)).status, 404);
+        assert.equal(
+          (await request(1, cases, "GET", undefined, unrelated.id)).status,
+          403,
+        );
+        const statusPath = cases + "/" + review.id + "/status";
+        assert.equal(
+          (
+            await request(1, statusPath, "PATCH", {
+              status: "CLOSED",
+              version: 1,
+            })
+          ).status,
+          409,
+        );
+        const move = await Promise.all(
+          [0, 1].map(() =>
+            request(1, statusPath, "PATCH", { status: "TRIAGED", version: 1 }),
+          ),
+        );
+        assert.deepEqual(move.map(({ status }) => status).sort(), [200, 409]);
+        assert.equal(
+          (await (await request(1, cases)).json()).find(
+            ({ id }) => id === review.id,
+          ).status,
+          "TRIAGED",
+        );
+        assert.equal(
+          await db.auditEvent.count({
+            where: { objectId: review.id, action: "review.status_triaged" },
+          }),
+          1,
         );
         const rankingPath = "/intelligence/rankings?source=" + source.id;
         const before = await request(1, rankingPath);
@@ -833,6 +945,27 @@ test(
         assert.equal((await request(1, url)).status, 403);
         assert.deepEqual(await (await request(1, "/matches")).json(), []);
         assert.equal((await request(1, analysisPath)).status, 404);
+        assert.equal((await request(1, snapshotPath)).status, 404);
+        assert.equal((await request(1, snapshotPath, "POST")).status, 404);
+        assert.equal((await request(1, tasksPath)).status, 404);
+        assert.deepEqual(await (await request(1, cases + "/summary")).json(), {
+          byStatus: { NEW: 1 },
+          total: 1,
+        });
+        assert.ok(
+          !(await (await request(1, cases)).json()).some(
+            ({ id }) => id === review.id,
+          ),
+        );
+        assert.equal(
+          (
+            await request(1, statusPath, "PATCH", {
+              status: "IN_REVIEW",
+              version: 2,
+            })
+          ).status,
+          404,
+        );
         assert.deepEqual(
           (await (await request(1, rankingPath)).json()).rankings,
           [],

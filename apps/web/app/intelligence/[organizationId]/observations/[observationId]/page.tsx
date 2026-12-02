@@ -8,6 +8,7 @@ export default async function ObservationAnalysisPage({
   const { organizationId, observationId } = await params;
   return (
     <ObservationAnalysis
+      key={organizationId + ":" + observationId}
       organizationId={organizationId}
       observationId={observationId}
     />

@@ -8,9 +8,11 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Post,
   Query,
   Req,
 } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import type { Request } from "express";
 import { Database } from "../identity/database";
 import { normalizeContent } from "../matching/rules";
@@ -167,7 +169,98 @@ export class IntelligenceController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    const observation = await this.db.contentObservation.findFirst({
+    return this.analysis(this.db, organizationId, observationId, userId);
+  }
+
+  @Post("observations/:observationId/snapshot")
+  @Header("Cache-Control", "no-store")
+  async saveSnapshot(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("observationId", ParseUUIDPipe) observationId: string,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        const current = await this.analysis(
+          tx,
+          organizationId,
+          observationId,
+          userId,
+        );
+        const identity = {
+          organizationId,
+          observationId,
+          actorId: userId,
+          algorithm: 1,
+        };
+        const result = {
+          method: current.method,
+          versionId: current.versionId,
+          excerpt: current.excerpt,
+          keywords: current.keywords,
+          hashtags: current.hashtags,
+        };
+        const created = await tx.analysisSnapshot.createMany({
+          data: [{ ...identity, result }],
+          skipDuplicates: true,
+        });
+        const snapshot = await tx.analysisSnapshot.findUniqueOrThrow({
+          where: { organizationId_observationId_actorId_algorithm: identity },
+          select: { id: true, createdAt: true, result: true },
+        });
+        if (created.count) {
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              actorId: userId,
+              action: "analysis.snapshot_created",
+              objectType: "analysisSnapshot",
+              objectId: snapshot.id,
+              correlationId: String(request.res?.getHeader("x-correlation-id")),
+            },
+          });
+        }
+        return snapshot;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
+  @Get("observations/:observationId/snapshot")
+  @Header("Cache-Control", "no-store")
+  async readSnapshot(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("observationId", ParseUUIDPipe) observationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const snapshot = await this.db.analysisSnapshot.findFirst({
+      where: {
+        organizationId,
+        observationId,
+        actorId: userId,
+        algorithm: 1,
+        observation: {
+          version: {
+            content: { source: authorizedSource(organizationId, userId) },
+          },
+        },
+      },
+      select: { id: true, createdAt: true, result: true },
+    });
+    if (!snapshot) throw new NotFoundException();
+    return snapshot;
+  }
+
+  private async analysis(
+    db: Prisma.TransactionClient,
+    organizationId: string,
+    observationId: string,
+    userId: string,
+  ) {
+    const observation = await db.contentObservation.findFirst({
       where: {
         id: observationId,
         organizationId,

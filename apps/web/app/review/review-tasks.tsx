@@ -1,0 +1,112 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+
+type Task = {
+  id: string;
+  title: string;
+  dueAt: string | null;
+  completedAt: string | null;
+};
+
+export function ReviewTasks({
+  path,
+  readOnly,
+}: {
+  path: string;
+  readOnly: boolean;
+}) {
+  const [tasks, setTasks] = useState<Task[]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(path, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const items = await response.json();
+        if (!controller.signal.aborted) setTasks(items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setTasks(undefined);
+          setError(true);
+        }
+      });
+    return () => controller.abort();
+  }, [path, refresh]);
+  async function mutate(url: string, method: string, body?: object) {
+    setPending(true);
+    setError(false);
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: body ? { "content-type": "application/json" } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (!response.ok) throw new Error();
+      setRefresh((n) => n + 1);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const title = String(data.get("taskTitle") ?? "").trim();
+    const dueAt = String(data.get("dueAt") ?? "");
+    if (title) void mutate(path, "POST", { title, dueAt: dueAt || undefined });
+  }
+  return (
+    <section aria-label="وظایف پرونده">
+      {!readOnly && (
+        <form onSubmit={create}>
+          <label>
+            عنوان وظیفه <input name="taskTitle" maxLength={180} required />
+          </label>
+          <label>
+            تاریخ سررسید <input name="dueAt" type="date" />
+          </label>
+          <button disabled={pending}>افزودن وظیفه</button>
+        </form>
+      )}
+      {error && <p role="alert">دریافت یا ثبت وظیفه ممکن نشد.</p>}
+      {!tasks && !error && <p role="status">در حال بارگیری وظایف…</p>}
+      {tasks?.length === 0 && <p>وظیفه‌ای ثبت نشده است.</p>}
+      <ul>
+        {tasks?.map((task) => (
+          <li key={task.id}>
+            <bdi>{task.title}</bdi>
+            {task.dueAt && (
+              <span>
+                {" "}
+                ·{" "}
+                {new Date(task.dueAt).toLocaleDateString("fa-IR", {
+                  timeZone: "UTC",
+                })}
+              </span>
+            )}
+            {task.completedAt ? (
+              <span> · انجام شد</span>
+            ) : (
+              !readOnly && (
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() =>
+                    void mutate(path + "/" + task.id + "/complete", "PATCH")
+                  }
+                >
+                  انجام وظیفه
+                </button>
+              )
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

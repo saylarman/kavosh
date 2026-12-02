@@ -78,3 +78,5 @@ CollectionSchedule stores the next due slot for each source. CollectionRun is th
 Clients opt into paged archive results with `paged=true`. The cursor binds the next boundary to the actor, organization and normalized query. The database reapplies source and connection access for each page and sorts by rank, observation time and observation ID. Existing archive consumers can keep the original first-page array response.
 
 Phase 08 relevance counts distinct content IDs and personal rule matches with a bounded recency contribution. Current source and connection visibility are required for every ranking request.
+
+Revision 08 saves deterministic results transactionally with a unique observation, actor and algorithm key. Snapshot reads re-apply observation access. Private review cases with an observation reference inherit the same source and connection grant. Reviewed state changes require the last observed version and write the audit event in the same transaction. Case counts apply the same SQL scope as listing.

@@ -106,12 +106,10 @@ export class CollectionController {
         source.connection.state === "CONNECTED" &&
         source.state !== "ARCHIVED"
           ? source.collectionRuns
-          : source.collectionRuns.map(
-              (row) => ({
-                ...row,
-                metadata: null,
-              }),
-            ),
+          : source.collectionRuns.map((row) => ({
+              ...row,
+              metadata: null,
+            })),
     };
   }
 

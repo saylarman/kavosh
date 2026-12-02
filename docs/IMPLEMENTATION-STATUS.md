@@ -63,3 +63,13 @@ Phase 07 remains partial. The archive and normalized full-text results now suppo
 Revision 07 begins Phase 08 with an authenticated deterministic source ranking API and Persian explanation page. Implementation, verification and integration remain partial. External AI, persisted analysis, configurable rankings, review workflows and reporting remain open.
 
 Phase 08 also supports on-demand deterministic analysis with normalized term frequencies, hashtags, a bounded excerpt and the current actor’s matching evidence. The Persian observation page links from the archive. Persisted runs, provider administration and human corrections remain open.
+
+## Revision 08
+
+Phase 08, PARTIAL. The personal deterministic observation result can be saved and fetched again using migration 012. Provider-backed execution and budgets remain open.
+
+Phase 09, PARTIAL. Migration 013 supports owner-private manual and linked cases and a real Persian board. Status mutations are versioned and audited. Assignments, tasks, decisions and evidence attachments remain open.
+
+Phase 10, PARTIAL. The Persian review board uses authorized database totals by status. Broader dashboards, reports, protected downloads and notifications remain open. Native infrastructure gates remain open.
+
+Migration 014 adds case tasks with optional due dates and idempotent audited completion. The Persian board loads tasks on demand. Tasks inherit current case and observation access. Assignment, editing and reminders remain open.

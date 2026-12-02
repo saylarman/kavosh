@@ -1,0 +1,206 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import { ReviewTasks } from "./review-tasks";
+
+const columns = [
+  ["NEW", "جدید"],
+  ["TRIAGED", "اولویت‌بندی‌شده"],
+  ["IN_REVIEW", "در حال بررسی"],
+  ["NEEDS_INFORMATION", "نیازمند اطلاعات"],
+  ["COMPLETED", "تکمیل‌شده"],
+  ["CLOSED", "بسته"],
+  ["ARCHIVED", "بایگانی‌شده"],
+] as const;
+type Status = (typeof columns)[number][0];
+const moves: Record<Status, Status[]> = {
+  NEW: ["TRIAGED"],
+  TRIAGED: ["IN_REVIEW"],
+  IN_REVIEW: ["NEEDS_INFORMATION", "COMPLETED"],
+  NEEDS_INFORMATION: ["IN_REVIEW"],
+  COMPLETED: ["CLOSED"],
+  CLOSED: ["IN_REVIEW", "ARCHIVED"],
+  ARCHIVED: [],
+};
+type CaseRow = {
+  id: string;
+  title: string;
+  observationId: string | null;
+  status: Status;
+  version: number;
+};
+
+export function ReviewBoard({
+  organizationId,
+  observationId,
+}: {
+  organizationId: string;
+  observationId?: string;
+}) {
+  const path =
+    "/api/v1/organizations/" +
+    encodeURIComponent(organizationId) +
+    "/review-cases";
+  const [rows, setRows] = useState<CaseRow[]>();
+  const [taskCaseId, setTaskCaseId] = useState<string>();
+  const [summary, setSummary] = useState<{
+    byStatus: Record<string, number>;
+    total: number;
+  }>();
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(path, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const items = await response.json();
+        if (!controller.signal.aborted) setRows(items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("دریافت پرونده‌ها ممکن نشد.");
+      });
+    void fetch(path + "/summary", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const totals = await response.json();
+        if (!controller.signal.aborted) setSummary(totals);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSummary(undefined);
+      });
+    return () => controller.abort();
+  }, [path, refresh]);
+
+  async function mutate(url: string, method: "POST" | "PATCH", body: object) {
+    setPending(true);
+    setError("");
+    try {
+      const response = await fetch(url, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok)
+        throw new Error(response.status === 409 ? "conflict" : "");
+      setRefresh((n) => n + 1);
+    } catch (failure) {
+      setError(
+        failure instanceof Error && failure.message === "conflict"
+          ? "تغییر ثبت نشد. پرونده از قبل وجود دارد یا وضعیت آن تغییر کرده است."
+          : "ثبت تغییر ممکن نشد.",
+      );
+      setRefresh((n) => n + 1);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function create(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const title = String(new FormData(form).get("title") ?? "").trim();
+    if (title) void mutate(path, "POST", { title, observationId });
+  }
+
+  return (
+    <main>
+      <h1>تابلوی بازبینی من</h1>
+      {summary && (
+        <p>پرونده‌های قابل دسترسی: {summary.total.toLocaleString("fa-IR")}</p>
+      )}
+      <form onSubmit={create}>
+        <label>
+          عنوان پرونده <input name="title" maxLength={180} required />
+        </label>
+        <button disabled={pending}>
+          ایجاد پرونده{observationId ? " برای مشاهده" : ""}
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {!rows && !error && <p role="status">در حال بارگیری پرونده‌ها…</p>}
+      {rows && (
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              "repeat(auto-fit, minmax(min(100%, 14rem), 1fr))",
+            gap: "1rem",
+          }}
+        >
+          {columns.map(([status, label]) => (
+            <section key={status} aria-label={label}>
+              <h2>
+                {label}
+                {summary
+                  ? " · " +
+                    (summary.byStatus[status] ?? 0).toLocaleString("fa-IR")
+                  : ""}
+              </h2>
+              <ul>
+                {rows
+                  .filter((row) => row.status === status)
+                  .map((row) => (
+                    <li key={row.id}>
+                      <p dir="auto">{row.title}</p>
+                      <button
+                        type="button"
+                        aria-expanded={taskCaseId === row.id}
+                        onClick={() =>
+                          setTaskCaseId(
+                            taskCaseId === row.id ? undefined : row.id,
+                          )
+                        }
+                      >
+                        وظایف
+                      </button>
+                      {taskCaseId === row.id && (
+                        <ReviewTasks
+                          path={path + "/" + row.id + "/tasks"}
+                          readOnly={["CLOSED", "ARCHIVED"].includes(row.status)}
+                        />
+                      )}
+                      {row.observationId && (
+                        <a
+                          href={
+                            "/intelligence/" +
+                            organizationId +
+                            "/observations/" +
+                            row.observationId
+                          }
+                        >
+                          مشاهدهٔ مرتبط
+                        </a>
+                      )}
+                      <div>
+                        {moves[status].map((target) => (
+                          <button
+                            key={target}
+                            type="button"
+                            disabled={pending}
+                            onClick={() =>
+                              void mutate(
+                                path + "/" + row.id + "/status",
+                                "PATCH",
+                                { status: target, version: row.version },
+                              )
+                            }
+                          >
+                            {columns.find(([key]) => key === target)?.[1]}
+                          </button>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}

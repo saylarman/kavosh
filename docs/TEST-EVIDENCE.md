@@ -82,3 +82,17 @@ The full isolated suite reran after the archive pagination update and passed all
 ## Revision 07 intelligence
 
 The native Windows command npm.cmd run test:isolated passed all 27 tests with PGlite. The scope revocation fixture verifies deterministic keyword analysis, private match evidence, ranking factors, cross-tenant denial and immediate source revocation for both endpoints. New intelligence browser scenarios and live AI are pending.
+
+## Revision 08
+
+- npm.cmd run test:isolated, exit 0. Native Windows with PGlite. 27 passed, 0 failed, 0 skipped in 39.11 s. Covers snapshot persistence, idempotency, private reads, source revocation, manual and linked case creation, duplicate prevention, competing status mutations, audit and ACL-filtered case totals.
+- npm.cmd run test:unit, exit 0. Native Windows. 8 passed, 0 failed, 0 skipped in 2.01 s.
+- node node_modules/prisma/build/index.js validate, exit 0 with a placeholder database URL. Schema validation only.
+- Authenticated Edge first passed administration and board persistence. The added snapshot scenario initially failed because its synthetic connection omitted the credential column required for CONNECTED. The production database constraint was preserved and the fixture corrected.
+
+- Final npm.cmd run test:isolated, exit 0. 27 passed, 0 failed, 0 skipped in 41.19 s. The task assertions add date validation, audit, completion replay and revoked access.
+- Final npm.cmd run test:e2e:isolated, exit 0 on Edge with KAVOSH_E2E_PORT=43172 and KAVOSH_E2E_API_PORT=43173. 3 passed, 0 failed, 0 skipped in 38.3 s. Covers administration, review status and task persistence, and analysis snapshot persistence and source revocation. A previous run required narrowing the alert locator to the application main region.
+- All suites use synthetic records. Live AI, native PostgreSQL, Redis and external delivery were not used.
+
+- npm.cmd run test:e2e, exit 0 on Edge with KAVOSH_E2E_PORT=43174. 2 passed, 0 failed, 0 skipped in 10.0 s. Public page and navigation only.
+- npm.cmd run lint, npm.cmd run typecheck, npm.cmd run format:check, and npm.cmd run build, all exit 0. Production artifacts built locally. No deployment.

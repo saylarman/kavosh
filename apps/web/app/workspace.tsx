@@ -200,6 +200,9 @@ export function Workspace({ management }: { management: boolean }) {
               رتبه‌بندی ارتباط منابع
             </a>
           </p>
+          <p>
+            <a href={"/review/" + selected.organization.id}>تابلوی بازبینی</a>
+          </p>
           <MonitoringJobs
             key={"jobs-" + selected.organization.id}
             organizationId={selected.organization.id}

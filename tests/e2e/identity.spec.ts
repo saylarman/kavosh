@@ -269,3 +269,197 @@ test("an authenticated administrator manages teams, organizations and roles in t
     await db.$disconnect();
   }
 });
+
+test("a reviewer creates and moves a case on the Persian board", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const key = randomUUID();
+  const email = key + "@example.invalid";
+  const password = "Synthetic reviewer " + key;
+  try {
+    const passwordHash = await hashPassword(password);
+    const organization = await db.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: { slug: key, name: "بازبینی آزمایشی" },
+      });
+      const role = await tx.role.create({
+        data: { organizationId: org.id, name: "Reviewer" },
+      });
+      const user = await tx.user.create({
+        data: { email, passwordHash, verifiedAt: new Date() },
+      });
+      await tx.membership.create({
+        data: { organizationId: org.id, userId: user.id, roleId: role.id },
+      });
+      return org;
+    });
+    await page.goto("/sessions");
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(password);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+    await page.goto("/review/" + organization.id);
+    const title = "پروندهٔ آزمایشی";
+    await page.getByLabel("عنوان پرونده").fill(title);
+    await page
+      .getByRole("button", { name: "ایجاد پرونده", exact: true })
+      .click();
+    const card = page
+      .getByRole("region", { name: "جدید", exact: true })
+      .getByRole("listitem")
+      .filter({ hasText: title });
+    await card.getByRole("button", { name: "اولویت‌بندی‌شده" }).click();
+    const triaged = page
+      .getByRole("region", { name: "اولویت‌بندی‌شده", exact: true })
+      .getByText(title);
+    await expect(triaged).toBeVisible();
+    await page.reload();
+    await expect(triaged).toBeVisible();
+    await expect(page.getByText("پرونده‌های قابل دسترسی: ۱")).toBeVisible();
+    const triagedCard = page
+      .getByRole("region", { name: "اولویت‌بندی‌شده", exact: true })
+      .getByRole("listitem")
+      .filter({ hasText: title });
+    await triagedCard
+      .getByRole("button", { name: "وظایف", exact: true })
+      .click();
+    await triagedCard.getByLabel("عنوان وظیفه").fill("بررسی منبع");
+    await triagedCard.getByRole("button", { name: "افزودن وظیفه" }).click();
+    await triagedCard
+      .getByRole("button", { name: "انجام وظیفه", exact: true })
+      .click();
+    await expect(triagedCard.getByText("انجام شد")).toBeVisible();
+    await page.reload();
+    await triagedCard
+      .getByRole("button", { name: "وظایف", exact: true })
+      .click();
+    await expect(triagedCard.getByText("انجام شد")).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("a reviewer saves deterministic analysis and loses access after source revocation", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const key = randomUUID();
+  const email = key + "@example.invalid";
+  const password = "Synthetic analyst " + key;
+  try {
+    const passwordHash = await hashPassword(password);
+    const fixture = await db.$transaction(async (tx) => {
+      const org = await tx.organization.create({
+        data: { slug: key, name: "تحلیل آزمایشی" },
+      });
+      const role = await tx.role.create({
+        data: { organizationId: org.id, name: "Reviewer" },
+      });
+      const user = await tx.user.create({
+        data: { email, passwordHash, verifiedAt: new Date() },
+      });
+      const organizationId = org.id;
+      const ownerId = user.id;
+      await tx.membership.create({
+        data: { organizationId, userId: ownerId, roleId: role.id },
+      });
+      const connection = await tx.socialConnection.create({
+        data: {
+          organizationId,
+          ownerId,
+          provider: "TELEGRAM",
+          externalId: key,
+          label: "Synthetic source",
+          encryptedCredential: "fixture-not-used-by-test",
+          visibility: "PERSONAL",
+        },
+      });
+      const source = await tx.monitoringSource.create({
+        data: {
+          organizationId,
+          ownerId,
+          connectionId: connection.id,
+          provider: "TELEGRAM",
+          identifier: "synthetic",
+          canonicalUrl: "https://t.me/synthetic",
+          accessState: "AUTHORIZED",
+        },
+      });
+      const content = await tx.collectedContent.create({
+        data: {
+          organizationId,
+          sourceId: source.id,
+          externalId: "1",
+          firstObservedAt: new Date(),
+        },
+      });
+      const version = await tx.contentVersion.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          digest: key,
+          text: "کتاب کتاب #مطالعه",
+          normalizedText: "کتاب کتاب #مطالعه",
+        },
+      });
+      const observation = await tx.contentObservation.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          versionId: version.id,
+          observationKey: key,
+          observedAt: new Date(),
+        },
+      });
+      return {
+        organizationId,
+        sourceId: source.id,
+        observationId: observation.id,
+      };
+    });
+    await page.goto("/sessions");
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(password);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+    await page.goto(
+      "/intelligence/" +
+        fixture.organizationId +
+        "/observations/" +
+        fixture.observationId,
+    );
+    await page.getByRole("button", { name: "ثبت نتیجهٔ تحلیل" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "زمان ثبت" }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("status").filter({ hasText: "زمان ثبت" }),
+    ).toBeVisible();
+    await expect(page.getByText("#مطالعه", { exact: true })).toBeVisible();
+    await db.monitoringSource.update({
+      where: { id: fixture.sourceId },
+      data: { accessState: "ACCESS_DENIED" },
+    });
+    await page.reload();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      "مشاهده در دسترس نیست",
+    );
+    await expect(page.getByText("#مطالعه", { exact: true })).toHaveCount(0);
+  } finally {
+    await db.$disconnect();
+  }
+});

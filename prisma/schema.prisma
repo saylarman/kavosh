@@ -11,6 +11,7 @@ model Organization {
   slug        String       @unique
   name        String
   createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  reviewCases ReviewCase[]
   teams       Team[]
   memberships Membership[]
   roles       Role[]
@@ -52,6 +53,8 @@ model User {
   socialConnections SocialConnection[]
   monitoringSources MonitoringSource[]
   matchingRules MatchingRule[]
+  reviewCases ReviewCase[]
+  analysisSnapshots AnalysisSnapshot[]
   auditEvents     AuditEvent[]
   collectionSchedules CollectionSchedule[]
   collectionRuns CollectionRun[]
@@ -285,6 +288,8 @@ model ContentObservation {
   version ContentVersion @relation(fields: [organizationId, contentId, versionId], references: [organizationId, contentId, id], onDelete: Cascade)
   @@unique([organizationId, contentId, observationKey])
   @@index([organizationId, contentId, observedAt])
+  reviewCases ReviewCase[]
+  analysisSnapshots AnalysisSnapshot[]
   outbox MonitoringOutbox?
   matches ObservationMatch[]
   @@unique([organizationId, id])
@@ -371,4 +376,45 @@ model CollectionRun {
  source MonitoringSource @relation(fields:[organizationId,sourceId], references:[organizationId,id], onDelete:Cascade)
  @@unique([organizationId,sourceId,key])
  @@index([status,availableAt])
+}
+
+model AnalysisSnapshot {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  observationId String @db.Uuid
+  actorId String @db.Uuid
+  algorithm Int
+  result Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  @@unique([organizationId, observationId, actorId, algorithm], map: "AnalysisSnapshot_identity_key")
+}
+model ReviewCase {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  observationId String? @db.Uuid
+  title String @db.VarChar(180)
+  status String @default("NEW")
+  version Int @default(1)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  observation ContentObservation? @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  tasks ReviewTask[]
+  @@unique([organizationId, id])
+  @@unique([organizationId, ownerId, observationId], map: "ReviewCase_observation_owner_key")
+  @@index([organizationId, ownerId, createdAt])
+}
+model ReviewTask {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  caseId String @db.Uuid
+  title String @db.VarChar(180)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  dueAt DateTime? @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  reviewCase ReviewCase @relation(fields: [organizationId, caseId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([organizationId, caseId, createdAt])
 }

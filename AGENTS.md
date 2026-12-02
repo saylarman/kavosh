@@ -15,3 +15,5 @@ Use native Windows and PowerShell for local development and acceptance. Read doc
 Read docs/NEXT-EXECUTION-STATE.md before editing. Update it after each meaningful checkpoint with verified evidence and the next dependency-ready work.
 
 Apply Revision 07 priority after checking essential authorization. Continue through intelligence, review and reporting before returning to earlier gaps. Run relevant tests, update the matrix and continuation queue, create local checkpoints and select the next executable item. Never push.
+
+Read docs/EXECUTION-QUEUE.md before editing. Update the active work item with verified evidence and blockers, then continue with the next dependency-ready item.

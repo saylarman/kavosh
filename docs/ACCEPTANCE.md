@@ -205,3 +205,5 @@ Each master requirement has a gate below. A gate passes only when every applicab
 ## Telegram metadata collection acceptance
 
 A source owner can request a refresh and configure or pause a schedule. Duplicate requests produce one durable run. Scheduling coalesces missed slots. Rate limits trigger bounded retries, revoked actors cannot fetch metadata, and the console displays scoped run history. Verify real queue recovery and a live authorized Telegram source before closing the Phase 04 gate.
+
+Revision 08 slice acceptance requires snapshot idempotency, actor isolation and source revocation, and case creation, duplicate prevention, valid and conflicting transitions, board persistence and authorized aggregate counts. Live AI, shared review, reporting and notifications remain separate open gates.

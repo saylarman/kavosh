@@ -16,3 +16,9 @@ Phase 08 has a deterministic source ranking endpoint and Persian page. It uses e
 | Remaining Phase 00–07, 11–12 requirements | Existing native modules and verified domain slices | Use the [cumulative backlog](REMEDIATION-BACKLOG.md) and [full matrix](REQUIREMENTS-TRACEABILITY.md) for all IDs. Native PostgreSQL, Redis and live provider acceptance remain open. |
 
 The Phase 08 observation page now computes deterministic term frequencies, hashtags and a bounded excerpt on demand, with current observation access enforced. The next Phase 08 slice is durable analysis configuration and run persistence.
+
+Revision 08 tracks dependency-ready work in the [persistent execution queue](EXECUTION-QUEUE.md).
+
+Revision 08 added deterministic snapshot persistence, private review cases, persistent board transitions and authorized case summaries. Next executable items are W08-A1 (provider configuration) and W09-B1 (assignments and tasks).
+
+Owner-scoped task creation and completion now run through W09-B1. The next review slice is authorized shared assignment with independent source access checks.
