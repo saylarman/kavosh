@@ -40,3 +40,9 @@ Start HEAD 5ad1df2. Migrations 022 and 023 add explicit manual Claude jobs and a
 ## Revision 11
 
 Start HEAD 4713e24. Migration 024 adds versioned case team assignment, assignment history and protected observation references. Next implement resource-level file attachment authorization over packages/storage/filesystem.ts, then actor-bound expiring file grants and redemption-time source tests. Collaborative decision grants and task editing remain independently executable.
+
+## Revision 12
+
+Start HEAD fa8c32f. Migration 025 implements private case-bound PNG/JPEG evidence with separate observation provenance and single-use Preview/Download grants. Owners can edit open tasks with optimistic versions. Inbox pagination and unread filtering enforce existing access. Next add safe physical deletion, orphan reconciliation and shared policy integration for non-case files, granular collaborative decisions, then authorized dashboard/report scopes and export integration.
+
+The review board workload endpoint now applies current task and case grants. Broader dashboard aggregates and report generation should reuse this authorization pattern.

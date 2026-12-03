@@ -141,3 +141,15 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Prisma validation, lint, typecheck, format check and npm.cmd run build, exit 0. No deployment.
 
 - Final npm.cmd run test:e2e:isolated, exit 0. Seven authenticated scenarios passed, 0 failed, 0 skipped in 52.5 s on Edge (ports 43200 and 43201). The new test verifies team assignment and reason after reload. Earlier runs exposed selector ambiguity in the team and reviewer forms; exact accessible role names corrected the tests.
+
+## Revision 12 protected images, task editing and inbox navigation
+
+- npm.cmd run test:isolated, exit 0. 38 passed, 0 failed, 0 skipped in 28.25 s with PGlite. Cases cover path and signature rejection, owner-only upload, exact downloaded bytes, actor and operation binding, expiry, replay, source revocation and object metadata denial. Task edits check ownership and stale versions. Notification pagination checks unique results and rejects a different recipient's cursor.
+- npm.cmd run test:unit, exit 0. 11 passed, 0 failed, 0 skipped in 2.05 s on Windows.
+- npm.cmd run test:e2e, exit 0. Two public Edge tests passed, zero failed or skipped, in 7.3 s (port 43204).
+
+- Final npm.cmd run test:isolated, exit 0. 39 passed, 0 failed, 0 skipped in 29.40 s. Adds ACL-filtered task workload (including cross-tenant denial) and confirms that detachment denies outstanding grants while preserving access to other authorized files.
+
+- Final Windows PGlite rerun after filename validation lint fix: npm.cmd run test:isolated, exit 0, 39 passed, zero failed or skipped in 24.63 s.
+- npm.cmd run test:e2e:isolated, exit 0, seven authenticated Edge scenarios passed with zero failed or skipped in 57.3 s (ports 43212 and 43213). The observation scenario exercises upload, preview, protected download and detachment. Public Edge rerun passed two cases in 7.1 s on port 43210.
+- Prisma validation, lint, typecheck, formatting and npm.cmd run build exited 0.

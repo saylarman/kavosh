@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { HttpException } from "@nestjs/common";
 import {
   dispatchCollection,
@@ -357,7 +361,7 @@ test(
     );
     await suite.test(
       "assigned reviewer can complete only the task explicitly assigned to them",
-      async () => {
+      async (reviewTest) => {
         const org = await db.organization.create({
           data: {
             slug: "task-" + randomUUID(),
@@ -404,6 +408,17 @@ test(
           200,
         );
         assert.equal((await local(1, completion, "PATCH")).status, 404);
+        const editPath = path + "/tasks/" + privateTask.id;
+        const edit = {
+          title: "Synthetic updated task",
+          dueAt: "2030-01-02",
+          version: 1,
+        };
+        assert.equal((await local(1, editPath, "PATCH", edit)).status, 404);
+        const edited = await local(0, editPath, "PATCH", edit);
+        assert.equal(edited.status, 200);
+        assert.equal((await edited.json()).title, edit.title);
+        assert.equal((await local(0, editPath, "PATCH", edit)).status, 409);
         assert.equal(
           (
             await local(0, assignment, "PATCH", {
@@ -465,6 +480,39 @@ test(
             },
           }),
           1,
+        );
+        await reviewTest.test(
+          "workload aggregates only currently visible tasks",
+          async () => {
+            const workload = "/review-cases/workload?scope=all&days=7";
+            assert.deepEqual(await (await local(0, workload)).json(), {
+              days: 7,
+              active: 1,
+              completed: 1,
+              overdue: 0,
+            });
+            assert.deepEqual(await (await local(1, workload)).json(), {
+              days: 7,
+              active: 0,
+              completed: 1,
+              overdue: 0,
+            });
+            assert.deepEqual(await (await local(2, workload)).json(), {
+              days: 7,
+              active: 0,
+              completed: 0,
+              overdue: 0,
+            });
+            assert.equal(
+              (await local(0, "/review-cases/workload?days=999")).status,
+              400,
+            );
+            assert.equal(
+              (await request(0, workload, "GET", undefined, unrelated.id))
+                .status,
+              403,
+            );
+          },
         );
       },
     );
@@ -535,7 +583,7 @@ test(
     );
     await suite.test(
       "review inbox only exposes current assignments and supports read and archive",
-      async () => {
+      async (inboxTest) => {
         const org = await db.organization.create({
           data: {
             slug: "inbox-" + randomUUID(),
@@ -613,6 +661,43 @@ test(
           items: [],
           unread: 0,
         });
+        await inboxTest.test(
+          "inbox paging scopes cursor and unread metrics to current recipient",
+          async () => {
+            assert.equal(
+              (
+                await local(0, path, "PATCH", {
+                  assigneeId: users[1].id,
+                  version: 5,
+                })
+              ).status,
+              200,
+            );
+            await db.notification.createMany({
+              data: Array.from({ length: 51 }, (_, index) => ({
+                organizationId: org.id,
+                recipientId: users[1].id,
+                caseId: review.id,
+                kind: "CASE_ASSIGNED",
+                eventKey: "page-fixture-" + index,
+                readAt: index === 0 ? new Date() : null,
+              })),
+            });
+            const first = await (
+              await local(1, inboxPath + "?filter=unread")
+            ).json();
+            assert.equal(first.items.length, 50);
+            assert.equal(first.unread, 52);
+            const nextPath = inboxPath + "?filter=unread&after=" + first.next;
+            const next = await (await local(1, nextPath)).json();
+            assert.equal(next.items.length, 2);
+            assert.equal(
+              new Set([...first.items, ...next.items].map(({ id }) => id)).size,
+              52,
+            );
+            assert.equal((await local(2, nextPath)).status, 404);
+          },
+        );
       },
     );
     await suite.test(
@@ -1736,6 +1821,114 @@ test(
             assert.equal((await request(2, evidencePath)).status, 404);
           },
         );
+        const filePath = cases + "/" + sourceCase.id + "/files";
+        const filesRoot = await mkdtemp(join(tmpdir(), "kavosh-evidence-"));
+        process.env.KAVOSH_STORAGE_ROOT = filesRoot;
+        const png = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==",
+          "base64",
+        );
+        function putFile(actor, filename, content) {
+          return fetch(
+            base +
+              "/organizations/" +
+              organization.id +
+              filePath +
+              "?" +
+              new URLSearchParams({
+                filename,
+                observationId: observation.observationId,
+              }),
+            {
+              method: "POST",
+              headers: {
+                origin: process.env.PUBLIC_ORIGIN,
+                cookie: users[actor].cookie,
+                "content-type": "application/octet-stream",
+              },
+              body: content,
+            },
+          );
+        }
+        let fileId;
+        let revokedSecret;
+        function redeem(actor, secret, action = "download") {
+          return fetch(
+            base +
+              "/organizations/" +
+              organization.id +
+              filePath +
+              "/" +
+              fileId +
+              "/content/" +
+              action,
+            {
+              method: "POST",
+              headers: {
+                origin: process.env.PUBLIC_ORIGIN,
+                cookie: users[actor].cookie,
+                "x-file-grant": secret,
+              },
+            },
+          );
+        }
+        await scopeTest.test(
+          "protected file grants reject other actors, replay and mismatched operations",
+          async () => {
+            assert.equal((await putFile(1, "image.png", png)).status, 404);
+            assert.equal((await putFile(0, "../image.png", png)).status, 400);
+            assert.equal(
+              (await putFile(0, "image.png", Buffer.from("not PNG"))).status,
+              400,
+            );
+            const created = await putFile(0, "image.png", png);
+            assert.equal(created.status, 201);
+            fileId = (await created.json()).id;
+            const grantPath = filePath + "/" + fileId + "/grants/download";
+            const { secret } = await (
+              await request(1, grantPath, "POST")
+            ).json();
+            assert.equal((await redeem(0, secret)).status, 404);
+            assert.equal((await redeem(1, secret, "preview")).status, 404);
+            const download = await redeem(1, secret);
+            assert.equal(download.status, 200);
+            assert.deepEqual(Buffer.from(await download.arrayBuffer()), png);
+            assert.equal((await redeem(1, secret)).status, 404);
+            const expired = (await (await request(1, grantPath, "POST")).json())
+              .secret;
+            await db.protectedFileGrant.update({
+              where: {
+                digest: createHash("sha256").update(expired).digest("hex"),
+              },
+              data: { expiresAt: new Date(0) },
+            });
+            assert.equal((await redeem(1, expired)).status, 404);
+            const attachAgain = await putFile(0, "detach.png", png);
+            assert.equal(attachAgain.status, 201);
+            const detached = await attachAgain.json();
+            const detachPath = filePath + "/" + detached.id;
+            const issued = (
+              await (
+                await request(1, detachPath + "/grants/download", "POST")
+              ).json()
+            ).secret;
+            assert.equal(
+              (await request(1, detachPath + "/detach", "POST")).status,
+              404,
+            );
+            assert.equal(
+              (await request(0, detachPath + "/detach", "POST")).status,
+              201,
+            );
+            const savedId = fileId;
+            fileId = detached.id;
+            assert.equal((await redeem(1, issued)).status, 404);
+            fileId = savedId;
+            assert.equal((await (await request(1, filePath)).json()).length, 1);
+            revokedSecret = (await (await request(1, grantPath, "POST")).json())
+              .secret;
+          },
+        );
         const url = "/sources/" + source.id;
         assert.equal(
           (
@@ -1758,6 +1951,8 @@ test(
           1,
         );
         assert.equal((await request(1, url)).status, 403);
+        assert.equal((await redeem(1, revokedSecret)).status, 404);
+        assert.deepEqual(await (await request(1, filePath)).json(), []);
         assert.equal((await request(1, evidencePath)).status, 404);
         assert.deepEqual(await (await request(1, "/notifications")).json(), {
           items: [],

@@ -41,6 +41,7 @@ model Team {
 }
 
 model User {
+  protectedFiles ProtectedFile[]
   reviewTeamAssignments ReviewTeamAssignment[]
   reviewObservationEvidence ReviewObservationEvidence[]
   id              String       @id @default(uuid()) @db.Uuid
@@ -289,6 +290,7 @@ model ContentVersion {
 }
 
 model ContentObservation {
+  protectedFiles ProtectedFile[]
   reviewEvidence ReviewObservationEvidence[]
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
@@ -405,6 +407,7 @@ model AnalysisSnapshot {
   @@unique([organizationId, observationId, actorId, algorithm], map: "AnalysisSnapshot_identity_key")
 }
 model ReviewCase {
+  protectedFiles ProtectedFile[]
   assignedTeamId String? @db.Uuid
   assignedTeam Team? @relation(fields: [organizationId, assignedTeamId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction, map: "ReviewCase_assignedTeam_fkey")
   teamAssignments ReviewTeamAssignment[]
@@ -566,4 +569,35 @@ model ReviewObservationEvidence {
   observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
   actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   @@unique([organizationId, caseId, observationId])
+}
+model ProtectedFile {
+  detachedAt DateTime? @db.Timestamptz(3)
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  caseId String @db.Uuid
+  observationId String @db.Uuid
+  creatorId String? @db.Uuid
+  filename String @db.VarChar(180)
+  storageKey String @unique @db.Uuid
+  mime String
+  bytes Int
+  checksum String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  reviewCase ReviewCase @relation(fields: [organizationId, caseId], references: [organizationId, id], onUpdate: NoAction)
+  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onUpdate: NoAction)
+  creator User? @relation(fields: [creatorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  grants ProtectedFileGrant[]
+  @@unique([organizationId, id])
+  @@index([organizationId, caseId])
+}
+
+model ProtectedFileGrant {
+  digest String @id
+  organizationId String @db.Uuid
+  fileId String @db.Uuid
+  actorId String @db.Uuid
+  operation String
+  expiresAt DateTime @db.Timestamptz(3)
+  usedAt DateTime? @db.Timestamptz(3)
+  file ProtectedFile @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
 }

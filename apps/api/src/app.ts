@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { EvidenceFilesController } from "./files/evidence";
 import { NotificationController } from "./notifications/controller";
 import { AiBudgetController } from "./intelligence/budget-controller";
 import { AnalysisRunsController } from "./intelligence/runs";
@@ -66,6 +67,7 @@ class HealthController {
     AiBudgetController,
     NotificationController,
     ReviewCasesController,
+    EvidenceFilesController,
     SessionsController,
     TeamsController,
     OrganizationsController,

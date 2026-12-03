@@ -462,6 +462,51 @@ test("a reviewer saves deterministic analysis and loses access after source revo
       page.getByRole("status").filter({ hasText: "زمان ثبت" }),
     ).toBeVisible();
     await expect(page.getByText("#مطالعه", { exact: true })).toBeVisible();
+    const analysisUrl = page.url();
+    await page.goto(
+      "/review/" +
+        fixture.organizationId +
+        "?observation=" +
+        fixture.observationId,
+    );
+    await page.getByLabel("عنوان پرونده").fill("پروندهٔ تصویر آزمایشی");
+    await page
+      .getByRole("button", { name: "ایجاد پرونده برای مشاهده", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "تیم و شواهد", exact: true })
+      .click();
+    await page.getByLabel("شناسهٔ مشاهدهٔ مبنا").fill(fixture.observationId);
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    await page.getByLabel("تصویر شاهد", { exact: true }).setInputFiles({
+      name: "fixture.png",
+      mimeType: "image/png",
+      buffer: png,
+    });
+    await page
+      .getByRole("button", { name: "بارگذاری تصویر شاهد", exact: true })
+      .click();
+    await expect(page.getByText("fixture.png", { exact: true })).toBeVisible();
+    await page.reload();
+    await page
+      .getByRole("button", { name: "تیم و شواهد", exact: true })
+      .click();
+    await page.getByRole("button", { name: "پیش‌نمایش", exact: true }).click();
+    await expect(
+      page.getByRole("img", { name: "پیش‌نمایش شاهد" }),
+    ).toBeVisible();
+    const downloaded = page.waitForEvent("download");
+    await page.getByRole("button", { name: "دانلود", exact: true }).click();
+    expect((await downloaded).suggestedFilename()).toBe("fixture.png");
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page
+      .getByRole("button", { name: "جداسازی شاهد", exact: true })
+      .click();
+    await expect(page.getByText("fixture.png", { exact: true })).toHaveCount(0);
+    await page.goto(analysisUrl);
     await db.monitoringSource.update({
       where: { id: fixture.sourceId },
       data: { accessState: "ACCESS_DENIED" },

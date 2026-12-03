@@ -92,3 +92,7 @@ Review assignment and decision events write minimal in-app notification referenc
 Claude mode uses the existing leased analysis queue. A durable reservation keyed by analysis run fences external dispatch; started or uncertain work cannot be sent again on lease recovery. Successful usage settles before authorized result publication. Human summary corrections are appended to a separate table.
 
 Team case access adds an explicit current membership branch beside owner and individual assignment, with the original source and connection predicate applied to every branch. Only owner actions manage team grants and evidence. Observation evidence links are independently filtered on every read.
+
+Protected evidence stores opaque native keys and separate case and observation references. Every metadata projection and grant redemption composes the existing case scope and provenance source/connection ACL. Files are staged and verified by the storage adapter. Grants carry a digest, actor, file, operation, used marker and minute expiry. Failed database writes are compensated only when absence is confirmed.
+
+Detachment is a version-independent guarded file lifecycle transition. It leaves the object and audit history available for future retention processing, and denies prior grants through the current file scope.

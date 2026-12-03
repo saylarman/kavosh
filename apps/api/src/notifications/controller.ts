@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Header,
@@ -7,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import type { Request } from "express";
@@ -34,15 +36,36 @@ export class NotificationController {
   @Header("Cache-Control", "no-store")
   async list(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Query("after", new ParseUUIDPipe({ optional: true }))
+    after: string | undefined,
+    @Query("filter") filter: unknown,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
     const where = inbox(organizationId, userId);
+    if (filter !== undefined && filter !== "unread" && filter !== "all")
+      throw new BadRequestException();
+    const filtered = filter === "unread" ? { ...where, readAt: null } : where;
+    const cursor = after
+      ? await this.db.notification.findFirst({
+          where: { ...filtered, id: after },
+          select: { id: true, createdAt: true },
+        })
+      : null;
+    if (after && !cursor) throw new NotFoundException();
     const [items, unread] = await this.db.$transaction([
       this.db.notification.findMany({
-        where,
+        where: cursor
+          ? {
+              ...filtered,
+              OR: [
+                { createdAt: { lt: cursor.createdAt } },
+                { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+              ],
+            }
+          : filtered,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 50,
+        take: 51,
         select: {
           id: true,
           caseId: true,
@@ -53,7 +76,9 @@ export class NotificationController {
       }),
       this.db.notification.count({ where: { ...where, readAt: null } }),
     ]);
-    return { items, unread };
+    return items.length > 50
+      ? { items: items.slice(0, 50), unread, next: items[49].id }
+      : { items, unread };
   }
 
   @Post("read-all")

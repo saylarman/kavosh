@@ -63,6 +63,12 @@ class NewTask {
   @Matches(/^\d{4}-\d{2}-\d{2}$/u)
   dueAt?: string;
 }
+class EditTask extends NewTask {
+  @IsInt()
+  @Min(1)
+  version!: number;
+}
+
 class Assignment {
   @ValidateIf((_object, value) => value !== null)
   @IsUUID()
@@ -209,6 +215,48 @@ export class ReviewCasesController {
       byStatus,
       total: groups.reduce((total, row) => total + row._count._all, 0),
     };
+  }
+
+  @Get("workload")
+  @Header("Cache-Control", "no-store")
+  async workload(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Query("scope") scope: unknown,
+    @Query("days") requestedDays: unknown,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.verifyMembership(this.db, organizationId, userId);
+    if (
+      requestedDays !== undefined &&
+      requestedDays !== "7" &&
+      requestedDays !== "30" &&
+      requestedDays !== "90"
+    )
+      throw new BadRequestException("Unknown workload period");
+    const days = Number(requestedDays ?? 30);
+    const now = new Date();
+    const since = new Date(now.getTime() - days * 86_400_000);
+    const today = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+    );
+    const reviewCase = boardScope(organizationId, userId, scope);
+    const tasks = {
+      organizationId,
+      reviewCase,
+      createdAt: { gte: since, lte: now },
+      OR: [{ reviewCase: { ownerId: userId } }, { assigneeId: userId }],
+    };
+    const [active, completed, overdue] = await this.db.$transaction([
+      this.db.reviewTask.count({ where: { ...tasks, completedAt: null } }),
+      this.db.reviewTask.count({
+        where: { ...tasks, completedAt: { not: null } },
+      }),
+      this.db.reviewTask.count({
+        where: { ...tasks, completedAt: null, dueAt: { lt: today } },
+      }),
+    ]);
+    return { days, active, completed, overdue };
   }
 
   @Post()
@@ -669,6 +717,50 @@ export class ReviewCasesController {
         "reviewTask",
       );
       return task;
+    });
+  }
+
+  @Patch(":id/tasks/:taskId")
+  async editTask(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Param("taskId", ParseUUIDPipe) taskId: string,
+    @Body() input: EditTask,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(async (tx) => {
+      const where = {
+        id: taskId,
+        caseId: id,
+        organizationId,
+        reviewCase: {
+          ...caseScope(organizationId, userId),
+          status: { notIn: ["CLOSED", "ARCHIVED"] },
+        },
+      };
+      if (!(await tx.reviewTask.findFirst({ where, select: { id: true } })))
+        throw new NotFoundException();
+      const [updated] = await tx.reviewTask.updateManyAndReturn({
+        where: { ...where, version: input.version, completedAt: null },
+        data: {
+          title: input.title,
+          dueAt: input.dueAt ? new Date(input.dueAt) : null,
+          version: { increment: 1 },
+        },
+      });
+      if (!updated) throw new ConflictException();
+      await this.audit(
+        tx,
+        request,
+        organizationId,
+        userId,
+        taskId,
+        "review.task_updated",
+        "reviewTask",
+      );
+      return updated;
     });
   }
 

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { EvidenceFiles } from "./evidence-files";
 import type { FormEvent } from "react";
 
 export function CaseResources({
@@ -150,6 +151,7 @@ export function CaseResources({
           ))}
         </ul>
       )}
+      <EvidenceFiles path={path + "/files"} writable={canManage && writable} />
     </section>
   );
 }

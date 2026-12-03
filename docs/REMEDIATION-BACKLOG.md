@@ -22,3 +22,5 @@ Revision 10 verified local token, review and inbox foundations. Provider-run set
 Manual Claude inference now has a fixture-verified worker path. Live Redis and Claude, configurable prompts, automatic execution, pricing and uncertain-reservation administration are open. Summary correction is append-only; broader correction approval and classification remain open.
 
 Revision 11 adds read-only team assignment, reason history, scoped case totals and currently authorized observation evidence. File evidence, comparative reports, exports, broader collaborative permissions and runtime acceptance are open.
+
+Revision 12 adds protected PNG/JPEG evidence, owner task metadata editing and inbox navigation. Broader file derivatives and lifecycle, physical deletion after detachment, orphan reconciliation, delegated review, dashboards and report exports remain open.

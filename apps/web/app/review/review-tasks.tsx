@@ -17,13 +17,16 @@ export function ReviewTasks({
   readOnly,
   canManage,
   reviewerId,
+  onChange,
 }: {
   path: string;
   readOnly: boolean;
   canManage: boolean;
   reviewerId: string | null;
+  onChange: () => void;
 }) {
   const [tasks, setTasks] = useState<Task[]>();
+  const [editing, setEditing] = useState<string>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -54,6 +57,7 @@ export function ReviewTasks({
       });
       if (!response.ok) throw new Error();
       setRefresh((n) => n + 1);
+      onChange();
     } catch {
       setError(true);
     } finally {
@@ -87,6 +91,53 @@ export function ReviewTasks({
         {tasks?.map((task) => (
           <li key={task.id}>
             <bdi>{task.title}</bdi>
+            {canManage && !readOnly && !task.completedAt && (
+              <button
+                type="button"
+                onClick={() =>
+                  setEditing(editing === task.id ? undefined : task.id)
+                }
+              >
+                ویرایش وظیفه
+              </button>
+            )}
+            {editing === task.id &&
+              canManage &&
+              !readOnly &&
+              !task.completedAt && (
+                <form
+                  key={task.version}
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    void mutate(path + "/" + task.id, "PATCH", {
+                      title: String(data.get("title") ?? "").trim(),
+                      dueAt: data.get("dueAt") || undefined,
+                      version: task.version,
+                    });
+                    setEditing(undefined);
+                  }}
+                >
+                  <label>
+                    عنوان جدید وظیفه{" "}
+                    <input
+                      name="title"
+                      defaultValue={task.title}
+                      required
+                      maxLength={180}
+                    />
+                  </label>
+                  <label>
+                    سررسید جدید{" "}
+                    <input
+                      name="dueAt"
+                      type="date"
+                      defaultValue={task.dueAt?.slice(0, 10)}
+                    />
+                  </label>
+                  <button disabled={pending}>ذخیرهٔ وظیفه</button>
+                </form>
+              )}
             {task.dueAt && (
               <span>
                 {" "}

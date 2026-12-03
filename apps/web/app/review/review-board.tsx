@@ -93,6 +93,35 @@ export function ReviewBoard({
   const [pending, setPending] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [scope, setScope] = useState("all");
+  const [days, setDays] = useState("30");
+  const [workload, setWorkload] = useState<{
+    active: number;
+    completed: number;
+    overdue: number;
+  }>();
+  const [workloadError, setWorkloadError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(path + "/workload?" + new URLSearchParams({ scope, days }), {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const value = await response.json();
+        if (!controller.signal.aborted) {
+          setWorkload(value);
+          setWorkloadError(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setWorkload(undefined);
+          setWorkloadError(true);
+        }
+      });
+    return () => controller.abort();
+  }, [path, scope, days, refresh]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(path + "?scope=" + scope, {
@@ -156,6 +185,34 @@ export function ReviewBoard({
   return (
     <main>
       <h1>تابلوی بازبینی من</h1>
+      <section aria-label="کارهای قابل دسترسی">
+        <h2>وضعیت وظایف</h2>
+        <label>
+          بازهٔ ایجاد وظیفه{" "}
+          <select
+            value={days}
+            onChange={(event) => {
+              setWorkload(undefined);
+              setDays(event.target.value);
+            }}
+          >
+            <option value="7">۷ روز</option>
+            <option value="30">۳۰ روز</option>
+            <option value="90">۹۰ روز</option>
+          </select>
+        </label>
+        {workloadError && <p role="alert">دریافت وضعیت وظایف ممکن نشد.</p>}
+        {workload && (
+          <dl>
+            <dt>باز</dt>
+            <dd>{workload.active.toLocaleString("fa-IR")}</dd>
+            <dt>انجام‌شده</dt>
+            <dd>{workload.completed.toLocaleString("fa-IR")}</dd>
+            <dt>سررسید گذشته</dt>
+            <dd>{workload.overdue.toLocaleString("fa-IR")}</dd>
+          </dl>
+        )}
+      </section>
       <label>
         محدودهٔ بازبینی{" "}
         <select
@@ -266,6 +323,7 @@ export function ReviewBoard({
                           path={path + "/" + row.id + "/tasks"}
                           canManage={row.canManage}
                           reviewerId={row.assigneeId}
+                          onChange={() => setRefresh((n) => n + 1)}
                           readOnly={["CLOSED", "ARCHIVED"].includes(row.status)}
                         />
                       )}

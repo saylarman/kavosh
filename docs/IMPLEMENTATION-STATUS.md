@@ -91,3 +91,13 @@ Phase 08 remains PARTIAL. The existing worker supports an explicit Claude mode, 
 ## Revision 11 collaborative review
 
 Phase 09 remains PARTIAL. Case owners assign eligible teams with a reason and guarded version. Current team members gain read access only after case and source checks. Observation evidence references use their own current ACL. Personal and team board filters also constrain aggregate counts. File evidence, collaborative mutation permissions and reports remain open.
+
+## Revision 12
+
+09 PARTIAL. Case-bound image evidence uses the native adapter, audited persistence and single-use actor-bound access. Existing owner-controlled task edits enforce title and date validation with version conflict protection. General file lifecycle, additional evidence types and delegated permissions remain open.
+
+10 PARTIAL. The inbox has unread filtering and keyset pagination. Broader notifications, dashboard views and exports remain open.
+
+The review board also shows authorization-scoped task workload over 7, 30 and 90 days. Team scope only includes tasks the current viewer may read. Organization-wide and platform metrics remain pending.
+
+Case owners who created an image can detach it from an open case. Evidence lists and existing grants immediately exclude detached records. File bytes remain stored pending a reconciliation and retention workflow.

@@ -1,0 +1,359 @@
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Header,
+  Inject,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  PayloadTooLargeException,
+  Post,
+  Query,
+  Req,
+  Res,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import type { Request, Response } from "express";
+import { createHash, randomBytes } from "node:crypto";
+import { FilesystemStorage } from "../../../../packages/storage/filesystem";
+import { Database } from "../identity/database";
+import { SessionAccess } from "../identity/session-access";
+import { authorizedSource } from "../intelligence/ranking";
+import { caseScope } from "../review/cases";
+
+const metadata = {
+  id: true,
+  filename: true,
+  bytes: true,
+  mime: true,
+  createdAt: true,
+} as const;
+const digest = (secret: string) =>
+  createHash("sha256").update(secret).digest("hex");
+const maximum = 5 * 1024 * 1024;
+type Operation = "preview" | "download";
+function operation(value: string): Operation {
+  if (value !== "preview" && value !== "download")
+    throw new NotFoundException();
+  return value;
+}
+
+// File authorization composes the owning domain grant and independent evidence provenance.
+function provenance(organizationId: string, userId: string) {
+  return {
+    organizationId,
+    version: { content: { source: authorizedSource(organizationId, userId) } },
+  };
+}
+
+function fileScope(organizationId: string, caseId: string, userId: string) {
+  return {
+    organizationId,
+    caseId,
+    detachedAt: null,
+    reviewCase: caseScope(organizationId, userId, true),
+    observation: provenance(organizationId, userId),
+  };
+}
+
+@Controller("organizations/:organizationId/review-cases/:caseId/files")
+export class EvidenceFilesController {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(SessionAccess) private readonly access: SessionAccess,
+  ) {}
+
+  private storage() {
+    const root = process.env.KAVOSH_STORAGE_ROOT;
+    const configured = Number(process.env.KAVOSH_STORAGE_MAX_BYTES ?? maximum);
+    if (!root || !Number.isSafeInteger(configured) || configured < 1)
+      throw new ServiceUnavailableException();
+    return { root, limit: Math.min(configured, maximum) };
+  }
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  async list(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Req() req: Request,
+  ) {
+    const { userId } = await this.access.authenticate(req);
+    return this.db.protectedFile.findMany({
+      where: fileScope(org, caseId, userId),
+      select: metadata,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+  }
+
+  @Post()
+  @Header("Cache-Control", "no-store")
+  async upload(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Query("observationId", ParseUUIDPipe) observationId: string,
+    @Query("filename") filename: unknown,
+    @Req() req: Request,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId } = await this.access.authenticate(req);
+    if (
+      typeof filename !== "string" ||
+      !/^[^\p{Cc}/:\\]{1,175}\.(png|jpe?g)$/iu.test(filename)
+    )
+      throw new BadRequestException("Unsupported evidence filename");
+    const mime = /\.png$/iu.test(filename) ? "image/png" : "image/jpeg";
+    if (req.headers["content-type"] !== "application/octet-stream")
+      throw new BadRequestException("Use an octet-stream upload");
+    const { root, limit } = this.storage();
+    const resource = {
+      id: caseId,
+      ...caseScope(org, userId),
+      status: { notIn: ["CLOSED", "ARCHIVED"] },
+    };
+    const source = { id: observationId, ...provenance(org, userId) };
+    if (
+      !(await this.db.reviewCase.findFirst({
+        where: resource,
+        select: { id: true },
+      })) ||
+      !(await this.db.contentObservation.findFirst({
+        where: source,
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException();
+    if (Number(req.headers["content-length"]) > limit)
+      throw new PayloadTooLargeException();
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += bytes.length;
+      if (size > limit) {
+        req.resume();
+        throw new PayloadTooLargeException();
+      }
+      chunks.push(bytes);
+    }
+    const input = Buffer.concat(chunks, size);
+    const signature = Buffer.from(
+      mime === "image/png" ? "89504e470d0a1a0a" : "ffd8ff",
+      "hex",
+    );
+    if (!input.subarray(0, signature.length).equals(signature))
+      throw new BadRequestException("Evidence signature does not match");
+    const storage = await FilesystemStorage.create(root, limit);
+    const stored = await storage.put(org, mime, input);
+    try {
+      return await this.db.$transaction(async (tx) => {
+        if (
+          !(await tx.reviewCase.findFirst({
+            where: resource,
+            select: { id: true },
+          })) ||
+          !(await tx.contentObservation.findFirst({
+            where: source,
+            select: { id: true },
+          }))
+        )
+          throw new NotFoundException();
+        const file = await tx.protectedFile.create({
+          data: {
+            organizationId: org,
+            caseId,
+            observationId,
+            creatorId: userId,
+            filename,
+            storageKey: stored.key,
+            mime,
+            bytes: stored.bytes,
+            checksum: stored.checksum,
+          },
+          select: metadata,
+        });
+        await tx.auditEvent.create({
+          data: {
+            organizationId: org,
+            actorId: userId,
+            action: "files.evidence_uploaded",
+            objectType: "protectedFile",
+            objectId: file.id,
+            correlationId: String(req.res?.getHeader("x-correlation-id")),
+          },
+        });
+        return file;
+      });
+    } catch (error) {
+      // A transport failure can obscure whether the database committed.
+      const linked = await this.db.protectedFile
+        .findUnique({ where: { storageKey: stored.key }, select: { id: true } })
+        .catch(() => undefined);
+      if (linked === null)
+        await storage.delete(org, stored.key).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  @Post(":fileId/detach")
+  async detach(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Param("fileId", ParseUUIDPipe) fileId: string,
+    @Req() req: Request,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId } = await this.access.authenticate(req);
+    return this.db.$transaction(async (tx) => {
+      const changed = await tx.protectedFile.updateMany({
+        where: {
+          id: fileId,
+          ...fileScope(org, caseId, userId),
+          creatorId: userId,
+          reviewCase: {
+            ...caseScope(org, userId),
+            status: { notIn: ["CLOSED", "ARCHIVED"] },
+          },
+        },
+        data: { detachedAt: new Date() },
+      });
+      if (changed.count !== 1) throw new NotFoundException();
+      await tx.auditEvent.create({
+        data: {
+          organizationId: org,
+          actorId: userId,
+          action: "files.evidence_detached",
+          objectType: "protectedFile",
+          objectId: fileId,
+          correlationId: String(req.res?.getHeader("x-correlation-id")),
+        },
+      });
+      return { detached: true };
+    });
+  }
+
+  @Post(":fileId/grants/:operation")
+  @Header("Cache-Control", "no-store")
+  async issue(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Param("fileId", ParseUUIDPipe) fileId: string,
+    @Param("operation") action: string,
+    @Req() req: Request,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId } = await this.access.authenticate(req);
+    const kind = operation(action);
+    const secret = randomBytes(32).toString("base64url");
+    const expiresAt = new Date(Date.now() + 60_000);
+    await this.db.$transaction(async (tx) => {
+      if (
+        !(await tx.protectedFile.findFirst({
+          where: { id: fileId, ...fileScope(org, caseId, userId) },
+          select: { id: true },
+        }))
+      )
+        throw new NotFoundException();
+      await tx.protectedFileGrant.create({
+        data: {
+          digest: digest(secret),
+          organizationId: org,
+          fileId,
+          actorId: userId,
+          operation: kind,
+          expiresAt,
+        },
+      });
+      await tx.auditEvent.create({
+        data: {
+          organizationId: org,
+          actorId: userId,
+          action: "files.grant_issued",
+          objectType: "protectedFile",
+          objectId: fileId,
+          correlationId: String(req.res?.getHeader("x-correlation-id")),
+        },
+      });
+    });
+    return { secret, expiresAt };
+  }
+
+  @Post(":fileId/content/:operation")
+  async redeem(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Param("fileId", ParseUUIDPipe) fileId: string,
+    @Param("operation") action: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId } = await this.access.authenticate(req);
+    const kind = operation(action);
+    const secret = req.headers["x-file-grant"];
+    if (typeof secret !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(secret))
+      throw new NotFoundException();
+    const scope = fileScope(org, caseId, userId);
+    const file = await this.db.$transaction(async (tx) => {
+      const changed = await tx.protectedFileGrant.updateMany({
+        where: {
+          digest: digest(secret),
+          organizationId: org,
+          fileId,
+          actorId: userId,
+          operation: kind,
+          usedAt: null,
+          expiresAt: { gt: new Date() },
+          file: scope,
+        },
+        data: { usedAt: new Date() },
+      });
+      if (changed.count !== 1) throw new NotFoundException();
+      const item = await tx.protectedFile.findFirst({
+        where: { id: fileId, ...scope },
+      });
+      if (!item) throw new NotFoundException();
+      await tx.auditEvent.create({
+        data: {
+          organizationId: org,
+          actorId: userId,
+          action: "files.grant_redeemed",
+          objectType: "protectedFile",
+          objectId: fileId,
+          correlationId: String(req.res?.getHeader("x-correlation-id")),
+        },
+      });
+      return item;
+    });
+    if (file.mime !== "image/png" && file.mime !== "image/jpeg")
+      throw new NotFoundException();
+    const { root, limit } = this.storage();
+    const storage = await FilesystemStorage.create(root, limit);
+    const data = await storage.read(org, {
+      key: file.storageKey,
+      mime: file.mime,
+      checksum: file.checksum,
+      bytes: file.bytes,
+    });
+    if (
+      !(await this.db.protectedFile.findFirst({
+        where: { id: fileId, ...scope },
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException();
+    res.set({
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'",
+      "Content-Type": file.mime,
+      "Content-Disposition":
+        (kind === "preview" ? "inline" : "attachment") +
+        "; filename*=UTF-8''" +
+        encodeURIComponent(file.filename),
+    });
+    res.status(200).send(data);
+  }
+}
