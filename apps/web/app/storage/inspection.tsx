@@ -1,8 +1,19 @@
 "use client";
 import { useState } from "react";
+import { EvidenceHolds } from "./holds";
 
 type Result = {
-  files: { id: string; state: string; detached: boolean }[];
+  files: {
+    id: string;
+    state: string;
+    detached: boolean;
+    retention: {
+      state:
+        "REFERENCED" | "HELD" | "NO_POLICY" | "RETAINED" | "PERIOD_ELAPSED";
+      policyVersion: number | null;
+      retainUntil: string | null;
+    };
+  }[];
   inventory: {
     scannedObjects: number;
     untrackedCandidates: number;
@@ -20,6 +31,7 @@ export function StorageInspection({
   const [data, setData] = useState<Result>();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [holdFile, setHoldFile] = useState<string>();
   async function load(after?: string) {
     setBusy(true);
     setFailed(false);
@@ -81,6 +93,41 @@ export function StorageInspection({
             <li key={file.id}>
               <bdi>{file.id}</bdi> · {stateNames[file.state]}
               {file.detached ? " · جداشده" : ""}
+              {file.retention && (
+                <p>
+                  {
+                    {
+                      REFERENCED: "دارای مرجع فعال",
+                      HELD: "تحت حفاظت",
+                      NO_POLICY: "بدون سیاست معتبر",
+                      RETAINED: "در دورهٔ نگهداری",
+                      PERIOD_ELAPSED: "حداقل دورهٔ نگهداری سپری شده",
+                    }[file.retention.state]
+                  }
+                  {file.retention.retainUntil &&
+                    " · " +
+                      new Date(file.retention.retainUntil).toLocaleString(
+                        "fa-IR",
+                      )}
+                </p>
+              )}
+              <button
+                type="button"
+                aria-expanded={holdFile === file.id}
+                onClick={() =>
+                  setHoldFile((current) =>
+                    current === file.id ? undefined : file.id,
+                  )
+                }
+              >
+                مدیریت حفاظت
+              </button>
+              {holdFile === file.id && (
+                <EvidenceHolds
+                  organizationId={organizationId}
+                  fileId={file.id}
+                />
+              )}
             </li>
           ))}
         </ul>

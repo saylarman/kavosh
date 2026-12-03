@@ -6,6 +6,274 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hashPassword } from "../../apps/api/src/identity/credentials";
 
+const browserDiagnostics = new WeakMap<object, string[]>();
+
+test.beforeEach(({ page }) => {
+  const issues: string[] = [];
+  browserDiagnostics.set(page, issues);
+  page.on("pageerror", (error) => issues.push(error.message));
+  page.on("console", (message) => {
+    if (
+      /Encountered two children with the same key|Each child in a list should have a unique|Hydration failed|Maximum update depth/u.test(
+        message.text(),
+      )
+    ) {
+      issues.push(message.text());
+    }
+  });
+});
+
+test.afterEach(({ page }) => {
+  expect(
+    browserDiagnostics.get(page),
+    "Unexpected browser diagnostics",
+  ).toEqual([]);
+});
+
+async function signInStorageManager(
+  db: PrismaClient,
+  page: import("@playwright/test").Page,
+) {
+  const id = randomUUID();
+  const email = id + "@example.invalid";
+  const password = "Synthetic storage manager " + id;
+  const organization = await db.organization.create({
+    data: { slug: id, name: "فضای ذخیره‌سازی آزمایشی" },
+  });
+  const user = await db.user.create({
+    data: {
+      email,
+      passwordHash: await hashPassword(password),
+      verifiedAt: new Date(),
+    },
+  });
+  const role = await db.role.create({
+    data: { organizationId: organization.id, name: "Storage Manager" },
+  });
+  await db.permission.upsert({
+    where: { key: "workspace.manage" },
+    update: {},
+    create: { key: "workspace.manage" },
+  });
+  await db.rolePermission.create({
+    data: {
+      organizationId: organization.id,
+      roleId: role.id,
+      permissionKey: "workspace.manage",
+    },
+  });
+  await db.membership.create({
+    data: { organizationId: organization.id, roleId: role.id, userId: user.id },
+  });
+  await page.goto("/sessions");
+  await page.getByLabel("ایمیل").fill(email);
+  await page.getByLabel("گذرواژه").fill(password);
+  await page.getByRole("button", { name: "ورود", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "خروج", exact: true }),
+  ).toBeVisible();
+  return { organizationId: organization.id, ownerId: user.id, password };
+}
+
+test("a storage manager creates and releases an evidence preservation hold across reloads", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId, password } = await signInStorageManager(
+      db,
+      page,
+    );
+    const sourceIdentity = { organizationId, ownerId, provider: "TELEGRAM" };
+    const connection = await db.socialConnection.create({
+      data: {
+        ...sourceIdentity,
+        externalId: randomUUID(),
+        label: "Fixture",
+        encryptedCredential: "fixture-not-used-by-test",
+        visibility: "PERSONAL",
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        ...sourceIdentity,
+        connectionId: connection.id,
+        identifier: "fixture",
+        canonicalUrl: "https://t.me/fixture",
+        accessState: "AUTHORIZED",
+      },
+    });
+    const content = await db.collectedContent.create({
+      data: {
+        organizationId,
+        sourceId: source.id,
+        externalId: "fixture",
+        firstObservedAt: new Date(),
+      },
+    });
+    const version = await db.contentVersion.create({
+      data: {
+        organizationId,
+        contentId: content.id,
+        digest: "fixture",
+        text: "Synthetic evidence",
+        normalizedText: "synthetic evidence",
+      },
+    });
+    const observation = await db.contentObservation.create({
+      data: {
+        organizationId,
+        contentId: content.id,
+        versionId: version.id,
+        observationKey: "fixture",
+        observedAt: new Date(),
+      },
+    });
+    const review = await db.reviewCase.create({
+      data: { organizationId, ownerId, title: "شاهد آزمایشی" },
+    });
+    await db.protectedFile.create({
+      data: {
+        organizationId,
+        caseId: review.id,
+        observationId: observation.id,
+        filename: "fixture.png",
+        storageKey: randomUUID(),
+        mime: "image/png",
+        bytes: 42,
+        checksum: "a".repeat(64),
+        detachedAt: new Date(),
+      },
+    });
+    const reason = "نگهداری سند آزمایشی";
+    await page.goto("/storage/" + organizationId);
+    async function openHistory() {
+      await page.getByRole("button", { name: "اجرای بررسی خواندنی" }).click();
+      await page.getByRole("button", { name: "مدیریت حفاظت" }).click();
+      const panel = page.getByRole("region", { name: "حفاظت از فایل" });
+      await panel.getByRole("button", { name: "نمایش تاریخچهٔ حفاظت" }).click();
+      return panel;
+    }
+    let panel = await openHistory();
+    await panel.getByLabel("دلیل", { exact: true }).fill(reason);
+    await panel.getByLabel("گذرواژهٔ فعلی", { exact: true }).fill(password);
+    await panel.getByRole("button", { name: "ثبت دستور حفاظت" }).click();
+    await expect(panel.getByRole("status")).toHaveText("تغییر ثبت شد.");
+    await page.reload();
+    panel = await openHistory();
+    const hold = panel.getByRole("listitem").filter({ hasText: reason });
+    await hold.getByRole("button", { name: "رفع حفاظت" }).click();
+    const releaseReason = "رفع حفاظت آزمایشی";
+    await panel.getByLabel("دلیل", { exact: true }).fill(releaseReason);
+    await panel.getByLabel("گذرواژهٔ فعلی", { exact: true }).fill(password);
+    await panel
+      .locator("form")
+      .getByRole("button", { name: "رفع حفاظت" })
+      .click();
+    await expect(panel.getByRole("status")).toHaveText("تغییر ثبت شد.");
+    await page.reload();
+    panel = await openHistory();
+    await expect(panel.getByText(reason, { exact: true })).toBeVisible();
+    await expect(panel.getByText(releaseReason, { exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "رفع حفاظت" })).toHaveCount(
+      0,
+    );
+    await panel.getByRole("combobox").selectOption("en");
+    await expect(
+      page.getByRole("region", { name: "File preservation" }),
+    ).toContainText("Released");
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("storage inspection and retention retain distinct React identities after reload", async ({
+  page,
+}) => {
+  const organizationId = randomUUID();
+  await page.route("**/storage/reconciliation", (route) =>
+    route.fulfill({ json: { files: [], inventory: null, next: null } }),
+  );
+  await page.route("**/storage/retention", (route) =>
+    route.fulfill({ json: { policies: [], next: null } }),
+  );
+  await page.goto("/storage/" + organizationId);
+  for (let visit = 0; visit < 2; visit += 1) {
+    await expect(
+      page.getByRole("heading", { name: "بررسی ذخیره‌سازی" }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByRole("heading", { name: "نگهداری شواهد جداشده" }),
+    ).toHaveCount(1);
+    await page.getByRole("button", { name: "اجرای بررسی خواندنی" }).click();
+    await page.getByRole("button", { name: "مشاهدهٔ سیاست و تاریخچه" }).click();
+    await expect(page.getByText("رکورد فایلی ثبت نشده است.")).toBeVisible();
+    await expect(page.getByText("هنوز سیاستی ثبت نشده است.")).toBeVisible();
+    if (visit === 0) await page.reload();
+  }
+});
+
+test("expired workload exports remain visible after reload without a download action", async ({
+  page,
+}) => {
+  const connectionString = process.env.KAVOSH_TEST_DATABASE_URL;
+  expect(connectionString).toBeTruthy();
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const id = randomUUID();
+  const email = id + "@example.invalid";
+  const password = "Synthetic export expiry " + id;
+  try {
+    const org = await db.organization.create({
+      data: { slug: id, name: "سازمان گزارش آزمایشی" },
+    });
+    const role = await db.role.create({
+      data: { organizationId: org.id, name: "Reviewer" },
+    });
+    const user = await db.user.create({
+      data: {
+        email,
+        passwordHash: await hashPassword(password),
+        verifiedAt: new Date(),
+      },
+    });
+    await db.membership.create({
+      data: { organizationId: org.id, userId: user.id, roleId: role.id },
+    });
+    await page.goto("/sessions");
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(password);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+    await page.goto("/reports/" + org.id);
+    await page.getByRole("button", { name: "ساخت فایل اکسل" }).click();
+    const download = page.getByRole("button", { name: "دریافت فایل اکسل" });
+    await expect(download).toBeVisible();
+    const report = await db.workloadExport.findFirstOrThrow({
+      where: { organizationId: org.id, ownerId: user.id },
+    });
+    await db.workloadExport.update({
+      where: { id: report.id },
+      data: { createdAt: new Date(Date.now() - 86_400_000) },
+    });
+    await download.click();
+    const expired = page.getByText("مهلت دریافت پایان یافته است.", {
+      exact: true,
+    });
+    await expect(expired).toBeVisible();
+    await page.reload();
+    await expect(expired).toBeVisible();
+    await expect(download).toHaveCount(0);
+  } finally {
+    await db.$disconnect();
+  }
+});
+
 test("an authenticated administrator manages teams, organizations and roles in the Persian workspace", async ({
   page,
 }) => {

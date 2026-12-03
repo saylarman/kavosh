@@ -4,7 +4,14 @@ import type { FormEvent } from "react";
 
 type Report = { id: string; scopes: string[]; days: number[] };
 type Saved = { id: string; name: string; scope: string; days: number };
-type Workbook = { id: string; scope: string; days: number; createdAt: string };
+type Workbook = {
+  id: string;
+  scope: string;
+  days: number;
+  createdAt: string;
+  expiresAt: string;
+  expired: boolean;
+};
 type Workload = {
   days: number;
   active: number;
@@ -100,12 +107,20 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     setError(false);
     try {
       const grant = await fetch(url + "/grant", { method: "POST" });
+      if (grant.status === 410) {
+        markWorkbookExpired(id);
+        return;
+      }
       if (!grant.ok) throw new Error();
       const { secret } = await grant.json();
       const reply = await fetch(url + "/download", {
         method: "POST",
         headers: { "x-file-grant": secret },
       });
+      if (reply.status === 410) {
+        markWorkbookExpired(id);
+        return;
+      }
       if (!reply.ok) throw new Error();
       const objectUrl = URL.createObjectURL(await reply.blob());
       const anchor = document.createElement("a");
@@ -118,6 +133,13 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     } finally {
       setPending(false);
     }
+  }
+  function markWorkbookExpired(id: string) {
+    setWorkbooks((current) =>
+      current.map((item) =>
+        item.id === id ? { ...item, expired: true } : item,
+      ),
+    );
   }
   async function save(form: HTMLFormElement) {
     const values = new FormData(form);
@@ -270,13 +292,17 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
               <li key={item.id}>
                 {scopes[item.scope]}، {item.days.toLocaleString("fa-IR")} روز،{" "}
                 {new Date(item.createdAt).toLocaleString("fa-IR")}{" "}
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => void downloadWorkbook(item.id)}
-                >
-                  دریافت فایل اکسل
-                </button>
+                {item.expired ? (
+                  <span role="status">مهلت دریافت پایان یافته است.</span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void downloadWorkbook(item.id)}
+                  >
+                    دریافت فایل اکسل
+                  </button>
+                )}
               </li>
             ))}
           </ul>

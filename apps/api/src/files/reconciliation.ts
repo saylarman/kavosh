@@ -15,6 +15,7 @@ import { FilesystemStorage } from "../../../../packages/storage/filesystem";
 import { Database } from "../identity/database";
 import { organizationMembership } from "../identity/organizations";
 import { evidenceResourceScope } from "./policy";
+import { evidenceRetentionWindow } from "./retention-window";
 import { SessionAccess } from "../identity/session-access";
 
 @Controller("organizations/:organizationId/storage/reconciliation")
@@ -69,9 +70,15 @@ export class StorageReconciliationController {
         bytes: true,
         checksum: true,
         detachedAt: true,
+        holds: {
+          where: { release: { is: null } },
+          select: { id: true },
+          take: 1,
+        },
       },
     });
     const files = [];
+    const now = new Date();
     for (const row of page.slice(0, 20)) {
       let state = "OK";
       try {
@@ -92,7 +99,24 @@ export class StorageReconciliationController {
             ? "MISSING"
             : "INCONSISTENT";
       }
-      files.push({ id: row.id, state, detached: row.detachedAt !== null });
+      const historicalPolicy = row.detachedAt
+        ? await this.db.evidenceRetentionPolicy.findFirst({
+            where: { organizationId, effectiveAt: { lte: row.detachedAt } },
+            orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
+            select: { version: true, detachedRetentionDays: true },
+          })
+        : null;
+      files.push({
+        id: row.id,
+        state,
+        detached: row.detachedAt !== null,
+        retention: evidenceRetentionWindow(
+          row.detachedAt,
+          row.holds.length > 0,
+          historicalPolicy,
+          now,
+        ),
+      });
     }
     let inventory = null;
     if (!after) {

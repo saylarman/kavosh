@@ -110,3 +110,6 @@ Saved workload reports now persist the allow-listed scope and period without sto
 ## Revision 14 functional checkpoint
 
 FC-01, FC-02 and FC-03 remain partial. Migrations 027–028 ship detached-evidence policy publication and an owner-private manual workload XLSX workflow. Review adds versioned case title updates, scoped title search and owner-visible case audit activity. FC-09 has targeted web-to-API and adversarial download evidence. The [execution queue](EXECUTION-QUEUE.md) maps all ten packages to existing work and the [accounting](REQUIREMENT-ACCOUNTING.md) covers all 189 IDs. Release remains NOT READY.
+## Revision 15 checkpoint
+
+Storage supports protected evidence preservation holds and release history through migration 029. Inspection projects the historical minimum retention window. The reporting workspace shows owner-private expired XLSX history and refuses expired downloads. The storage page React key collision was corrected. KAV-00-009 passes documentary verification against the original and current AGENTS.md. FC-01 and FC-02 remain partial.

@@ -170,3 +170,12 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - `npm.cmd run test:e2e:isolated` exited 0 with 7 passed, 0 failed and 0 skipped on Edge, ports 43226–43227. The authenticated administrator downloaded an XLSX after a reload and asserted its signature. An earlier run exposed ambiguous Persian labels in four scenarios. Exact accessible names resolved them. Edge still emitted a duplicate React key warning during the administrator scenario.
 - No physical deletion or PDF generation ran. The isolated suite exercises Windows application code and fixtures. Native PostgreSQL, actual Redis/BullMQ and authorized live providers remain acceptance gates.
 - `npm.cmd run test:e2e` exited 0 with 2 public Edge tests passed in 9.2 s, port 43228. Prisma validation, lint, typecheck, formatting and the optimized services and web build exited 0. No deployment.
+## Revision 15
+
+- `node tests/support/pglite.mjs` exited 0 after services compilation. The isolated run passed 43 tests, with 0 failed and 0 skipped in 129.07 s. Coverage includes hold history and authorization, simultaneous release, report expiry, and corrupted artifact rejection.
+- `npm.cmd run test:unit` exited 0 with 15 passed, 0 failed and 0 skipped in 3.13 s. The new retention test checks the historical UTC cutoff and hold precedence. Prisma validation, lint, formatting and typecheck exited 0.
+- The initial ten-case authenticated Edge run passed nine cases in 2.9 min, including the independent storage React key regression and expired report history. The hold case failed during synthetic connection seeding because the authorized fixture lacked its inert credential field. The fixture was corrected.
+- Physical deletion, durable reconciliation, scheduled reports, and PDF remain open. No owner data was deleted. Native and authorized live acceptance remain separate.
+- The corrected hold scenario passed in Edge in 13.1 s. It verified create, historical release with a reason, reload, and the English release state. The independent React identity and expired artifact cases also passed on the rerun.
+- Final `npm.cmd run test:e2e:isolated`: 10 passed, 0 failed, 0 skipped in 2.1 min on ports 43236–43237, with no unexpected React diagnostics. `npm.cmd run test:e2e`: 2 passed, 0 failed, 0 skipped in 14.3 s on port 43238.
+- `npm.cmd run build` exited 0 for services and the production web build. No deployment.

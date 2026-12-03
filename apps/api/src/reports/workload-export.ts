@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  GoneException,
   Header,
   Inject,
   NotFoundException,
@@ -43,6 +44,10 @@ const metadata = {
   createdAt: true,
 } as const;
 const expiry = 24 * 60 * 60_000;
+function historyEntry<T extends { createdAt: Date }>(row: T, now: Date) {
+  const expiresAt = new Date(row.createdAt.getTime() + expiry);
+  return { ...row, expiresAt, expired: expiresAt <= now };
+}
 const digest = (artifact: Uint8Array) =>
   createHash("sha256").update(artifact).digest();
 
@@ -60,17 +65,18 @@ export class WorkloadExportController {
     @Req() req: Request,
   ) {
     const { userId } = await this.access.authenticate(req);
-    return this.db.workloadExport.findMany({
+    const now = new Date();
+    const rows = await this.db.workloadExport.findMany({
       where: {
         organizationId: org,
         ownerId: userId,
-        createdAt: { gt: new Date(Date.now() - expiry) },
         organization: { memberships: { some: { userId } } },
       },
       select: metadata,
       take: 30,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
+    return rows.map((row) => historyEntry(row, now));
   }
 
   @Post()
@@ -127,7 +133,7 @@ export class WorkloadExportController {
           correlationId: String(req.res?.getHeader("x-correlation-id")),
         },
       });
-      return row;
+      return historyEntry(row, createdAt);
     });
   }
 
@@ -137,7 +143,7 @@ export class WorkloadExportController {
         id,
         organizationId: org,
         ownerId: userId,
-        createdAt: { gt: new Date(Date.now() - expiry) },
+        organization: { memberships: { some: { userId } } },
       },
       select: {
         id: true,
@@ -148,6 +154,7 @@ export class WorkloadExportController {
       },
     });
     if (!row) throw new NotFoundException();
+    if (historyEntry(row, new Date()).expired) throw new GoneException();
     const current = await queryWorkload(
       this.db,
       org,
@@ -168,7 +175,7 @@ export class WorkloadExportController {
       current.overdue !== snapshot.overdue
     )
       throw new NotFoundException();
-    return row;
+    return historyEntry(row, new Date());
   }
 
   @Post(":id/grant")
@@ -180,14 +187,18 @@ export class WorkloadExportController {
   ) {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
-    await this.permitted(org, id, userId);
+    const report = await this.permitted(org, id, userId);
     const secret = grantSecret();
     await this.db.$transaction(async (tx) => {
+      const now = Date.now();
+      if (report.expiresAt.getTime() <= now) throw new GoneException();
       await tx.workloadExportGrant.create({
         data: {
           digest: grantDigest(secret),
           exportId: id,
-          expiresAt: new Date(Date.now() + grantLifetimeMs),
+          expiresAt: new Date(
+            Math.min(now + grantLifetimeMs, report.expiresAt.getTime()),
+          ),
         },
       });
       await tx.auditEvent.create({
@@ -205,6 +216,7 @@ export class WorkloadExportController {
   }
 
   @Post(":id/download")
+  @Header("Cache-Control", "private, no-store")
   async download(
     @Param("organizationId", ParseUUIDPipe) org: string,
     @Param("id", ParseUUIDPipe) id: string,
@@ -228,13 +240,19 @@ export class WorkloadExportController {
       throw new NotFoundException();
     await this.permitted(org, id, userId);
     await this.db.$transaction(async (tx) => {
+      const now = new Date();
       const changed = await tx.workloadExportGrant.updateMany({
         where: {
           digest: grantDigest(secret),
           exportId: id,
           usedAt: null,
-          expiresAt: { gt: new Date() },
-          export: { organizationId: org, ownerId: userId },
+          expiresAt: { gt: now },
+          export: {
+            organizationId: org,
+            ownerId: userId,
+            createdAt: { gt: new Date(now.getTime() - expiry) },
+            organization: { memberships: { some: { userId } } },
+          },
         },
         data: { usedAt: new Date() },
       });

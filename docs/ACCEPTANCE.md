@@ -10,7 +10,7 @@ Each master requirement has a gate below. A gate passes only when every applicab
 - [ ] **KAV-00-006** Inspect the repository first; preserve any verified useful existing work.
 - [ ] **KAV-00-007** Do not overwrite unrelated changes.
 - [ ] **KAV-00-008** Before coding, create and commit KAVOSH-MASTER-REQUIREMENTS.md containing every requirement in this prompt, with stable requirement IDs and no omissions.
-- [ ] **KAV-00-009** Create AGENTS.md instructing every Codex session to read that file, docs/REQUIREMENTS-TRACEABILITY.md, docs/IMPLEMENTATION-STATUS.md, docs/ARCHITECTURE.md, docs/PROVIDER-CAPABILITIES.md, and docs/ACCEPTANCE.md.
+- [x] **KAV-00-009** Create AGENTS.md instructing every Codex session to read that file, docs/REQUIREMENTS-TRACEABILITY.md, docs/IMPLEMENTATION-STATUS.md, docs/ARCHITECTURE.md, docs/PROVIDER-CAPABILITIES.md, and docs/ACCEPTANCE.md.
 - [ ] **KAV-00-010** The traceability matrix must map each ID to phase, schema, service, API, UI, authorization, jobs/events, tests and evidence.
 - [ ] **KAV-00-011** Track implementation, verification and integration independently.
 - [ ] **KAV-00-012** Never silently remove requirements.

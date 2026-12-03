@@ -3,6 +3,7 @@ import { WorkloadExportController } from "./reports/workload-export";
 import { StorageReconciliationController } from "./files/reconciliation";
 import { EvidenceFilesController } from "./files/evidence";
 import { EvidenceRetentionController } from "./files/retention";
+import { EvidenceHoldsController } from "./files/holds";
 import { NotificationController } from "./notifications/controller";
 import { AiBudgetController } from "./intelligence/budget-controller";
 import { AnalysisRunsController } from "./intelligence/runs";
@@ -72,6 +73,7 @@ class HealthController {
     ReviewCasesController,
     EvidenceFilesController,
     EvidenceRetentionController,
+    EvidenceHoldsController,
     StorageReconciliationController,
     WorkloadExportController,
     SessionsController,

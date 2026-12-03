@@ -14,6 +14,10 @@ assert.equal(ids.length, 189);
 assert.deepEqual(entries.map((row) => row[1]).sort(), ids.sort());
 
 const review = {
+  "KAV-00-009": {
+    evidence:
+      "AGENTS.md in baseline 0da1fde and current HEAD explicitly requires all six authoritative documents before working",
+  },
   "KAV-02-001": {
     evidence: "Baseline 0da1fde and inventory in IMPLEMENTATION-STATUS.md",
   },
@@ -32,7 +36,9 @@ const integrationEvidence = {
   "KAV-12-004":
     "Saved workload configuration and authorized preview in isolated integration and Edge",
   "KAV-12-005":
-    "Manual XLSX generation and protected download in controlled fixtures",
+    "Manual XLSX generation, protected download, expiry and reload in controlled fixtures",
+  "KAV-13-003":
+    "Protected evidence hold creation and release in Edge and isolated integration, with historical retention inspection",
   "KAV-13-006":
     "Isolated regression covers workload exports and case evidence after access revocation",
 };
@@ -68,7 +74,7 @@ const lines = [
   "",
   "Each dimension shows PASS / PARTIAL / PENDING / BLOCKED / NOT APPLICABLE. PASS percentage uses applicable rows for that dimension. The traceability matrix preserves the original notes and evidence.",
   "",
-  "The three explicitly reviewed entries are documentary baseline obligations with no integration or runtime operation. Other historical evidence is credited conservatively. Native and live prerequisites remain separate from implementation.",
+  "The explicitly reviewed entries are documentary baseline obligations with no integration or runtime operation. Other historical evidence is credited conservatively. Native and live prerequisites remain separate from implementation.",
   "",
   "| Phase | Rows | Implementation | Verification | Integration | Runtime |",
   "|---|---:|---|---|---|---|",

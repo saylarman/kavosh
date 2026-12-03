@@ -9,8 +9,14 @@ export default async function StoragePage({
   const { organizationId } = await params;
   return (
     <main>
-      <StorageInspection key={organizationId} organizationId={organizationId} />
-      <StorageRetention key={organizationId} organizationId={organizationId} />
+      <StorageInspection
+        key={"inspection:" + organizationId}
+        organizationId={organizationId}
+      />
+      <StorageRetention
+        key={"retention:" + organizationId}
+        organizationId={organizationId}
+      />
     </main>
   );
 }

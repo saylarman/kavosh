@@ -34,3 +34,6 @@ The [requirements matrix](REQUIREMENTS-TRACEABILITY.md) remains the exhaustive l
 | FC-08 Identity and cross-cutting | W00–W07, W11 | Continue identity, localization, accessibility and navigation requirements from the matrix. |
 | FC-09 Integration | W10-D1, W11 | Targeted workload download and case access regressions exist. Full operational browser journey and cross-domain revocation remain open. |
 | FC-10 Native acceptance | W12 | Native PostgreSQL, actual Redis/BullMQ and authorized live configuration remain external acceptance gates. |
+### Revision 15 continuation
+
+FC-01/W09-D1 now has case evidence preservation holds and historical retention window inspection. Next use the same ProtectedFile lock for guarded deletion and verify worker recovery and filesystem failure. FC-02/W10-B1 now surfaces and enforces artifact expiration and still needs queued execution, scheduling, PDF and physical retention. Remaining work stays assigned to the existing rows above.

@@ -2,7 +2,6 @@ import {
   Body,
   ConflictException,
   Controller,
-  ForbiddenException,
   Get,
   Header,
   Inject,
@@ -12,7 +11,6 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import type { Prisma } from "@prisma/client";
 import {
   IsInt,
   IsOptional,
@@ -23,12 +21,13 @@ import {
   Min,
 } from "class-validator";
 import type { Request } from "express";
-import { accountRateLimit } from "../identity/account-rate-limit";
-import { verifyPassword } from "../identity/credentials";
 import { Database } from "../identity/database";
-import { consumeFactor } from "../identity/mfa";
-import { organizationMembership } from "../identity/organizations";
 import { SessionAccess } from "../identity/session-access";
+import {
+  confirmStoragePassword,
+  confirmStorageSession,
+  requireStorageManager,
+} from "./administration";
 
 class RetentionInput {
   @IsInt()
@@ -86,7 +85,7 @@ export class EvidenceRetentionController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.authorize(this.db, organizationId, userId);
+    await requireStorageManager(this.db, organizationId, userId);
     const before = query.before ? Number(query.before) : Infinity;
     const rows = await this.db.evidenceRetentionPolicy.findMany({
       where: {
@@ -112,37 +111,18 @@ export class EvidenceRetentionController {
   ) {
     this.access.requireOrigin(request);
     const actor = await this.access.authenticate(request);
-    await this.authorize(this.db, organizationId, actor.userId);
-    await accountRateLimit(this.db, request, "storage-retention", actor.userId);
-    const user = await this.db.user.findUnique({
-      where: { id: actor.userId },
-      select: { passwordHash: true },
-    });
-    if (
-      !user?.passwordHash ||
-      !(await verifyPassword(input.currentPassword, user.passwordHash))
-    )
-      throw new ForbiddenException();
+    await requireStorageManager(this.db, organizationId, actor.userId);
+    const passwordHash = await confirmStoragePassword(
+      this.db,
+      request,
+      actor,
+      "storage-retention",
+      input.currentPassword,
+    );
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "Organization" WHERE id = ${organizationId}::uuid FOR UPDATE`;
-      await this.authorize(tx, organizationId, actor.userId);
-      const session = await tx.session.findFirst({
-        where: {
-          id: actor.id,
-          userId: actor.userId,
-          revokedAt: null,
-          expiresAt: { gt: new Date() },
-          user: {
-            disabledAt: null,
-            verifiedAt: { not: null },
-            passwordHash: user.passwordHash,
-          },
-        },
-        select: {
-          user: { select: { mfaCredential: { select: { enabledAt: true } } } },
-        },
-      });
-      if (!session) throw new ForbiddenException();
+      await requireStorageManager(tx, organizationId, actor.userId);
+      await confirmStorageSession(tx, actor, passwordHash, input.factor);
       const latest = await tx.evidenceRetentionPolicy.findFirst({
         where: { organizationId },
         orderBy: { version: "desc" },
@@ -150,12 +130,6 @@ export class EvidenceRetentionController {
       });
       const version = latest?.version ?? 0;
       if (version !== input.expectedVersion) throw new ConflictException();
-      if (
-        session.user.mfaCredential?.enabledAt &&
-        (!input.factor ||
-          !(await consumeFactor(tx, actor.userId, input.factor)))
-      )
-        throw new ForbiddenException();
       const policy = await tx.evidenceRetentionPolicy.create({
         data: {
           organizationId,
@@ -179,20 +153,5 @@ export class EvidenceRetentionController {
       });
       return policy;
     });
-  }
-
-  private async authorize(
-    db: Prisma.TransactionClient,
-    organizationId: string,
-    userId: string,
-  ) {
-    const membership = await db.membership.findFirst({
-      where: {
-        organizationId,
-        ...organizationMembership(userId, "workspace.manage"),
-      },
-      select: { userId: true },
-    });
-    if (!membership) throw new ForbiddenException();
   }
 }

@@ -602,6 +602,17 @@ test(
               await replies.find((reply) => reply.ok).arrayBuffer(),
             );
             assert.equal(bytes.subarray(0, 4).toString("hex"), "504b0304");
+            const integrityGrant = await issue();
+            await db.workloadExport.update({
+              where: { id: exported.id },
+              data: { artifact: Buffer.from("Corrupt fixture artifact") },
+            });
+            assert.equal((await download(integrityGrant)).status, 404);
+            await db.workloadExport.update({
+              where: { id: exported.id },
+              data: { artifact: bytes },
+            });
+            assert.equal((await download(integrityGrant)).status, 200);
             const revoked = await issue();
             await db.reviewTask.update({
               where: { id: task.id },
@@ -613,6 +624,63 @@ test(
               404,
             );
           },
+        );
+      },
+    );
+    await suite.test(
+      "expired workload exports retain private history and deny outstanding grants",
+      async () => {
+        const path = "/review-cases/reports/exports";
+        const created = await request(0, path, "POST", {
+          scope: "mine",
+          days: 7,
+          locale: "en",
+        });
+        assert.equal(created.status, 201);
+        const report = await created.json();
+        assert.equal(report.expired, false);
+        assert.equal(
+          Date.parse(report.expiresAt) - Date.parse(report.createdAt),
+          86_400_000,
+        );
+        const url = path + "/" + report.id;
+        const issued = await request(0, url + "/grant", "POST");
+        assert.equal(issued.status, 201);
+        const grant = await issued.json();
+        await db.workloadExport.update({
+          where: { id: report.id },
+          data: { createdAt: new Date(Date.now() - 86_400_000) },
+        });
+        const history = await (await request(0, path)).json();
+        const record = history.find((row) => row.id === report.id);
+        assert.equal(record.expired, true);
+        assert.deepEqual(Object.keys(record).sort(), [
+          "createdAt",
+          "days",
+          "expired",
+          "expiresAt",
+          "id",
+          "scope",
+        ]);
+        assert.equal((await request(0, url + "/grant", "POST")).status, 410);
+        assert.equal((await request(1, url + "/grant", "POST")).status, 404);
+        const redeemed = await fetch(
+          base + "/organizations/" + organization.id + url + "/download",
+          {
+            method: "POST",
+            headers: {
+              origin: process.env.PUBLIC_ORIGIN,
+              cookie: users[0].cookie,
+              "x-file-grant": grant.secret,
+            },
+          },
+        );
+        assert.equal(redeemed.status, 410);
+        assert.equal(
+          await db.workloadExportGrant.count({
+            where: { exportId: report.id, usedAt: null },
+          }),
+          1,
         );
       },
     );
@@ -2100,6 +2168,144 @@ test(
             assert.equal((await (await request(1, filePath)).json()).length, 1);
             revokedSecret = (await (await request(1, grantPath, "POST")).json())
               .secret;
+          },
+        );
+        await scopeTest.test(
+          "evidence preservation holds preserve history and isolate permissions",
+          async () => {
+            const endpoint = "/storage/evidence/" + fileId + "/holds";
+            const administrator = await db.role.findFirstOrThrow({
+              where: {
+                organizationId: organization.id,
+                name: "AI fixture administrator",
+              },
+            });
+            const membershipKey = (userId) => ({
+              organizationId_userId: {
+                organizationId: organization.id,
+                userId,
+              },
+            });
+            const ownerKey = membershipKey(users[0].id);
+            const restrictedKey = membershipKey(users[2].id);
+            const oldOwner = await db.membership.findUniqueOrThrow({
+              where: ownerKey,
+            });
+            const oldRestricted = await db.membership.findUniqueOrThrow({
+              where: restrictedKey,
+            });
+            await db.membership.update({
+              where: ownerKey,
+              data: { roleId: administrator.id },
+            });
+            await db.membership.update({
+              where: restrictedKey,
+              data: { roleId: administrator.id },
+            });
+            try {
+              assert.equal(
+                (await request(0, endpoint, "GET", undefined, unrelated.id))
+                  .status,
+                403,
+              );
+              assert.equal((await request(2, endpoint)).status, 404);
+              assert.equal((await request(1, endpoint)).status, 403);
+              assert.equal(
+                (
+                  await request(0, endpoint, "POST", {
+                    reason: "Wrong proof",
+                    currentPassword: "wrong",
+                  })
+                ).status,
+                403,
+              );
+              const issued = await Promise.all(
+                ["Fixture hold", "Independent fixture hold"].map((reason) =>
+                  request(0, endpoint, "POST", {
+                    reason,
+                    currentPassword: password,
+                  }),
+                ),
+              );
+              assert.deepEqual(
+                issued.map(({ status }) => status),
+                [201, 201],
+              );
+              const [first, second] = await Promise.all(
+                issued.map((response) => response.json()),
+              );
+              assert.equal(first.scope, "evidence-object");
+              assert.equal(first.actorId, users[0].id);
+              assert.notEqual(first.id, second.id);
+              const release = endpoint + "/" + first.id + "/release";
+              const proof = {
+                reason: "Synthetic release",
+                currentPassword: password,
+                expectedVersion: 1,
+              };
+              assert.equal(
+                (await request(1, release, "POST", proof)).status,
+                403,
+              );
+              assert.equal(
+                (
+                  await request(0, release, "POST", {
+                    ...proof,
+                    expectedVersion: 2,
+                  })
+                ).status,
+                409,
+              );
+              const competing = await Promise.all([
+                request(0, release, "POST", proof),
+                request(0, release, "POST", proof),
+              ]);
+              assert.deepEqual(
+                competing.map(({ status }) => status).sort(),
+                [201, 409],
+              );
+              const history = (await (await request(0, endpoint)).json()).holds;
+              const released = history.find(({ id }) => id === first.id);
+              assert.equal(released.state, "RELEASED");
+              assert.equal(released.version, 2);
+              assert.equal(released.reason, first.reason);
+              assert.equal(released.release.reason, proof.reason);
+              assert.equal(released.release.actorId, users[0].id);
+              assert.equal(
+                history.find(({ id }) => id === second.id).state,
+                "ACTIVE",
+              );
+              assert.equal(
+                await db.evidencePreservationHold.count({
+                  where: {
+                    fileId,
+                    organizationId: organization.id,
+                    release: { is: null },
+                  },
+                }),
+                1,
+              );
+              assert.equal(
+                await db.auditEvent.count({
+                  where: {
+                    organizationId: organization.id,
+                    objectType: "evidencePreservationHold",
+                    objectId: { in: [first.id, second.id] },
+                  },
+                }),
+                3,
+              );
+              assert.equal((await request(2, endpoint)).status, 404);
+            } finally {
+              await db.membership.update({
+                where: ownerKey,
+                data: { roleId: oldOwner.roleId },
+              });
+              await db.membership.update({
+                where: restrictedKey,
+                data: { roleId: oldRestricted.roleId },
+              });
+            }
           },
         );
         await scopeTest.test(

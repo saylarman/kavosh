@@ -44,6 +44,8 @@ model Team {
 }
 
 model User {
+  evidenceHolds EvidencePreservationHold[]
+  evidenceHoldReleases EvidencePreservationRelease[]
   retentionPolicies EvidenceRetentionPolicy[]
   workloadExports WorkloadExport[]
   savedWorkloadReports SavedWorkloadReport[]
@@ -577,6 +579,7 @@ model ReviewObservationEvidence {
   @@unique([organizationId, caseId, observationId])
 }
 model ProtectedFile {
+  holds EvidencePreservationHold[]
   detachedAt DateTime? @db.Timestamptz(3)
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
@@ -595,6 +598,28 @@ model ProtectedFile {
   grants ProtectedFileGrant[]
   @@unique([organizationId, id])
   @@index([organizationId, caseId])
+}
+
+model EvidencePreservationHold {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  fileId String @db.Uuid
+  actorId String? @db.Uuid
+  reason String @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  file ProtectedFile @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict, onUpdate: NoAction)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  release EvidencePreservationRelease?
+  @@index([organizationId, fileId, id])
+}
+
+model EvidencePreservationRelease {
+  holdId String @id @db.Uuid
+  actorId String? @db.Uuid
+  reason String @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  hold EvidencePreservationHold @relation(fields: [holdId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
 }
 
 model ProtectedFileGrant {
