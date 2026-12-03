@@ -46,3 +46,9 @@ Start HEAD 4713e24. Migration 024 adds versioned case team assignment, assignmen
 Start HEAD fa8c32f. Migration 025 implements private case-bound PNG/JPEG evidence with separate observation provenance and single-use Preview/Download grants. Owners can edit open tasks with optimistic versions. Inbox pagination and unread filtering enforce existing access. Next add safe physical deletion, orphan reconciliation and shared policy integration for non-case files, granular collaborative decisions, then authorized dashboard/report scopes and export integration.
 
 The review board workload endpoint now applies current task and case grants. Broader dashboard aggregates and report generation should reuse this authorization pattern.
+
+## Revision 13
+
+Starting HEAD 64ffad1. Four-dimensional requirement accounting, read-only storage reconciliation and an ACL-aware workload catalog/preview are implemented. Next add versioned retention policy and preservation holds before a leased physical-deletion job. Saved report configurations and export generation are independent next work.
+
+Migration 026 persists owner-private workload report settings. Preview is re-evaluated through current task ACL on every run. Next add durable report runs with a shared authorization contract for generated artifacts, then schedule them and render XLSX/PDF.

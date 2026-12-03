@@ -153,3 +153,13 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Final Windows PGlite rerun after filename validation lint fix: npm.cmd run test:isolated, exit 0, 39 passed, zero failed or skipped in 24.63 s.
 - npm.cmd run test:e2e:isolated, exit 0, seven authenticated Edge scenarios passed with zero failed or skipped in 57.3 s (ports 43212 and 43213). The observation scenario exercises upload, preview, protected download and detachment. Public Edge rerun passed two cases in 7.1 s on port 43210.
 - Prisma validation, lint, typecheck, formatting and npm.cmd run build exited 0.
+
+## Revision 13
+
+- npm.cmd run test:isolated, exit 0. 40 passed, zero failed or skipped in 34.94 s with PGlite. The reconciliation fixture uses real disposable Windows file objects for missing records, checksum mismatch, untracked candidates and staged candidates. It verifies tenant denial and non-deletion. The workload fixture also checks the report catalog permission.
+- npm.cmd run test:unit, exit 0. 12 passed, zero failed or skipped in 1.69 s. The new storage test checks that opening a missing root for inspection does not create it.
+- npm.cmd run test:e2e, exit 0. Two public Edge tests passed, zero failed or skipped in 10.2 s, port 43216.
+
+- Final npm.cmd run test:isolated after migration 026, exit 0. 40 passed, zero failed or skipped in 29.15 s. Saved report settings are owner-private and reject invalid scopes and cross-tenant access.
+- Final npm.cmd run test:e2e:isolated, exit 0. Seven authenticated Edge scenarios passed with zero failed or skipped in 50.2 s, ports 43220 and 43221. The administrator scenario exercises read-only reconciliation and persisted report settings after reload.
+- Prisma validation, lint, typecheck, format check and npm.cmd run build exited 0.

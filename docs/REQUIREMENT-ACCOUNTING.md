@@ -1,21 +1,29 @@
 # Requirement accounting
 
-Derived from the matrix. Dimension PASS counts use exact PASS values. Legacy narrative evidence and row-level VERIFIED or IMPLEMENTED values do not count as dimension PASS. No rows are excluded. Rows are grouped under their recorded phase labels.
+Each dimension shows PASS / PARTIAL / PENDING / BLOCKED / NOT APPLICABLE. PASS percentage uses applicable rows for that dimension. The traceability matrix preserves the original notes and evidence.
 
-| Phase | Total | Applicable | Implementation PASS | Verification PASS | Integration PASS | Partial | Pending | Blocked | Other row status |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 00 | 11 | 11 | 0 (0%) | 0 (0%) | 0 (0%) | 7 | 0 | 0 | 4 |
-| 01 | 12 | 12 | 0 (0%) | 0 (0%) | 0 (0%) | 9 | 3 | 0 | 0 |
-| 02 | 10 | 10 | 0 (0%) | 0 (0%) | 0 (0%) | 6 | 3 | 1 | 0 |
-| 03 | 10 | 10 | 0 (0%) | 0 (0%) | 0 (0%) | 5 | 5 | 0 | 0 |
-| 04 | 17 | 17 | 0 (0%) | 0 (0%) | 0 (0%) | 12 | 5 | 0 | 0 |
-| 05 | 8 | 8 | 0 (0%) | 0 (0%) | 0 (0%) | 6 | 2 | 0 | 0 |
-| 06 | 8 | 8 | 0 (0%) | 0 (0%) | 0 (0%) | 3 | 5 | 0 | 0 |
-| 07 | 7 | 7 | 0 (0%) | 0 (0%) | 0 (0%) | 3 | 4 | 0 | 0 |
-| 08 | 12 | 12 | 0 (0%) | 0 (0%) | 0 (0%) | 9 | 3 | 0 | 0 |
-| 09 | 9 | 9 | 0 (0%) | 0 (0%) | 0 (0%) | 8 | 1 | 0 | 0 |
-| 10 | 10 | 10 | 0 (0%) | 0 (0%) | 0 (0%) | 6 | 4 | 0 | 0 |
-| 11 | 9 | 9 | 0 (0%) | 0 (0%) | 0 (0%) | 0 | 9 | 0 | 0 |
-| 12 | 8 | 8 | 0 (0%) | 0 (0%) | 0 (0%) | 0 | 8 | 0 | 0 |
-| All | 58 | 58 | 0 (0%) | 0 (0%) | 0 (0%) | 2 | 54 | 0 | 2 |
-| Overall | 189 | 189 | 0 (0%) | 0 (0%) | 0 (0%) | 76 | 106 | 1 | 6 |
+The three explicitly reviewed entries are documentary baseline obligations with no integration or runtime operation. Other historical evidence is credited conservatively. Native and live prerequisites remain separate from implementation.
+
+| Phase | Rows | Implementation | Verification | Integration | Runtime |
+|---|---:|---|---|---|---|
+| 00 | 11 | 3 / 8 / 0 / 0 / 0 (27.27%) | 2 / 7 / 2 / 0 / 0 (18.18%) | 0 / 0 / 8 / 0 / 3 (0.00%) | 0 / 0 / 5 / 3 / 3 (0.00%) |
+| 01 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 0 / 12 / 0 / 0 (0.00%) | 0 / 0 / 5 / 7 / 0 (0.00%) |
+| 02 | 10 | 0 / 6 / 4 / 0 / 0 (0.00%) | 0 / 6 / 4 / 0 / 0 (0.00%) | 0 / 0 / 9 / 1 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
+| 03 | 10 | 0 / 5 / 5 / 0 / 0 (0.00%) | 0 / 5 / 5 / 0 / 0 (0.00%) | 0 / 0 / 10 / 0 / 0 (0.00%) | 0 / 0 / 5 / 5 / 0 (0.00%) |
+| 04 | 17 | 0 / 12 / 5 / 0 / 0 (0.00%) | 0 / 12 / 5 / 0 / 0 (0.00%) | 0 / 0 / 17 / 0 / 0 (0.00%) | 0 / 0 / 9 / 8 / 0 (0.00%) |
+| 05 | 8 | 0 / 6 / 2 / 0 / 0 (0.00%) | 0 / 6 / 2 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 2 / 6 / 0 (0.00%) |
+| 06 | 8 | 0 / 3 / 5 / 0 / 0 (0.00%) | 0 / 3 / 5 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 5 / 3 / 0 (0.00%) |
+| 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 0 / 7 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
+| 08 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 0 / 12 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
+| 09 | 9 | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) | 0 / 0 / 1 / 8 / 0 (0.00%) |
+| 10 | 10 | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 0 / 10 / 0 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
+| 11 | 9 | 0 / 0 / 9 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
+| 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
+| All | 58 | 0 / 4 / 54 / 0 / 0 (0.00%) | 0 / 3 / 55 / 0 / 0 (0.00%) | 0 / 0 / 58 / 0 / 0 (0.00%) | 0 / 0 / 58 / 0 / 0 (0.00%) |
+| Overall | 189 | 3 / 80 / 106 / 0 / 0 (1.59%) | 2 / 78 / 109 / 0 / 0 (1.06%) | 0 / 0 / 185 / 1 / 3 (0.00%) | 0 / 0 / 122 / 64 / 3 (0.00%) |
+
+## Explicit PASS evidence
+
+- KAV-02-001 — Baseline 0da1fde and inventory in IMPLEMENTATION-STATUS.md.
+- KAV-02-004 — ARCHITECTURE.md records assumptions and unresolved infrastructure.
+- KAV-02-005 — Git ancestry from baseline 0da1fde to application checkpoints.

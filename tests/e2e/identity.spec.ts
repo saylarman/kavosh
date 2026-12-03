@@ -57,6 +57,30 @@ test("an authenticated administrator manages teams, organizations and roles in t
       page.getByRole("button", { name: "خروج", exact: true }),
     ).toBeVisible();
     await page.goto("/management");
+    const initialOrganization = await db.organization.findUniqueOrThrow({
+      where: { slug: id },
+    });
+    await page.goto("/reports/" + initialOrganization.id);
+    await page.getByRole("button", { name: "نمایش گزارش" }).click();
+    await expect(page.getByText("سررسید گذشته", { exact: true })).toBeVisible();
+    await page
+      .getByLabel("نام گزارش", { exact: true })
+      .fill("تنظیمات آزمایشی گزارش");
+    await page.getByRole("button", { name: "ذخیرهٔ تنظیمات گزارش" }).click();
+    await expect(
+      page.getByRole("button", { name: "تنظیمات آزمایشی گزارش", exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await page
+      .getByRole("button", { name: "تنظیمات آزمایشی گزارش", exact: true })
+      .click();
+    await expect(page.getByText("سررسید گذشته", { exact: true })).toBeVisible();
+    await page.goto("/storage/" + initialOrganization.id);
+    await page.getByRole("button", { name: "اجرای بررسی خواندنی" }).click();
+    await expect(
+      page.getByText("رکورد فایلی ثبت نشده است.", { exact: true }),
+    ).toBeVisible();
+    await page.goto("/management");
     const team = "تیم آزمایشی " + id;
     await page.getByLabel("نام تیم").fill(team);
     await page.getByRole("button", { name: "ایجاد تیم" }).click();

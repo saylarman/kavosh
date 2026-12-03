@@ -1,5 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
-import { link, lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
+import {
+  link,
+  lstat,
+  mkdir,
+  open,
+  opendir,
+  realpath,
+  unlink,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u;
@@ -43,6 +51,16 @@ export class FilesystemStorage implements ObjectStorage {
     await mkdir(directory, { recursive: true, mode: 0o700 });
     if ((await lstat(directory)).isSymbolicLink())
       throw new Error("Storage root cannot be a link");
+    return new FilesystemStorage(await realpath(directory), maxBytes);
+  }
+
+  static async inspect(root: string, maxBytes: number) {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
+      throw new RangeError("Invalid file size limit");
+    const directory = resolve(root);
+    const target = await lstat(directory);
+    if (!target.isDirectory() || target.isSymbolicLink())
+      throw new Error("Invalid storage root");
     return new FilesystemStorage(await realpath(directory), maxBytes);
   }
 
@@ -125,6 +143,37 @@ export class FilesystemStorage implements ObjectStorage {
     } finally {
       await handle.close();
     }
+  }
+
+  async inventory(organizationId: string, limit: number) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+      throw new RangeError("Invalid inventory limit");
+    const keys: string[] = [];
+    let scanned = 0;
+    try {
+      const directory = await opendir(await this.directory(organizationId));
+      for await (const entry of directory) {
+        if (scanned === limit) return { keys, truncated: true };
+        scanned++;
+        if (
+          entry.isFile() &&
+          !entry.isSymbolicLink() &&
+          (uuid.test(entry.name) ||
+            (entry.name.endsWith(".pending") &&
+              uuid.test(entry.name.slice(0, -8))))
+        )
+          keys.push(entry.name);
+      }
+    } catch (error) {
+      if (!(
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ))
+        throw error;
+    }
+    return { keys, truncated: false };
   }
 
   async delete(organizationId: string, key: string) {

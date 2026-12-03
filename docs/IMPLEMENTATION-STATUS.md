@@ -101,3 +101,9 @@ Phase 09 remains PARTIAL. Case owners assign eligible teams with a reason and gu
 The review board also shows authorization-scoped task workload over 7, 30 and 90 days. Team scope only includes tasks the current viewer may read. Organization-wide and platform metrics remain pending.
 
 Case owners who created an image can detach it from an open case. Evidence lists and existing grants immediately exclude detached records. File bytes remain stored pending a reconciliation and retention workflow.
+
+## Revision 13
+
+Four-dimensional accounting is generated from all 189 matrix rows with documentary PASS evidence reviewed separately. Storage reconciliation and file redemption share case and provenance authorization. A bounded read-only scan reports missing and inconsistent records and aggregate untracked or staged candidates. A single authorized workload report has a real Persian preview. Deletion, retention, saved reports, schedules and XLSX/PDF artifacts remain open.
+
+Saved workload reports now persist the allow-listed scope and period without storing a generated dataset. Configurations are owner-private and audited on creation.

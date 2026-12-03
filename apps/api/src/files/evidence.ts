@@ -19,7 +19,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { FilesystemStorage } from "../../../../packages/storage/filesystem";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
-import { authorizedSource } from "../intelligence/ranking";
+import { evidenceResourceScope, fileProvenance } from "./policy";
 import { caseScope } from "../review/cases";
 
 const metadata = {
@@ -39,21 +39,11 @@ function operation(value: string): Operation {
   return value;
 }
 
-// File authorization composes the owning domain grant and independent evidence provenance.
-function provenance(organizationId: string, userId: string) {
-  return {
-    organizationId,
-    version: { content: { source: authorizedSource(organizationId, userId) } },
-  };
-}
-
 function fileScope(organizationId: string, caseId: string, userId: string) {
   return {
-    organizationId,
+    ...evidenceResourceScope(organizationId, userId),
     caseId,
     detachedAt: null,
-    reviewCase: caseScope(organizationId, userId, true),
-    observation: provenance(organizationId, userId),
   };
 }
 
@@ -113,7 +103,7 @@ export class EvidenceFilesController {
       ...caseScope(org, userId),
       status: { notIn: ["CLOSED", "ARCHIVED"] },
     };
-    const source = { id: observationId, ...provenance(org, userId) };
+    const source = { id: observationId, ...fileProvenance(org, userId) };
     if (
       !(await this.db.reviewCase.findFirst({
         where: resource,

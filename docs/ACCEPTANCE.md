@@ -215,3 +215,5 @@ Verify GET/PUT intelligence/budget as a tenant administrator and deny ordinary m
 Revision 11 local review acceptance validates assigned team membership independently of observation and connection access, a read-only team grant, and audited owner team changes. Observation evidence is a reference accessed through the existing observation authorization. Binary attachment and expiring grant acceptance remain pending.
 
 Verify case and observation permissions independently for evidence upload and redemption. Verify one-use grants, operation binding, expiry and source-access revocation. Current browser acceptance covers PNG upload, preview and download. Retention, orphan reconciliation and native storage recovery remain open.
+
+Read-only storage reconciliation must not create missing directories or delete files. Test missing and corrupt files, orphan candidates, staged candidates and cross-tenant access denial. Verify authorized report preview separately from XLSX/PDF generation and download acceptance.

@@ -7,6 +7,7 @@ datasource db {
 }
 
 model Organization {
+  savedWorkloadReports SavedWorkloadReport[]
   id          String       @id @default(uuid()) @db.Uuid
   slug        String       @unique
   name        String
@@ -41,6 +42,7 @@ model Team {
 }
 
 model User {
+  savedWorkloadReports SavedWorkloadReport[]
   protectedFiles ProtectedFile[]
   reviewTeamAssignments ReviewTeamAssignment[]
   reviewObservationEvidence ReviewObservationEvidence[]
@@ -600,4 +602,16 @@ model ProtectedFileGrant {
   expiresAt DateTime @db.Timestamptz(3)
   usedAt DateTime? @db.Timestamptz(3)
   file ProtectedFile @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+}
+model SavedWorkloadReport {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  name String @db.VarChar(120)
+  scope String
+  days Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@index([organizationId, ownerId, createdAt])
 }

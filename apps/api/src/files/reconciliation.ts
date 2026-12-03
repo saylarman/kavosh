@@ -1,0 +1,113 @@
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  Header,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Req,
+  ServiceUnavailableException,
+} from "@nestjs/common";
+import type { Request } from "express";
+import { FilesystemStorage } from "../../../../packages/storage/filesystem";
+import { Database } from "../identity/database";
+import { organizationMembership } from "../identity/organizations";
+import { evidenceResourceScope } from "./policy";
+import { SessionAccess } from "../identity/session-access";
+
+@Controller("organizations/:organizationId/storage/reconciliation")
+export class StorageReconciliationController {
+  constructor(
+    @Inject(Database) private readonly db: Database,
+    @Inject(SessionAccess) private readonly access: SessionAccess,
+  ) {}
+
+  @Get()
+  @Header("Cache-Control", "no-store")
+  async inspect(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Query("after", new ParseUUIDPipe({ optional: true }))
+    after: string | undefined,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    if (
+      !(await this.db.membership.findFirst({
+        where: {
+          organizationId,
+          ...organizationMembership(userId, "workspace.manage"),
+        },
+        select: { userId: true },
+      }))
+    )
+      throw new ForbiddenException();
+    const root = process.env.KAVOSH_STORAGE_ROOT;
+    const maximum = Number(
+      process.env.KAVOSH_STORAGE_MAX_BYTES ?? 5 * 1024 * 1024,
+    );
+    if (!root || !Number.isSafeInteger(maximum) || maximum < 1)
+      throw new ServiceUnavailableException();
+    const storage = await FilesystemStorage.inspect(
+      root,
+      Math.min(maximum, 5 * 1024 * 1024),
+    ).catch(() => {
+      throw new ServiceUnavailableException();
+    });
+    const page = await this.db.protectedFile.findMany({
+      where: {
+        ...evidenceResourceScope(organizationId, userId),
+        ...(after ? { id: { gt: after } } : {}),
+      },
+      orderBy: { id: "asc" },
+      take: 21,
+      select: {
+        id: true,
+        storageKey: true,
+        mime: true,
+        bytes: true,
+        checksum: true,
+        detachedAt: true,
+      },
+    });
+    const files = [];
+    for (const row of page.slice(0, 20)) {
+      let state = "OK";
+      try {
+        if (row.mime !== "image/png" && row.mime !== "image/jpeg")
+          throw new Error("Unsupported type");
+        await storage.read(organizationId, {
+          key: row.storageKey,
+          mime: row.mime,
+          bytes: row.bytes,
+          checksum: row.checksum,
+        });
+      } catch (error) {
+        state =
+          error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === "ENOENT"
+            ? "MISSING"
+            : "INCONSISTENT";
+      }
+      files.push({ id: row.id, state, detached: row.detachedAt !== null });
+    }
+    let inventory = null;
+    if (!after) {
+      const { keys, truncated } = await storage.inventory(organizationId, 250);
+      const objects = keys.filter((key) => !key.endsWith(".pending"));
+      const tracked = await this.db.protectedFile.count({
+        where: { organizationId, storageKey: { in: objects } },
+      });
+      inventory = {
+        scannedObjects: objects.length,
+        untrackedCandidates: objects.length - tracked,
+        stagedCandidates: keys.length - objects.length,
+        truncated,
+      };
+    }
+    return { files, inventory, next: page.length > 20 ? page[19].id : null };
+  }
+}

@@ -1,0 +1,182 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+
+type Report = { id: string; scopes: string[]; days: number[] };
+type Saved = { id: string; name: string; scope: string; days: number };
+type Workload = {
+  days: number;
+  active: number;
+  completed: number;
+  overdue: number;
+};
+const scopes: Record<string, string> = {
+  mine: "شخصی",
+  team: "تیمی",
+  all: "همهٔ پرونده‌های مجاز",
+};
+
+export function ReportCatalog({ organizationId }: { organizationId: string }) {
+  const path =
+    "/api/v1/organizations/" +
+    encodeURIComponent(organizationId) +
+    "/review-cases";
+  const [catalog, setCatalog] = useState<Report[]>();
+  const [saved, setSaved] = useState<Saved[]>([]);
+  const [result, setResult] = useState<Workload>();
+  const [error, setError] = useState(false);
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(path + "/reports", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (reply) => {
+        if (!reply.ok) throw new Error();
+        const items = await reply.json();
+        if (!controller.signal.aborted) setCatalog(items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
+    void fetch(path + "/reports/saved", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (reply) => {
+        if (!reply.ok) throw new Error();
+        const list = await reply.json();
+        if (!controller.signal.aborted) setSaved(list);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
+    return () => controller.abort();
+  }, [path]);
+  async function save(form: HTMLFormElement) {
+    const values = new FormData(form);
+    const name = String(values.get("name") ?? "").trim();
+    if (!name) return;
+    setPending(true);
+    setError(false);
+    try {
+      const reply = await fetch(path + "/reports/saved", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name,
+          scope: values.get("scope"),
+          days: Number(values.get("days")),
+        }),
+      });
+      if (!reply.ok) throw new Error();
+      const item = await reply.json();
+      setSaved((current) => [item, ...current]);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function load(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    void preview(String(values.get("scope")), Number(values.get("days")));
+  }
+
+  async function preview(scope: string, days: number) {
+    const query = new URLSearchParams({ scope, days: String(days) });
+    setPending(true);
+    setError(false);
+    setResult(undefined);
+    try {
+      const reply = await fetch(path + "/workload?" + query, {
+        cache: "no-store",
+      });
+      if (!reply.ok) throw new Error();
+      setResult(await reply.json());
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <main>
+      <h1>گزارش‌ها</h1>
+      {error && <p role="alert">دریافت گزارش ممکن نشد.</p>}
+      {!catalog && !error && <p role="status">در حال دریافت فهرست گزارش‌ها…</p>}
+      {catalog?.map((report) => (
+        <section key={report.id}>
+          <h2>حجم کار بازبینی</h2>
+          <form onSubmit={load}>
+            <label>
+              محدودهٔ گزارش{" "}
+              <select name="scope">
+                {report.scopes.map((scope) => (
+                  <option key={scope} value={scope}>
+                    {scopes[scope]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              بازهٔ ایجاد وظیفه{" "}
+              <select name="days">
+                {report.days.map((days) => (
+                  <option key={days} value={days}>
+                    {days.toLocaleString("fa-IR")} روز
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button disabled={pending}>نمایش گزارش</button>
+            <label>
+              نام گزارش <input name="name" maxLength={120} />
+            </label>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={(event) => {
+                const form = event.currentTarget.form;
+                if (form) void save(form);
+              }}
+            >
+              ذخیرهٔ تنظیمات گزارش
+            </button>
+          </form>
+        </section>
+      ))}
+      {saved.length > 0 && (
+        <section>
+          <h2>گزارش‌های ذخیره‌شده</h2>
+          <ul>
+            {saved.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void preview(item.scope, item.days)}
+                >
+                  {item.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {result && (
+        <dl aria-label="نتیجهٔ گزارش">
+          <dt>باز</dt>
+          <dd>{result.active.toLocaleString("fa-IR")}</dd>
+          <dt>تکمیل‌شده</dt>
+          <dd>{result.completed.toLocaleString("fa-IR")}</dd>
+          <dt>سررسید گذشته</dt>
+          <dd>{result.overdue.toLocaleString("fa-IR")}</dd>
+        </dl>
+      )}
+    </main>
+  );
+}

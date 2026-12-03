@@ -52,6 +52,19 @@ class NewCase {
   @IsUUID()
   observationId?: string;
 }
+class SavedWorkloadInput {
+  @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
+  @IsString()
+  @Length(1, 120)
+  name!: string;
+
+  @IsIn(["mine", "team", "all"])
+  scope!: string;
+
+  @IsIn([7, 30, 90])
+  days!: number;
+}
+
 class NewTask {
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
@@ -215,6 +228,68 @@ export class ReviewCasesController {
       byStatus,
       total: groups.reduce((total, row) => total + row._count._all, 0),
     };
+  }
+
+  @Get("reports")
+  @Header("Cache-Control", "no-store")
+  async reportCatalog(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.verifyMembership(this.db, organizationId, userId);
+    return [
+      { id: "workload", scopes: ["mine", "team", "all"], days: [7, 30, 90] },
+    ];
+  }
+
+  @Get("reports/saved")
+  @Header("Cache-Control", "no-store")
+  async savedReports(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.verifyMembership(this.db, organizationId, userId);
+    return this.db.savedWorkloadReport.findMany({
+      where: { organizationId, ownerId: userId },
+      select: { id: true, name: true, scope: true, days: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+  }
+
+  @Post("reports/saved")
+  async saveReport(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+    @Body() input: SavedWorkloadInput,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(async (tx) => {
+      await this.verifyMembership(tx, organizationId, userId);
+      const row = await tx.savedWorkloadReport.create({
+        data: {
+          organizationId,
+          ownerId: userId,
+          name: input.name,
+          scope: input.scope,
+          days: input.days,
+        },
+        select: { id: true, name: true, scope: true, days: true },
+      });
+      await this.audit(
+        tx,
+        request,
+        organizationId,
+        userId,
+        row.id,
+        "reports.workload_saved",
+        "savedWorkloadReport",
+      );
+      return row;
+    });
   }
 
   @Get("workload")

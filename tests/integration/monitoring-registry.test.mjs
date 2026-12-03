@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HttpException } from "@nestjs/common";
@@ -484,6 +484,45 @@ test(
         await reviewTest.test(
           "workload aggregates only currently visible tasks",
           async () => {
+            const catalog = "/review-cases/reports";
+            assert.deepEqual(await (await local(1, catalog)).json(), [
+              {
+                id: "workload",
+                scopes: ["mine", "team", "all"],
+                days: [7, 30, 90],
+              },
+            ]);
+            assert.equal(
+              (await request(0, catalog, "GET", undefined, unrelated.id))
+                .status,
+              403,
+            );
+            const saved = "/review-cases/reports/saved";
+            const configuration = {
+              name: "Synthetic workload",
+              scope: "mine",
+              days: 7,
+            };
+            const created = await local(1, saved, "POST", configuration);
+            assert.equal(created.status, 201);
+            const definition = await created.json();
+            assert.deepEqual(await (await local(1, saved)).json(), [
+              definition,
+            ]);
+            assert.deepEqual(await (await local(0, saved)).json(), []);
+            assert.equal(
+              (
+                await local(1, saved, "POST", {
+                  ...configuration,
+                  scope: "global",
+                })
+              ).status,
+              400,
+            );
+            assert.equal(
+              (await request(1, saved, "GET", undefined, unrelated.id)).status,
+              403,
+            );
             const workload = "/review-cases/workload?scope=all&days=7";
             assert.deepEqual(await (await local(0, workload)).json(), {
               days: 7,
@@ -1927,6 +1966,88 @@ test(
             assert.equal((await (await request(1, filePath)).json()).length, 1);
             revokedSecret = (await (await request(1, grantPath, "POST")).json())
               .secret;
+          },
+        );
+        await scopeTest.test(
+          "storage reconciliation is read-only and isolates tenant administration",
+          async () => {
+            const endpoint = "/storage/reconciliation";
+            assert.equal((await request(1, endpoint)).status, 403);
+            const administrator = await db.role.findFirstOrThrow({
+              where: {
+                organizationId: organization.id,
+                name: "AI fixture administrator",
+              },
+            });
+            const key = {
+              organizationId_userId: {
+                organizationId: organization.id,
+                userId: users[0].id,
+              },
+            };
+            const current = await db.membership.findUniqueOrThrow({
+              where: key,
+            });
+            await db.membership.update({
+              where: key,
+              data: { roleId: administrator.id },
+            });
+            try {
+              const row = await db.protectedFile.findUniqueOrThrow({
+                where: { id: fileId },
+              });
+              const missing = await db.protectedFile.create({
+                data: { ...row, id: randomUUID(), storageKey: randomUUID() },
+              });
+              const corrupt = await db.protectedFile.findFirstOrThrow({
+                where: { caseId: sourceCase.id, detachedAt: { not: null } },
+              });
+              await writeFile(
+                join(filesRoot, organization.id, corrupt.storageKey),
+                Buffer.alloc(corrupt.bytes, 1),
+              );
+              const orphan = randomUUID();
+              await writeFile(join(filesRoot, organization.id, orphan), png);
+              await writeFile(
+                join(filesRoot, organization.id, randomUUID() + ".pending"),
+                png,
+              );
+              const response = await request(0, endpoint);
+              assert.equal(response.status, 200);
+              const result = await response.json();
+              assert.ok(
+                result.files.some(
+                  ({ id, state }) => id === missing.id && state === "MISSING",
+                ),
+              );
+              assert.ok(
+                result.files.some(
+                  ({ id, state }) =>
+                    id === corrupt.id && state === "INCONSISTENT",
+                ),
+              );
+              assert.deepEqual(result.inventory, {
+                scannedObjects: 3,
+                untrackedCandidates: 1,
+                stagedCandidates: 1,
+                truncated: false,
+              });
+              assert.equal(
+                (await request(0, endpoint, "GET", undefined, unrelated.id))
+                  .status,
+                403,
+              );
+              assert.equal(
+                (await (await request(0, endpoint)).json()).inventory
+                  .untrackedCandidates,
+                1,
+              );
+            } finally {
+              await db.membership.update({
+                where: key,
+                data: { roleId: current.roleId },
+              });
+            }
           },
         );
         const url = "/sources/" + source.id;

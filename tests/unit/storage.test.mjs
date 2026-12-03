@@ -41,3 +41,13 @@ test("native storage persists, verifies integrity and isolates organizations", a
   await restarted.delete(organization, file.key);
   await assert.rejects(restarted.read(organization, file), { code: "ENOENT" });
 });
+
+test("read-only storage inspection does not create missing directories", async () => {
+  const missing = join(tmpdir(), "kavosh-missing-" + randomUUID());
+  await assert.rejects(FilesystemStorage.inspect(missing, 128), {
+    code: "ENOENT",
+  });
+  await assert.rejects(FilesystemStorage.inspect(missing, 128), {
+    code: "ENOENT",
+  });
+});

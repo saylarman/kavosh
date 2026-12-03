@@ -96,3 +96,7 @@ Team case access adds an explicit current membership branch beside owner and ind
 Protected evidence stores opaque native keys and separate case and observation references. Every metadata projection and grant redemption composes the existing case scope and provenance source/connection ACL. Files are staged and verified by the storage adapter. Grants carry a digest, actor, file, operation, used marker and minute expiry. Failed database writes are compensated only when absence is confirmed.
 
 Detachment is a version-independent guarded file lifecycle transition. It leaves the object and audit history available for future retention processing, and denies prior grants through the current file scope.
+
+Storage reconciliation inspects an existing root without creating directories. It scans at most 250 tenant-directory entries and checks at most 20 authorized file records per page. Untracked objects are candidates because a write may be in flight. File-level findings apply the review source/connection predicate and omit names, keys and content.
+
+Workload reports use a creation-time cohort from now minus the selected 7, 30 or 90 days through now. Open and completed counts reflect current completion state for that cohort. Overdue is the open subset with a due date before the current UTC day. Task visibility is checked before all three counts.

@@ -24,3 +24,7 @@ Manual Claude inference now has a fixture-verified worker path. Live Redis and C
 Revision 11 adds read-only team assignment, reason history, scoped case totals and currently authorized observation evidence. File evidence, comparative reports, exports, broader collaborative permissions and runtime acceptance are open.
 
 Revision 12 adds protected PNG/JPEG evidence, owner task metadata editing and inbox navigation. Broader file derivatives and lifecycle, physical deletion after detachment, orphan reconciliation, delegated review, dashboards and report exports remain open.
+
+Revision 13 leaves physical deletion, reconciliation jobs and complete collaborative review open. The next reporting slice is a saved workload definition with guarded requester execution, followed by artifact generation and grant redemption.
+
+Saved workload configuration is available. The next reporting slice is a guarded durable run and protected file resource binding before XLSX/PDF export.
