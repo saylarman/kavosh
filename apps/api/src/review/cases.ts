@@ -231,7 +231,7 @@ async function verifyMembership(
 }
 
 export async function queryWorkload(
-  db: Database,
+  db: Prisma.TransactionClient,
   organizationId: string,
   userId: string,
   scope: unknown,
@@ -302,7 +302,7 @@ export async function queryWorkload(
     }
     return { days, active, completed, overdue, provenance: hash.digest("hex") };
   }
-  const [active, completed, overdue] = await db.$transaction([
+  const counts = [
     db.reviewTask.count({ where: { ...tasks, completedAt: null } }),
     db.reviewTask.count({
       where: { ...tasks, completedAt: { not: null } },
@@ -310,7 +310,11 @@ export async function queryWorkload(
     db.reviewTask.count({
       where: { ...tasks, completedAt: null, dueAt: { lt: today } },
     }),
-  ]);
+  ] as const;
+  const [active, completed, overdue] =
+    "$transaction" in db && db instanceof Database
+      ? await db.$transaction([...counts])
+      : await Promise.all(counts);
   return { days, active, completed, overdue };
 }
 

@@ -70,6 +70,7 @@ export class StorageReconciliationController {
         bytes: true,
         checksum: true,
         detachedAt: true,
+        deletion: { select: { state: true } },
         holds: {
           where: { release: { is: null } },
           select: { id: true },
@@ -90,13 +91,16 @@ export class StorageReconciliationController {
           bytes: row.bytes,
           checksum: row.checksum,
         });
+        if (row.deletion?.state === "DELETED") state = "INCONSISTENT";
       } catch (error) {
         state =
           error &&
           typeof error === "object" &&
           "code" in error &&
           error.code === "ENOENT"
-            ? "MISSING"
+            ? row.deletion?.state === "DELETED"
+              ? "DELETED"
+              : "MISSING"
             : "INCONSISTENT";
       }
       const historicalPolicy = row.detachedAt
@@ -110,6 +114,7 @@ export class StorageReconciliationController {
         id: row.id,
         state,
         detached: row.detachedAt !== null,
+        detachedAt: row.detachedAt,
         retention: evidenceRetentionWindow(
           row.detachedAt,
           row.holds.length > 0,

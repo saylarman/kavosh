@@ -1,0 +1,95 @@
+import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+import { hashPassword } from "../../apps/api/src/identity/credentials";
+
+test("queued Persian and English PDF reports survive reload and download through the protected route", async ({
+  page,
+}) => {
+  test.setTimeout(120000);
+  const connectionString = process.env.KAVOSH_TEST_DATABASE_URL;
+  expect(connectionString).toBeTruthy();
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString }),
+  });
+  const key = randomUUID();
+  const email = key + "@example.invalid";
+  const password = "Synthetic report browser " + key;
+  const browserErrors: string[] = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  page.on("console", (message) => {
+    if (
+      /Encountered two children with the same key|Each child in a list should have a unique|Hydration failed/u.test(
+        message.text(),
+      )
+    )
+      browserErrors.push(message.text());
+  });
+  try {
+    const user = await prisma.user.create({
+      data: {
+        email,
+        passwordHash: await hashPassword(password),
+        verifiedAt: new Date(),
+      },
+    });
+    const org = await prisma.organization.create({
+      data: { slug: key, name: "فضای گزارش مرورگر" },
+    });
+    const role = await prisma.role.create({
+      data: { organizationId: org.id, name: "Reviewer" },
+    });
+    await prisma.membership.create({
+      data: { organizationId: org.id, userId: user.id, roleId: role.id },
+    });
+    await page.goto("/sessions");
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(password);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    await page.goto("/reports/" + org.id);
+    const {
+      runWorkloadExecution,
+    } = require("../../dist/apps/api/src/reports/workload-execution.js");
+    for (const locale of ["fa", "en"]) {
+      await page.getByLabel("زبان فایل").selectOption(locale);
+      await page.getByLabel("قالب اجرای پس‌زمینه").selectOption("pdf");
+      await page.getByRole("button", { name: "درخواست اجرای گزارش" }).click();
+      const history = page
+        .getByRole("heading", { name: "تاریخچهٔ اجرای گزارش" })
+        .locator("..");
+      await expect(history.getByText("در صف", { exact: false })).toBeVisible();
+      const job = await prisma.workloadExecution.findFirstOrThrow({
+        where: {
+          organizationId: org.id,
+          ownerId: user.id,
+          format: "pdf",
+          locale,
+        },
+      });
+      await runWorkloadExecution(prisma, job.id, job.generation);
+      await page.reload();
+      await expect(history.getByText("آماده", { exact: false })).toHaveCount(
+        locale === "fa" ? 1 : 2,
+      );
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "دریافت فایل PDF" }).first().click(),
+      ]);
+      expect(download.suggestedFilename()).toBe("workload.pdf");
+      const file = await download.path();
+      expect(
+        Buffer.from(await readFile(file!))
+          .subarray(0, 5)
+          .toString(),
+      ).toBe("%PDF-");
+    }
+    expect(browserErrors).toEqual([]);
+  } finally {
+    await prisma.$disconnect();
+  }
+});

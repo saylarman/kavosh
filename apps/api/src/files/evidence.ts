@@ -26,6 +26,7 @@ import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { evidenceResourceScope, fileProvenance } from "./policy";
 import { caseScope } from "../review/cases";
+import { lockEvidence } from "./coordination";
 
 const metadata = {
   id: true,
@@ -200,6 +201,7 @@ export class EvidenceFilesController {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
     return this.db.$transaction(async (tx) => {
+      await lockEvidence(tx, org, fileId);
       const changed = await tx.protectedFile.updateMany({
         where: {
           id: fileId,

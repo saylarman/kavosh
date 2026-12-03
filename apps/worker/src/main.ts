@@ -1,4 +1,8 @@
 import { dispatchAnalysis, runAnalysis } from "../../api/src/intelligence/runs";
+import {
+  dispatchWorkloadExecutions,
+  runWorkloadExecution,
+} from "../../api/src/reports/workload-execution";
 import { Queue, Worker } from "bullmq";
 import { readRedisConnection } from "../../../packages/config/redis";
 import { Database } from "../../api/src/identity/database";
@@ -22,6 +26,11 @@ const attempts = 5;
 const worker = new Worker(
   "kavosh",
   async (job) => {
+    if (job.name === "generate-workload-report") {
+      const match = /^([0-9a-f-]{36})-([0-9]{1,10})$/u.exec(job.id ?? "");
+      if (!match) throw new Error("Invalid report job");
+      return runWorkloadExecution(db, match[1], Number(match[2]));
+    }
     if (job.name === "analyze-observation") {
       const match = /^([0-9a-f-]{36})-([0-2])$/u.exec(job.id ?? "");
       if (!match) throw new Error("Invalid analysis job");
@@ -70,6 +79,17 @@ let running: Promise<void> | undefined;
 function poll() {
   if (running) return;
   running = Promise.allSettled([
+    dispatchWorkloadExecutions(db, (id, generation) =>
+      queue.add(
+        "generate-workload-report",
+        {},
+        {
+          jobId: id + "-" + generation,
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      ),
+    ),
     dispatchAnalysis(db, (id, generation) =>
       queue.add(
         "analyze-observation",

@@ -42,6 +42,7 @@ const metadata = {
   scope: true,
   days: true,
   createdAt: true,
+  format: true,
 } as const;
 const expiry = 24 * 60 * 60_000;
 function historyEntry<T extends { createdAt: Date }>(row: T, now: Date) {
@@ -151,6 +152,7 @@ export class WorkloadExportController {
         days: true,
         snapshot: true,
         createdAt: true,
+        format: true,
       },
     });
     if (!row) throw new NotFoundException();
@@ -205,7 +207,7 @@ export class WorkloadExportController {
         data: {
           organizationId: org,
           actorId: userId,
-          action: "reports.workload_xlsx_grant_issued",
+          action: "reports.workload_" + report.format + "_grant_issued",
           objectType: "workloadExport",
           objectId: id,
           correlationId: String(req.res?.getHeader("x-correlation-id")),
@@ -230,7 +232,7 @@ export class WorkloadExportController {
     await this.permitted(org, id, userId);
     const item = await this.db.workloadExport.findFirstOrThrow({
       where: { id, organizationId: org, ownerId: userId },
-      select: { artifact: true, checksum: true },
+      select: { artifact: true, checksum: true, format: true },
     });
     const recorded = Buffer.from(item.checksum, "hex");
     if (
@@ -261,19 +263,23 @@ export class WorkloadExportController {
         data: {
           organizationId: org,
           actorId: userId,
-          action: "reports.workload_xlsx_downloaded",
+          action: "reports.workload_" + item.format + "_downloaded",
           objectType: "workloadExport",
           objectId: id,
           correlationId: String(req.res?.getHeader("x-correlation-id")),
         },
       });
     });
+    const pdf = item.format === "pdf";
     res.set({
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Type":
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": 'attachment; filename="workload.xlsx"',
+      "Content-Type": pdf
+        ? "application/pdf"
+        : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": pdf
+        ? 'attachment; filename="workload.pdf"'
+        : 'attachment; filename="workload.xlsx"',
     });
     res.status(200).send(Buffer.from(item.artifact));
   }

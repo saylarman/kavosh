@@ -4,16 +4,16 @@ import { useState } from "react";
 
 type Job = {
   id: string;
-  source: string;
-  sourceId: string;
+  source?: string;
+  sourceId?: string;
   status: keyof typeof text;
-  kind: "MATCH_OBSERVATION" | "COLLECT_METADATA";
+  kind: "MATCH_OBSERVATION" | "COLLECT_METADATA" | "GENERATE_WORKLOAD";
   attempts?: number;
   createdAt: string;
 };
 const text = {
-  QUEUED: "در صف گردآوری",
-  RUNNING: "در حال گردآوری",
+  QUEUED: "در صف",
+  RUNNING: "در حال اجرا",
   CANCELLED: "لغوشده",
   PENDING: "در انتظار پردازش",
   COMPLETED: "پردازش شده",
@@ -61,13 +61,21 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
         <ul>
           {results.map((job) => (
             <li key={job.id}>
-              <Link href={"/sources/" + organizationId + "/" + job.sourceId}>
-                <bdi>{job.source}</bdi>
-              </Link>{" "}
-              ·{" "}
-              {job.kind === "COLLECT_METADATA"
-                ? "گردآوری فراداده"
-                : "تطبیق مشاهده"}{" "}
+              {job.kind === "GENERATE_WORKLOAD" ? (
+                <Link href={"/reports/" + organizationId}>گزارش حجم کار</Link>
+              ) : (
+                <>
+                  <Link
+                    href={"/sources/" + organizationId + "/" + job.sourceId}
+                  >
+                    <bdi>{job.source}</bdi>
+                  </Link>{" "}
+                  ·{" "}
+                  {job.kind === "COLLECT_METADATA"
+                    ? "گردآوری فراداده"
+                    : "تطبیق مشاهده"}
+                </>
+              )}{" "}
               · {text[job.status]} ·{" "}
               {dateFormat.format(new Date(job.createdAt))} UTC
               {job.attempts !== undefined && (

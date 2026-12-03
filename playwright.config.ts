@@ -40,8 +40,13 @@ if (authenticated && !process.env.KAVOSH_CREDENTIAL_KEY) {
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  workers: authenticated ? 1 : undefined,
+  timeout: authenticated ? 60_000 : 30_000,
+  expect: { timeout: authenticated ? 12_000 : 5_000 },
   globalTeardown: authenticated ? "./tests/support/clear-mail.mjs" : undefined,
-  testMatch: authenticated ? "identity.spec.ts" : "entry.spec.ts",
+  testMatch: authenticated
+    ? ["identity.spec.ts", "report-execution.spec.ts"]
+    : "entry.spec.ts",
   use: { baseURL: url, channel: process.env.PLAYWRIGHT_BROWSER_CHANNEL },
   webServer:
     authenticated && database

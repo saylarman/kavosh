@@ -37,3 +37,8 @@ Saved workload configuration is available. The next reporting slice is a guarded
 
 - FC-01/W09-D1: case evidence now supports multiple object holds, authorized release and read-only retention window projection. Remaining criteria include additional categories, durable reconciliation and repair, shared file authorization and physical deletion with guarded failure recovery.
 - FC-02/W10-B1: expiry is enforced and surfaced in history. Durable execution, scheduled reports, PDF and retention-driven purging remain.
+## Revision 16 checkpoint
+
+- FC-01/W09-D1: durable reconciliation runs, authorized resolution of ambiguous absence, generalized references, quarantine, and native coordination acceptance remain. Automatic destructive cleanup stays disabled.
+- FC-02/W10-B1: schedules, authorized recipients, completion notification, expanded catalog, retention-driven cleanup, and native BullMQ acceptance remain. Persian visual output is readable. Extraction of Persian logical word order varies by PDF reader.
+- FC-03/W09-C1: persisted within-column card ordering, saved views, additional filters and complete collaborative permissions remain.

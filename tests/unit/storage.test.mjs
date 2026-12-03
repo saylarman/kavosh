@@ -51,3 +51,30 @@ test("read-only storage inspection does not create missing directories", async (
     code: "ENOENT",
   });
 });
+
+test("verified deletion refuses traversal, junctions and mismatched bytes", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "kavosh-delete-"));
+  context.after(() => rm(root, { force: true, recursive: true }));
+  const storage = await FilesystemStorage.create(root, 128);
+  const organization = randomUUID();
+  const linkedId = randomUUID();
+  const content = Buffer.from("%PDF-synthetic");
+  const file = await storage.put(organization, "application/pdf", content);
+  await symlink(join(root, organization), join(root, linkedId), "junction");
+
+  await assert.rejects(
+    storage.deleteVerified(linkedId, file),
+    /Invalid organization directory/,
+  );
+  await assert.rejects(
+    storage.deleteVerified(organization, { ...file, key: "../outside" }),
+    /Invalid storage key/,
+  );
+  await assert.rejects(
+    storage.deleteVerified(organization, { ...file, checksum: "incorrect" }),
+    /checksum/,
+  );
+  assert.deepEqual(await storage.read(organization, file), content);
+  assert.equal(await storage.deleteVerified(organization, file), "deleted");
+  await assert.rejects(storage.read(organization, file), { code: "ENOENT" });
+});

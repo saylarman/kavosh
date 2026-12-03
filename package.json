@@ -29,6 +29,7 @@
     "test:e2e:isolated": "npm run build:services && node tests/support/pglite.mjs browser"
   },
   "dependencies": {
+    "@fontsource/vazirmatn": "5.3.0",
     "@nestjs/common": "11.2.12",
     "@nestjs/core": "11.2.12",
     "@nestjs/platform-express": "11.2.12",
@@ -42,6 +43,7 @@
     "next": "16.4.6",
     "nodemailer": "10.6.2",
     "pg": "8.23.1",
+    "playwright-core": "1.65.1",
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",

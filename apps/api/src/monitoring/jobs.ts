@@ -26,7 +26,7 @@ export class MonitoringJobsController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    const [rows, collection] = await Promise.all([
+    const [rows, collection, reports] = await Promise.all([
       this.db.monitoringOutbox.findMany({
         where: {
           organizationId,
@@ -92,6 +92,24 @@ export class MonitoringJobsController {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 50,
       }),
+      this.db.workloadExecution.findMany({
+        where: {
+          organizationId,
+          ownerId: userId,
+          organization: { memberships: { some: { userId } } },
+        },
+        select: {
+          id: true,
+          createdAt: true,
+          finishedAt: true,
+          status: true,
+          attempts: true,
+          failureCode: true,
+          format: true,
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      }),
     ]);
     const matching = rows.map(
       ({ id, createdAt, completedAt, failedAt, observation }) => ({
@@ -110,7 +128,11 @@ export class MonitoringJobsController {
       source: source.identifier,
       sourceId: source.id,
     }));
-    return [...matching, ...collecting]
+    return [
+      ...matching,
+      ...collecting,
+      ...reports.map((row) => ({ ...row, kind: "GENERATE_WORKLOAD" })),
+    ]
       .sort(
         (a, b) =>
           b.createdAt.getTime() - a.createdAt.getTime() ||

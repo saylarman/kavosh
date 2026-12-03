@@ -30,6 +30,66 @@ test.afterEach(({ page }) => {
   ).toEqual([]);
 });
 
+test("the storage workspace displays physical deletion history after reload", async ({
+  page,
+}) => {
+  const fileId = randomUUID();
+  const organizationId = randomUUID();
+  const detachedAt = "2026-01-01T10:00:00.000Z";
+  await page.route("**/storage/reconciliation", (route) =>
+    route.fulfill({
+      json: {
+        files: [
+          {
+            id: fileId,
+            state: "DELETED",
+            detached: true,
+            detachedAt,
+            retention: {
+              state: "PERIOD_ELAPSED",
+              policyVersion: 1,
+              retainUntil: detachedAt,
+            },
+          },
+        ],
+        inventory: null,
+        next: null,
+      },
+    }),
+  );
+  await page.route("**/evidence/" + fileId + "/deletion", (route) =>
+    route.fulfill({
+      json: {
+        id: randomUUID(),
+        state: "DELETED",
+        attempts: 2,
+        completedAt: detachedAt,
+      },
+    }),
+  );
+  const seeHistory = async () => {
+    await page.getByRole("button", { name: "اجرای بررسی خواندنی" }).click();
+    await page.getByRole("button", { name: "تاریخچهٔ حذف فیزیکی" }).click();
+    const panel = page.getByRole("region", { name: "حذف فیزیکی فایل" });
+    await panel.getByRole("button", { name: "مشاهدهٔ عملیات حذف" }).click();
+    await expect(panel.getByRole("status")).toHaveText("حذف فیزیکی تأیید شد");
+    await expect(
+      panel.getByRole("button", { name: "درخواست حذف فیزیکی" }),
+    ).toHaveCount(0);
+    await panel.getByRole("combobox").selectOption("en");
+    await expect(panel).toBeHidden();
+    await expect(
+      page
+        .getByRole("region", { name: "Physical file deletion" })
+        .getByRole("status"),
+    ).toHaveText("Physical deletion confirmed");
+  };
+  await page.goto("/storage/" + organizationId);
+  await seeHistory();
+  await page.reload();
+  await seeHistory();
+});
+
 async function signInStorageManager(
   db: PrismaClient,
   page: import("@playwright/test").Page,
@@ -74,6 +134,130 @@ async function signInStorageManager(
   ).toBeVisible();
   return { organizationId: organization.id, ownerId: user.id, password };
 }
+
+test("Kanban drag-and-drop persists allowed transitions and recovers from a stale card", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const row = await db.reviewCase.create({
+      data: { organizationId, ownerId, title: "پروندهٔ جابه‌جایی آزمایشی" },
+    });
+    const otherOwner = await db.user.create({
+      data: { email: randomUUID() + "@example.invalid" },
+    });
+    const readOnly = await db.reviewCase.create({
+      data: {
+        organizationId,
+        ownerId: otherOwner.id,
+        assigneeId: ownerId,
+        title: "پروندهٔ تخصیص‌یافتهٔ آزمایشی",
+      },
+    });
+    const column = (name: string) =>
+      page.getByRole("region", { name, exact: true });
+    const grip = (name: string, title: string) =>
+      column(name)
+        .getByRole("listitem")
+        .filter({ hasText: title })
+        .getByTitle("دستگیرهٔ جابه‌جایی پرونده");
+    async function drag(from: string, to: string) {
+      const handle = grip(from, row.title);
+      const heading = column(to).getByRole("heading");
+      await handle.scrollIntoViewIfNeeded();
+      await heading.scrollIntoViewIfNeeded();
+      const source = (await handle.boundingBox())!;
+      const target = (await heading.boundingBox())!;
+      const startX = source.x + source.width / 2;
+      const startY = source.y + source.height / 2;
+      const endX = target.x + target.width / 2;
+      const endY = target.y + target.height / 2;
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(endX, endY, { steps: 12 });
+      await page.mouse.move(endX + 1, endY);
+      await page.mouse.up();
+    }
+    const boardPath = "/review/" + organizationId;
+    await page.goto(boardPath);
+    const assigned = column("جدید")
+      .getByRole("listitem")
+      .filter({ hasText: readOnly.title });
+    await expect(assigned).toBeVisible();
+    await expect(grip("جدید", readOnly.title)).toHaveCount(0);
+
+    await drag("جدید", "تکمیل‌شده");
+    await expect(column("جدید").getByText(row.title)).toBeVisible();
+    expect(
+      await db.reviewCase.findUnique({ where: { id: row.id } }),
+    ).toMatchObject({
+      status: "NEW",
+      version: 1,
+    });
+
+    const statusResponse = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "PATCH" &&
+          new URL(response.url()).pathname.endsWith("/" + row.id + "/status"),
+      );
+    const persisted = statusResponse();
+    await drag("جدید", "اولویت‌بندی‌شده");
+    expect((await persisted).ok()).toBe(true);
+    await expect(column("اولویت‌بندی‌شده").getByText(row.title)).toBeVisible();
+    await page.reload();
+    await expect(grip("اولویت‌بندی‌شده", row.title)).toBeVisible();
+    const currentTitle = "عنوان ثبت‌شده در نشست دیگر";
+    await db.reviewCase.update({
+      where: { id: row.id },
+      data: { title: currentTitle, version: { increment: 1 } },
+    });
+    const conflict = statusResponse();
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    const target = column("در حال بررسی");
+    await grip("اولویت‌بندی‌شده", row.title).dispatchEvent("dragstart", {
+      dataTransfer,
+    });
+    await expect(target).toHaveCSS("outline-style", "dashed");
+    await target.dispatchEvent("dragover", { dataTransfer });
+    await target.dispatchEvent("drop", { dataTransfer });
+    await dataTransfer.dispose();
+    expect((await conflict).status()).toBe(409);
+    await expect(
+      page
+        .getByRole("main")
+        .getByRole("alert")
+        .filter({ hasText: "تغییر ثبت نشد." }),
+    ).toBeVisible();
+    await expect(
+      column("اولویت‌بندی‌شده").getByText(currentTitle),
+    ).toBeVisible();
+    await expect(column("در حال بررسی").getByText(currentTitle)).toHaveCount(0);
+    expect(
+      await db.reviewCase.findUnique({ where: { id: row.id } }),
+    ).toMatchObject({
+      status: "TRIAGED",
+      version: 3,
+    });
+    expect(
+      await db.auditEvent.count({
+        where: {
+          organizationId,
+          objectId: row.id,
+          action: "review.status_triaged",
+        },
+      }),
+    ).toBe(1);
+  } finally {
+    await db.$disconnect();
+  }
+});
 
 test("a storage manager creates and releases an evidence preservation hold across reloads", async ({
   page,

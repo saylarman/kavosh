@@ -31,7 +31,7 @@ try {
   if (!/^127\.0\.0\.1:[1-9]\d*$/u.test(address))
     throw new Error("Isolated test socket did not bind");
   const args = browser
-    ? ["node_modules/playwright/cli.js", "test"]
+    ? ["node_modules/playwright/cli.js", "test", ...process.argv.slice(3)]
     : ["--test", "--test-concurrency=1", "tests/integration/*.test.mjs"];
   const child = spawn(process.execPath, args, {
     stdio: "inherit",

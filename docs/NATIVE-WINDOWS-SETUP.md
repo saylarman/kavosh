@@ -43,3 +43,6 @@ Authenticated browser tests capture synthetic mail in a dedicated temporary test
 ## Telegram channel delivery
 
 An operator may set `KAVOSH_TELEGRAM_WEBHOOK_ORIGIN` to the canonical public HTTPS origin of a configured ingress. The API webhook path must route to NestJS. The connection owner can then enable delivery in the portal. This explicitly replaces the bot's previously configured webhook. Use a bot dedicated to authorized Kavosh sources and coordinate any migration from another receiver. Credential rotation and disconnect revoke local acceptance immediately. Follow the [Telegram Bot API](https://core.telegram.org/bots/api#setwebhook) to remove a previously configured remote webhook when retiring a bot. Local Windows and fixture tests work without a public ingress.
+## Workload PDF rendering
+
+The Windows report worker uses installed Microsoft Edge through the pinned Playwright Core dependency. The renderer embeds the local OFL-licensed Vazirmatn package and renders without network access. No browser or font download is needed at render time. A host without Edge can still run XLSX jobs and will record a failed PDF execution.

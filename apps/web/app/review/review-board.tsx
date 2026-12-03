@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import type { DragEvent, FormEvent } from "react";
 import { CaseResources } from "./case-resources";
 import { ReviewTasks } from "./review-tasks";
 
@@ -33,6 +33,7 @@ type CaseRow = {
   assigneeId: string | null;
   assignedTeamId: string | null;
 };
+const caseDragType = "application/x-kavosh-review-case";
 const activityLabels: Record<string, string> = {
   "review.case_created": "ایجاد پرونده",
   "review.title_updated": "ویرایش عنوان",
@@ -95,6 +96,7 @@ export function ReviewBoard({
     encodeURIComponent(organizationId) +
     "/review-cases";
   const [rows, setRows] = useState<CaseRow[]>();
+  const [draggedCase, setDraggedCase] = useState<CaseRow>();
   const [titleEdit, setTitleEdit] = useState<{ id: string; version: number }>();
   const [activityCaseId, setActivityCaseId] = useState<string>();
   const [taskCaseId, setTaskCaseId] = useState<string>();
@@ -238,6 +240,51 @@ export function ReviewBoard({
     if (title) void mutate(path, "POST", { title, observationId });
   }
 
+  async function moveCase(row: CaseRow, target: Status) {
+    if (pending || !row.canManage || !moves[row.status].includes(target))
+      return;
+    if (
+      target === "COMPLETED" ||
+      target === "CLOSED" ||
+      (row.status === "CLOSED" && target === "IN_REVIEW")
+    ) {
+      setDecision({ id: row.id, target });
+      return;
+    }
+    const optimistic = { ...row, status: target, version: row.version + 1 };
+    setRows((current) =>
+      current?.map((item) => (item === row ? optimistic : item)),
+    );
+    const persisted = await mutate(path + "/" + row.id + "/status", "PATCH", {
+      status: target,
+      version: row.version,
+    });
+    if (!persisted) {
+      setRows((current) =>
+        current?.map((item) => (item === optimistic ? row : item)),
+      );
+    }
+  }
+
+  function startCaseDrag(event: DragEvent, row: CaseRow) {
+    if (pending || !row.canManage || !moves[row.status].length) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData(caseDragType, row.id);
+    setDraggedCase(row);
+  }
+
+  function canDrop(event: DragEvent, target: Status) {
+    return (
+      !pending &&
+      !!draggedCase &&
+      moves[draggedCase.status].includes(target) &&
+      event.dataTransfer.types.includes(caseDragType)
+    );
+  }
+
   return (
     <main>
       <h1>تابلوی بازبینی من</h1>
@@ -329,7 +376,27 @@ export function ReviewBoard({
           }}
         >
           {columns.map(([status, label]) => (
-            <section key={status} aria-label={label}>
+            <section
+              key={status}
+              aria-label={label}
+              onDragOver={(event) => {
+                if (!canDrop(event, status)) return;
+                event.preventDefault();
+                event.dataTransfer.dropEffect = "move";
+              }}
+              onDrop={(event) => {
+                if (!draggedCase || !canDrop(event, status)) return;
+                event.preventDefault();
+                if (event.dataTransfer.getData(caseDragType) === draggedCase.id)
+                  void moveCase(draggedCase, status);
+                setDraggedCase(undefined);
+              }}
+              style={
+                draggedCase && moves[draggedCase.status].includes(status)
+                  ? { outline: "2px dashed currentColor", outlineOffset: 4 }
+                  : undefined
+              }
+            >
               <h2>
                 {label}
                 {summary
@@ -343,6 +410,18 @@ export function ReviewBoard({
                   .map((row) => (
                     <li key={row.id} id={"case-" + row.id}>
                       <p dir="auto">{row.title}</p>
+                      {row.canManage && moves[row.status].length > 0 && (
+                        <span
+                          aria-hidden="true"
+                          title="دستگیرهٔ جابه‌جایی پرونده"
+                          draggable={!pending}
+                          onDragStart={(event) => startCaseDrag(event, row)}
+                          onDragEnd={() => setDraggedCase(undefined)}
+                          style={{ cursor: pending ? "default" : "grab" }}
+                        >
+                          ⠿
+                        </span>
+                      )}
                       {row.canManage && (
                         <>
                           <button
@@ -521,22 +600,7 @@ export function ReviewBoard({
                               key={target}
                               type="button"
                               disabled={pending}
-                              onClick={() => {
-                                if (
-                                  target === "COMPLETED" ||
-                                  target === "CLOSED" ||
-                                  (status === "CLOSED" &&
-                                    target === "IN_REVIEW")
-                                ) {
-                                  setDecision({ id: row.id, target });
-                                } else {
-                                  void mutate(
-                                    path + "/" + row.id + "/status",
-                                    "PATCH",
-                                    { status: target, version: row.version },
-                                  );
-                                }
-                              }}
+                              onClick={() => void moveCase(row, target)}
                             >
                               {columns.find(([key]) => key === target)?.[1]}
                             </button>

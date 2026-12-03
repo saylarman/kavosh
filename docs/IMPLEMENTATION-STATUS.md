@@ -113,3 +113,6 @@ FC-01, FC-02 and FC-03 remain partial. Migrations 027–028 ship detached-eviden
 ## Revision 15 checkpoint
 
 Storage supports protected evidence preservation holds and release history through migration 029. Inspection projects the historical minimum retention window. The reporting workspace shows owner-private expired XLSX history and refuses expired downloads. The storage page React key collision was corrected. KAV-00-009 passes documentary verification against the original and current AGENTS.md. FC-01 and FC-02 remain partial.
+## Revision 16 checkpoint
+
+Migration 030 introduces guarded physical deletion and history for detached case evidence. Migration 031 introduces manual durable workload execution, private protected XLSX and PDF downloads, and Job Center visibility. The Persian review board supports drag-and-drop status transitions. FC-01, FC-02 and FC-03 are partial. Release is NOT READY.

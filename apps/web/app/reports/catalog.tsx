@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 type Report = { id: string; scopes: string[]; days: number[] };
@@ -11,6 +11,20 @@ type Workbook = {
   createdAt: string;
   expiresAt: string;
   expired: boolean;
+  format: "xlsx" | "pdf";
+};
+type Execution = {
+  id: string;
+  format: "xlsx" | "pdf";
+  status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  attempts: number;
+};
+const executionStatus: Record<Execution["status"], string> = {
+  QUEUED: "در صف",
+  RUNNING: "در حال اجرا",
+  COMPLETED: "آماده",
+  FAILED: "ناموفق",
+  CANCELLED: "لغوشده",
 };
 type Workload = {
   days: number;
@@ -32,9 +46,51 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
   const [catalog, setCatalog] = useState<Report[]>();
   const [saved, setSaved] = useState<Saved[]>([]);
   const [workbooks, setWorkbooks] = useState<Workbook[]>([]);
+  const [executions, setExecutions] = useState<Execution[]>([]);
   const [result, setResult] = useState<Workload>();
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
+  const pendingRequest = useRef<{ signature: string; key: string }>(null);
+  const activeExecution = executions.some(
+    ({ status }) => status === "QUEUED" || status === "RUNNING",
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number | undefined;
+    const refresh = async () => {
+      try {
+        const [runs, files] = await Promise.all([
+          fetch(path + "/reports/executions", {
+            cache: "no-store",
+            signal: controller.signal,
+          }),
+          fetch(path + "/reports/exports", {
+            cache: "no-store",
+            signal: controller.signal,
+          }),
+        ]);
+        if (!runs.ok || !files.ok) throw new Error();
+        const [nextRuns, nextFiles] = await Promise.all([
+          runs.json(),
+          files.json(),
+        ]);
+        if (!controller.signal.aborted) {
+          setExecutions(nextRuns);
+          setWorkbooks(nextFiles);
+        }
+      } catch {
+        if (!controller.signal.aborted) setError(true);
+      } finally {
+        if (activeExecution && !controller.signal.aborted)
+          timer = window.setTimeout(() => void refresh(), 4000);
+      }
+    };
+    void refresh();
+    return () => {
+      controller.abort();
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [activeExecution, path]);
   useEffect(() => {
     const controller = new AbortController();
     void fetch(path + "/reports", {
@@ -61,20 +117,29 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
       });
-    void fetch(path + "/reports/exports", {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (reply) => {
-        if (!reply.ok) throw new Error();
-        const items = await reply.json();
-        if (!controller.signal.aborted) setWorkbooks(items);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setError(true);
-      });
     return () => controller.abort();
   }, [path]);
+  async function changeExecution(suffix: string, input?: object) {
+    setPending(true);
+    setError(false);
+    try {
+      const reply = await fetch(path + "/reports/executions" + suffix, {
+        method: "POST",
+        headers: input ? { "content-type": "application/json" } : undefined,
+        body: input ? JSON.stringify(input) : undefined,
+      });
+      if (!reply.ok) throw new Error();
+      const item: Execution = await reply.json();
+      setExecutions((rows) =>
+        [item, ...rows.filter(({ id }) => id !== item.id)].slice(0, 30),
+      );
+      if (input) pendingRequest.current = null;
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
   async function createWorkbook(form: HTMLFormElement) {
     const values = new FormData(form);
     setPending(true);
@@ -101,7 +166,7 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     }
   }
 
-  async function downloadWorkbook(id: string) {
+  async function downloadWorkbook(id: string, format: "xlsx" | "pdf") {
     const url = path + "/reports/exports/" + encodeURIComponent(id);
     setPending(true);
     setError(false);
@@ -125,7 +190,7 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
       const objectUrl = URL.createObjectURL(await reply.blob());
       const anchor = document.createElement("a");
       anchor.href = objectUrl;
-      anchor.download = "workload.xlsx";
+      anchor.download = format === "pdf" ? "workload.pdf" : "workload.xlsx";
       anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
     } catch {
@@ -253,6 +318,40 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
             >
               ساخت فایل اکسل
             </button>
+            <label>
+              قالب اجرای پس‌زمینه{" "}
+              <select name="format">
+                <option value="xlsx">XLSX</option>
+                <option value="pdf">PDF</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={(event) => {
+                const form = event.currentTarget.form;
+                if (!form) return;
+                const values = new FormData(form);
+                const config = {
+                  scope: values.get("scope"),
+                  days: Number(values.get("days")),
+                  locale: values.get("locale"),
+                  format: values.get("format"),
+                };
+                const signature = JSON.stringify([organizationId, config]);
+                if (pendingRequest.current?.signature !== signature)
+                  pendingRequest.current = {
+                    signature,
+                    key: crypto.randomUUID(),
+                  };
+                void changeExecution("", {
+                  ...config,
+                  requestKey: pendingRequest.current.key,
+                });
+              }}
+            >
+              درخواست اجرای گزارش
+            </button>
           </form>
         </section>
       ))}
@@ -284,9 +383,42 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
           <dd>{result.overdue.toLocaleString("fa-IR")}</dd>
         </dl>
       )}
+      {executions.length > 0 && (
+        <section>
+          <h2>تاریخچهٔ اجرای گزارش</h2>
+          <ul>
+            {executions.map((run) => (
+              <li key={run.id}>
+                {run.format.toUpperCase()} · {executionStatus[run.status]} ·{" "}
+                {run.attempts.toLocaleString("fa-IR")}
+                {(run.status === "QUEUED" || run.status === "RUNNING") && (
+                  <button
+                    disabled={pending}
+                    onClick={() =>
+                      void changeExecution("/" + run.id + "/cancel")
+                    }
+                  >
+                    لغو اجرا
+                  </button>
+                )}
+                {run.status === "FAILED" && (
+                  <button
+                    disabled={pending}
+                    onClick={() =>
+                      void changeExecution("/" + run.id + "/retry")
+                    }
+                  >
+                    تلاش دوباره
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {workbooks.length > 0 && (
         <section>
-          <h2>فایل‌های اکسل</h2>
+          <h2>فایل‌های گزارش</h2>
           <ul>
             {workbooks.map((item) => (
               <li key={item.id}>
@@ -298,9 +430,11 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
                   <button
                     type="button"
                     disabled={pending}
-                    onClick={() => void downloadWorkbook(item.id)}
+                    onClick={() => void downloadWorkbook(item.id, item.format)}
                   >
-                    دریافت فایل اکسل
+                    {item.format === "pdf"
+                      ? "دریافت فایل PDF"
+                      : "دریافت فایل اکسل"}
                   </button>
                 )}
               </li>

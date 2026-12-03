@@ -37,3 +37,6 @@ The [requirements matrix](REQUIREMENTS-TRACEABILITY.md) remains the exhaustive l
 ### Revision 15 continuation
 
 FC-01/W09-D1 now has case evidence preservation holds and historical retention window inspection. Next use the same ProtectedFile lock for guarded deletion and verify worker recovery and filesystem failure. FC-02/W10-B1 now surfaces and enforces artifact expiration and still needs queued execution, scheduling, PDF and physical retention. Remaining work stays assigned to the existing rows above.
+### Revision 16 continuation
+
+FC-01/W09-D1 now has manual execution and history for physical deletion of eligible detached case evidence. Add durable reconciliation and authorized resolution before enabling cleanup automation. FC-02/W10-B1 adds persistent manual report executions and protected PDF alongside XLSX. Scheduling, remaining catalog and artifact cleanup remain. FC-03/W09-C1 adds drag-and-drop status transitions and keeps the existing accessible controls. Card ordering and saved views remain.

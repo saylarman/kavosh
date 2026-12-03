@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { createApp } from "../../dist/apps/api/src/app.js";
+import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
+import { Database } from "../../dist/apps/api/src/identity/database.js";
+import {
+  dispatchWorkloadExecutions,
+  runWorkloadExecution,
+} from "../../dist/apps/api/src/reports/workload-execution.js";
+
+const database = process.env.KAVOSH_TEST_DATABASE_URL;
+
+test(
+  "durable workload handlers recover leases, fence cancellation, and publish protected artifacts",
+  {
+    timeout: 90000,
+    skip: !database && "Test database is not configured",
+  },
+  async (suite) => {
+    assert.equal(new URL(database).pathname, "/kavosh_test");
+    process.env.DATABASE_URL = database;
+    const origin = "https://kavosh.example.invalid";
+    process.env.PUBLIC_ORIGIN = origin;
+    const app = await createApp();
+    suite.after(() => app.close());
+    await app.listen(0, "127.0.0.1");
+    const db = app.get(Database);
+    const organization = await db.organization.create({
+      data: { slug: randomUUID(), name: "فضای گزارش آزمایشی" },
+    });
+    const role = await db.role.create({
+      data: { organizationId: organization.id, name: "Fixture reviewer" },
+    });
+    async function actor() {
+      const user = await db.user.create({
+        data: {
+          email: randomUUID() + "@example.invalid",
+          verifiedAt: new Date(),
+        },
+      });
+      await db.membership.create({
+        data: {
+          organizationId: organization.id,
+          userId: user.id,
+          roleId: role.id,
+        },
+      });
+      const token = issueToken();
+      await db.session.create({
+        data: {
+          userId: user.id,
+          tokenDigest: token.digest,
+          expiresAt: new Date(Date.now() + 120000),
+        },
+      });
+      return { id: user.id, cookie: "__Host-kavosh-session=" + token.value };
+    }
+    const owner = await actor();
+    const other = await actor();
+    const base =
+      (await app.getUrl()) +
+      "/api/v1/organizations/" +
+      organization.id +
+      "/review-cases/reports";
+    function request(
+      path,
+      { method = "GET", data, cookie = owner.cookie, secret } = {},
+    ) {
+      return fetch(base + path, {
+        method,
+        headers: {
+          origin,
+          cookie,
+          ...(data && { "content-type": "application/json" }),
+          ...(secret && { "x-file-grant": secret }),
+        },
+        body: data && JSON.stringify(data),
+      });
+    }
+    const input = {
+      requestKey: randomUUID(),
+      scope: "mine",
+      days: 7,
+      locale: "fa",
+      format: "xlsx",
+    };
+    async function submit(data = input) {
+      const response = await request("/executions", { method: "POST", data });
+      assert.equal(response.status, 201);
+      return response.json();
+    }
+    const row = await submit();
+    assert.equal((await submit()).id, row.id);
+    assert.equal(
+      (
+        await request("/executions", {
+          method: "POST",
+          data: { ...input, days: 30 },
+        })
+      ).status,
+      409,
+    );
+    assert.deepEqual(
+      await (await request("/executions", { cookie: other.cookie })).json(),
+      [],
+    );
+    const scheduled = [];
+    await dispatchWorkloadExecutions(db, async (id, generation) =>
+      scheduled.push([id, generation]),
+    );
+    assert.ok(
+      scheduled.some(([id, generation]) => id === row.id && generation === 0),
+    );
+    await db.workloadExecution.update({
+      where: { id: row.id },
+      data: {
+        status: "RUNNING",
+        attempts: 1,
+        leaseId: randomUUID(),
+        leaseUntil: new Date(0),
+      },
+    });
+    const recovered = [];
+    await dispatchWorkloadExecutions(db, async (id, generation) =>
+      recovered.push([id, generation]),
+    );
+    assert.ok(
+      recovered.some(([id, generation]) => id === row.id && generation === 1),
+    );
+    await runWorkloadExecution(db, row.id, 0);
+    await runWorkloadExecution(db, row.id, 1);
+    await runWorkloadExecution(db, row.id, 1);
+    const finished = await db.workloadExecution.findUniqueOrThrow({
+      where: { id: row.id },
+    });
+    assert.equal(finished.status, "COMPLETED");
+    assert.equal(finished.attempts, 2);
+    assert.equal(
+      await db.workloadExport.count({ where: { ownerId: owner.id } }),
+      1,
+    );
+    async function download(id) {
+      const issued = await request("/exports/" + id + "/grant", {
+        method: "POST",
+      });
+      assert.equal(issued.status, 201);
+      const { secret } = await issued.json();
+      const response = await request("/exports/" + id + "/download", {
+        method: "POST",
+        secret,
+      });
+      assert.equal(response.status, 200);
+      return response;
+    }
+    const xlsx = await download(finished.exportId);
+    assert.equal(
+      Buffer.from(await xlsx.arrayBuffer())
+        .subarray(0, 2)
+        .toString(),
+      "PK",
+    );
+    for (const locale of ["fa", "en"]) {
+      const pdf = await submit({
+        ...input,
+        format: "pdf",
+        locale,
+        requestKey: randomUUID(),
+      });
+      await runWorkloadExecution(db, pdf.id, 0);
+      const complete = await db.workloadExecution.findUniqueOrThrow({
+        where: { id: pdf.id },
+      });
+      assert.equal(complete.status, "COMPLETED");
+      const response = await download(complete.exportId);
+      assert.match(response.headers.get("content-type"), /^application\/pdf/u);
+      assert.match(
+        Buffer.from(await response.arrayBuffer()).toString("latin1"),
+        /^%PDF-/u,
+      );
+    }
+
+    const cancelled = await submit({ ...input, requestKey: randomUUID() });
+    const cancel = "/executions/" + cancelled.id + "/cancel";
+    assert.equal(
+      (await request(cancel, { method: "POST", cookie: other.cookie })).status,
+      409,
+    );
+    assert.equal((await request(cancel, { method: "POST" })).status, 201);
+    await runWorkloadExecution(db, cancelled.id, 0);
+    assert.equal(
+      (
+        await db.workloadExecution.findUniqueOrThrow({
+          where: { id: cancelled.id },
+        })
+      ).status,
+      "CANCELLED",
+    );
+    const revoked = await submit({ ...input, requestKey: randomUUID() });
+    await db.user.update({
+      where: { id: owner.id },
+      data: { disabledAt: new Date() },
+    });
+    await runWorkloadExecution(db, revoked.id, 0);
+    const failed = await db.workloadExecution.findUniqueOrThrow({
+      where: { id: revoked.id },
+    });
+    assert.equal(failed.status, "FAILED");
+    assert.equal(failed.failureCode, "ACCESS_REVOKED");
+    assert.equal(failed.exportId, null);
+    await db.user.update({
+      where: { id: owner.id },
+      data: { disabledAt: null },
+    });
+    const retry = "/executions/" + revoked.id + "/retry";
+    assert.equal((await request(retry, { method: "POST" })).status, 201);
+    await runWorkloadExecution(db, revoked.id, failed.generation + 1);
+    const retried = await db.workloadExecution.findUniqueOrThrow({
+      where: { id: revoked.id },
+    });
+    assert.equal(retried.status, "COMPLETED");
+  },
+);

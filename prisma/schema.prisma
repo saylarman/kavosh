@@ -7,6 +7,7 @@ datasource db {
 }
 
 model Organization {
+  workloadExecutions WorkloadExecution[]
   retentionPolicies EvidenceRetentionPolicy[]
   workloadExports WorkloadExport[]
   savedWorkloadReports SavedWorkloadReport[]
@@ -44,6 +45,7 @@ model Team {
 }
 
 model User {
+  workloadExecutions WorkloadExecution[]
   evidenceHolds EvidencePreservationHold[]
   evidenceHoldReleases EvidencePreservationRelease[]
   retentionPolicies EvidenceRetentionPolicy[]
@@ -579,6 +581,7 @@ model ReviewObservationEvidence {
   @@unique([organizationId, caseId, observationId])
 }
 model ProtectedFile {
+  deletion EvidenceDeletion?
   holds EvidencePreservationHold[]
   detachedAt DateTime? @db.Timestamptz(3)
   id String @id @default(uuid()) @db.Uuid
@@ -598,6 +601,25 @@ model ProtectedFile {
   grants ProtectedFileGrant[]
   @@unique([organizationId, id])
   @@index([organizationId, caseId])
+}
+
+model EvidenceDeletion {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  fileId String @unique @db.Uuid
+  detachedAt DateTime @db.Timestamptz(3)
+  policyVersion Int
+  eligibleAt DateTime @db.Timestamptz(3)
+  reason String @db.VarChar(500)
+  state String
+  attempts Int @default(0)
+  leaseId String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  failure String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  completedAt DateTime? @db.Timestamptz(3)
+  file ProtectedFile @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict, onUpdate: NoAction)
+  @@unique([organizationId, fileId])
 }
 
 model EvidencePreservationHold {
@@ -660,6 +682,8 @@ model EvidenceRetentionPolicy {
 }
 
 model WorkloadExport {
+  execution WorkloadExecution?
+  format String @default("xlsx")
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ownerId String @db.Uuid
@@ -681,4 +705,31 @@ model WorkloadExportGrant {
   expiresAt DateTime @db.Timestamptz(3)
   usedAt DateTime? @db.Timestamptz(3)
   export WorkloadExport @relation(fields: [exportId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model WorkloadExecution {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  requestKey String @db.Uuid
+  correlationId String
+  scope String
+  days Int
+  locale String
+  format String @default("xlsx")
+  status String @default("QUEUED")
+  generation Int @default(0)
+  attempts Int @default(0)
+  leaseId String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  failureCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  exportId String? @unique @db.Uuid
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  artifact WorkloadExport? @relation(fields: [exportId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  @@unique([organizationId, ownerId, requestKey])
+  @@index([status, leaseUntil, createdAt])
+  @@index([organizationId, ownerId, createdAt])
 }

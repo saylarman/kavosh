@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HttpException } from "@nestjs/common";
@@ -34,7 +34,7 @@ import { openSecret } from "../../dist/apps/api/src/security/secrets.js";
 
 test(
   "provider registry and source permissions with a Telegram fixture",
-  { timeout: 50000 },
+  { timeout: 120000 },
   async (suite) => {
     const database = process.env.KAVOSH_TEST_DATABASE_URL;
     assert.ok(database);
@@ -654,11 +654,13 @@ test(
         const history = await (await request(0, path)).json();
         const record = history.find((row) => row.id === report.id);
         assert.equal(record.expired, true);
+        assert.equal(record.format, "xlsx");
         assert.deepEqual(Object.keys(record).sort(), [
           "createdAt",
           "days",
           "expired",
           "expiresAt",
+          "format",
           "id",
           "scope",
         ]);
@@ -2386,6 +2388,194 @@ test(
               await db.membership.update({
                 where: key,
                 data: { roleId: current.roleId },
+              });
+            }
+          },
+        );
+        await scopeTest.test(
+          "physical deletion checks references, hold and staging, removes bytes and replays safely",
+          async () => {
+            const admin = await db.role.findFirstOrThrow({
+              where: {
+                organizationId: organization.id,
+                name: "AI fixture administrator",
+              },
+            });
+            const key = {
+              organizationId_userId: {
+                organizationId: organization.id,
+                userId: users[0].id,
+              },
+            };
+            const membership = await db.membership.findUniqueOrThrow({
+              where: key,
+            });
+            await db.membership.update({
+              where: key,
+              data: { roleId: admin.id },
+            });
+            try {
+              const original = await db.protectedFile.findUniqueOrThrow({
+                where: { id: fileId },
+              });
+              const detachedAt = new Date(Date.now() - 40 * 86_400_000);
+              await db.evidenceRetentionPolicy.create({
+                data: {
+                  organizationId: organization.id,
+                  version: 1,
+                  detachedRetentionDays: 30,
+                  effectiveAt: new Date(+detachedAt - 86_400_000),
+                  reason: "Synthetic policy",
+                },
+              });
+              const fixture = await db.protectedFile.create({
+                data: {
+                  ...original,
+                  id: randomUUID(),
+                  storageKey: randomUUID(),
+                  detachedAt: null,
+                },
+              });
+              const path = join(filesRoot, organization.id, fixture.storageKey);
+              await writeFile(path, png);
+              const endpoint = "/storage/evidence/" + fixture.id + "/deletion";
+              const proof = {
+                expectedDetachedAt: detachedAt.toISOString(),
+                currentPassword: password,
+                reason: "Synthetic deletion",
+              };
+              assert.equal(
+                (await request(0, endpoint, "POST", proof, unrelated.id))
+                  .status,
+                403,
+              );
+              assert.equal(
+                (await request(0, endpoint, "POST", proof)).status,
+                409,
+              );
+              await db.protectedFile.update({
+                where: { id: fixture.id },
+                data: { detachedAt },
+              });
+              assert.equal(
+                (
+                  await request(0, endpoint, "POST", {
+                    ...proof,
+                    expectedDetachedAt: new Date(+detachedAt - 1).toISOString(),
+                  })
+                ).status,
+                409,
+              );
+              const hold = await db.evidencePreservationHold.create({
+                data: {
+                  organizationId: organization.id,
+                  fileId: fixture.id,
+                  reason: "Synthetic hold",
+                },
+              });
+              const secondHold = await db.evidencePreservationHold.create({
+                data: {
+                  organizationId: organization.id,
+                  fileId: fixture.id,
+                  reason: "Second synthetic hold",
+                },
+              });
+              await db.evidencePreservationRelease.create({
+                data: { holdId: hold.id, reason: "Synthetic release" },
+              });
+              assert.equal(
+                (await request(0, endpoint, "POST", proof)).status,
+                409,
+              );
+              assert.deepEqual(await readFile(path), png);
+              await db.evidencePreservationRelease.create({
+                data: { holdId: secondHold.id, reason: "Synthetic release" },
+              });
+              await writeFile(path + ".pending", png);
+              const blocked = await request(0, endpoint, "POST", proof);
+              assert.equal(blocked.status, 201);
+              assert.equal((await blocked.json()).state, "FAILED");
+              assert.deepEqual(await readFile(path), png);
+              await unlink(path + ".pending");
+              const done = await request(0, endpoint, "POST", proof);
+              assert.equal(done.status, 201);
+              const operation = await done.json();
+              assert.equal(operation.state, "DELETED");
+              assert.equal(operation.attempts, 2);
+              await assert.rejects(readFile(path), { code: "ENOENT" });
+              assert.deepEqual(
+                await (await request(0, endpoint)).json(),
+                operation,
+              );
+              assert.deepEqual(
+                await (await request(0, endpoint, "POST", proof)).json(),
+                operation,
+              );
+
+              const interrupted = await db.protectedFile.create({
+                data: {
+                  ...original,
+                  id: randomUUID(),
+                  storageKey: randomUUID(),
+                  detachedAt,
+                },
+              });
+              await db.evidenceDeletion.create({
+                data: {
+                  organizationId: organization.id,
+                  fileId: interrupted.id,
+                  detachedAt,
+                  policyVersion: 1,
+                  eligibleAt: new Date(+detachedAt + 31 * 86_400_000),
+                  reason: "Synthetic interrupted operation",
+                  state: "DELETING",
+                  attempts: 1,
+                  leaseId: randomUUID(),
+                  leaseUntil: new Date(Date.now() - 10_000),
+                },
+              });
+              const interruptedEndpoint =
+                "/storage/evidence/" + interrupted.id + "/deletion";
+              const recovered = await request(
+                0,
+                interruptedEndpoint,
+                "POST",
+                proof,
+              );
+              assert.equal(recovered.status, 201);
+              assert.equal(
+                (await recovered.json()).state,
+                "RECONCILIATION_REQUIRED",
+              );
+              await assert.rejects(
+                readFile(
+                  join(filesRoot, organization.id, interrupted.storageKey),
+                ),
+                { code: "ENOENT" },
+              );
+
+              const missing = await db.protectedFile.create({
+                data: {
+                  ...original,
+                  id: randomUUID(),
+                  storageKey: randomUUID(),
+                  detachedAt,
+                },
+              });
+              const missingEndpoint =
+                "/storage/evidence/" + missing.id + "/deletion";
+              const missingResult = await request(
+                0,
+                missingEndpoint,
+                "POST",
+                proof,
+              );
+              assert.equal(missingResult.status, 201);
+              assert.equal((await missingResult.json()).state, "MISSING");
+            } finally {
+              await db.membership.update({
+                where: key,
+                data: { roleId: membership.roleId },
               });
             }
           },

@@ -17,6 +17,16 @@ const signatures = {
   "application/pdf": Buffer.from("%PDF-"),
 };
 
+async function statIfPresent(path: string) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return null;
+    throw error;
+  }
+}
+
 type MediaType = keyof typeof signatures;
 export type StoredFile = {
   key: string;
@@ -178,5 +188,25 @@ export class FilesystemStorage implements ObjectStorage {
 
   async delete(organizationId: string, key: string) {
     await unlink(await this.file(organizationId, key));
+  }
+
+  async deleteVerified(organizationId: string, file: StoredFile) {
+    const path = await this.file(organizationId, file.key);
+    const staging = await statIfPresent(path + ".pending");
+    if (staging) throw new Error("Evidence staging is still present");
+    const identity = await lstat(path);
+    await this.read(organizationId, file);
+    const currentPath = await this.file(organizationId, file.key);
+    const current = await lstat(currentPath);
+    if (
+      currentPath !== path ||
+      current.dev !== identity.dev ||
+      current.ino !== identity.ino ||
+      current.mtimeMs !== identity.mtimeMs ||
+      current.size !== identity.size
+    )
+      throw new Error("Storage object changed");
+    await unlink(currentPath);
+    return (await statIfPresent(currentPath)) ? "inconsistent" : "deleted";
   }
 }

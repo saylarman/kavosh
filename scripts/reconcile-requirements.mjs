@@ -36,9 +36,9 @@ const integrationEvidence = {
   "KAV-12-004":
     "Saved workload configuration and authorized preview in isolated integration and Edge",
   "KAV-12-005":
-    "Manual XLSX generation, protected download, expiry and reload in controlled fixtures",
+    "Controlled production handler generates durable XLSX and Persian/English PDF with protected download, retry, cancellation and lease recovery",
   "KAV-13-003":
-    "Protected evidence hold creation and release in Edge and isolated integration, with historical retention inspection",
+    "Protected evidence holds and historical retention inspection, with isolated execution and actual Windows filesystem verification of guarded manual deletion",
   "KAV-13-006":
     "Isolated regression covers workload exports and case evidence after access revocation",
 };

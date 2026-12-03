@@ -1,12 +1,14 @@
 "use client";
 import { useState } from "react";
 import { EvidenceHolds } from "./holds";
+import { EvidenceDeletion } from "./deletion";
 
 type Result = {
   files: {
     id: string;
     state: string;
     detached: boolean;
+    detachedAt: string | null;
     retention: {
       state:
         "REFERENCED" | "HELD" | "NO_POLICY" | "RETAINED" | "PERIOD_ELAPSED";
@@ -32,6 +34,7 @@ export function StorageInspection({
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [holdFile, setHoldFile] = useState<string>();
+  const [deletionFile, setDeletionFile] = useState<string>();
   async function load(after?: string) {
     setBusy(true);
     setFailed(false);
@@ -66,6 +69,7 @@ export function StorageInspection({
     OK: "سالم",
     MISSING: "ناموجود",
     INCONSISTENT: "ناسازگار",
+    DELETED: "حذف‌شده",
   };
   return (
     <section>
@@ -126,6 +130,28 @@ export function StorageInspection({
                 <EvidenceHolds
                   organizationId={organizationId}
                   fileId={file.id}
+                />
+              )}
+              {file.detachedAt && (
+                <button
+                  type="button"
+                  aria-expanded={deletionFile === file.id}
+                  onClick={() =>
+                    setDeletionFile((current) =>
+                      current === file.id ? undefined : file.id,
+                    )
+                  }
+                >
+                  تاریخچهٔ حذف فیزیکی
+                </button>
+              )}
+              {file.detachedAt && deletionFile === file.id && (
+                <EvidenceDeletion
+                  key={file.id}
+                  organizationId={organizationId}
+                  fileId={file.id}
+                  detachedAt={file.detachedAt}
+                  eligible={file.retention?.state === "PERIOD_ELAPSED"}
                 />
               )}
             </li>

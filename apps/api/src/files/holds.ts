@@ -29,6 +29,7 @@ import {
   requireStorageManager,
 } from "./administration";
 import { evidenceResourceScope } from "./policy";
+import { lockEvidence } from "./coordination";
 
 class HoldInput {
   @IsString()
@@ -192,9 +193,17 @@ export class EvidenceHoldsController {
       input.currentPassword,
     );
     return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "ProtectedFile" WHERE "organizationId" = ${organizationId}::uuid AND id = ${fileId}::uuid FOR UPDATE`;
+      await lockEvidence(tx, organizationId, fileId);
       await requireStorageManager(tx, organizationId, actor.userId);
       await this.verifyObject(tx, organizationId, fileId, actor.userId);
+      if (
+        operation === "create" &&
+        (await tx.evidenceDeletion.findUnique({
+          where: { organizationId_fileId: { organizationId, fileId } },
+          select: { id: true },
+        }))
+      )
+        throw new ConflictException();
       await confirmStorageSession(tx, actor, passwordHash, input.factor);
       const hold = await action(tx, actor.userId);
       await tx.auditEvent.create({
