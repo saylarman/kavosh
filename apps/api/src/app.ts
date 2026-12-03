@@ -1,6 +1,8 @@
 import "reflect-metadata";
+import { WorkloadExportController } from "./reports/workload-export";
 import { StorageReconciliationController } from "./files/reconciliation";
 import { EvidenceFilesController } from "./files/evidence";
+import { EvidenceRetentionController } from "./files/retention";
 import { NotificationController } from "./notifications/controller";
 import { AiBudgetController } from "./intelligence/budget-controller";
 import { AnalysisRunsController } from "./intelligence/runs";
@@ -69,7 +71,9 @@ class HealthController {
     NotificationController,
     ReviewCasesController,
     EvidenceFilesController,
+    EvidenceRetentionController,
     StorageReconciliationController,
+    WorkloadExportController,
     SessionsController,
     TeamsController,
     OrganizationsController,

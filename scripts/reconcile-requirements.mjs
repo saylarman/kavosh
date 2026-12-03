@@ -25,6 +25,17 @@ const review = {
     evidence: "Git ancestry from baseline 0da1fde to application checkpoints",
   },
 };
+const integrationEvidence = {
+  "KAV-11-004": "Persisted case transitions in the authenticated Persian board",
+  "KAV-11-005":
+    "Case and observation access plus protected evidence grants in isolated integration",
+  "KAV-12-004":
+    "Saved workload configuration and authorized preview in isolated integration and Edge",
+  "KAV-12-005":
+    "Manual XLSX generation and protected download in controlled fixtures",
+  "KAV-13-006":
+    "Isolated regression covers workload exports and case evidence after access revocation",
+};
 function dimensions(row) {
   const [, id] = row;
   if (review[id])
@@ -37,7 +48,11 @@ function dimensions(row) {
   const implemented =
     row[11] === "Implemented" || row[11] === "Partial" ? "PARTIAL" : "PENDING";
   const verified = row[12].startsWith("Pending") ? "PENDING" : "PARTIAL";
-  const integrated = row[13].startsWith("Blocked") ? "BLOCKED" : "PENDING";
+  const integrated = integrationEvidence[id]
+    ? "PARTIAL"
+    : row[13].startsWith("Blocked")
+      ? "BLOCKED"
+      : "PENDING";
   const runtime =
     /native|live|configured services|authorized accounts|external delivery/iu.test(
       row[13],
@@ -78,6 +93,9 @@ for (const phase of [...groups, "Overall"]) {
 lines.push("", "## Explicit PASS evidence", "");
 for (const [id, source] of Object.entries(review))
   lines.push("- " + id + " — " + source.evidence + ".");
+lines.push("", "## Explicit PARTIAL integration evidence", "");
+for (const [id, source] of Object.entries(integrationEvidence))
+  lines.push("- " + id + " — " + source + ".");
 await writeFile("docs/REQUIREMENT-ACCOUNTING.md", lines.join("\n") + "\n");
 
 const evidenceRows = entries.map((row) => {
@@ -91,6 +109,9 @@ const evidenceRows = entries.map((row) => {
     runtime,
     module: row[14],
     evidence: review[row[1]]?.evidence ?? row[10],
+    ...(integrationEvidence[row[1]] && {
+      integrationEvidence: integrationEvidence[row[1]],
+    }),
     remaining: row[15],
     legacy: {
       implementation: row[11],

@@ -63,6 +63,18 @@ test("an authenticated administrator manages teams, organizations and roles in t
     await page.goto("/reports/" + initialOrganization.id);
     await page.getByRole("button", { name: "نمایش گزارش" }).click();
     await expect(page.getByText("سررسید گذشته", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "ساخت فایل اکسل" }).click();
+    await expect(
+      page.getByRole("button", { name: "دریافت فایل اکسل" }),
+    ).toBeVisible();
+    await page.reload();
+    const workbookDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "دریافت فایل اکسل" }).click();
+    const workbook = await workbookDownload;
+    expect(workbook.suggestedFilename()).toBe("workload.xlsx");
+    expect((await readFile((await workbook.path())!)).subarray(0, 4)).toEqual(
+      Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+    );
     await page
       .getByLabel("نام گزارش", { exact: true })
       .fill("تنظیمات آزمایشی گزارش");
@@ -331,7 +343,7 @@ test("a reviewer creates and moves a case on the Persian board", async ({
     ).toBeVisible();
     await page.goto("/review/" + organization.id);
     const title = "پروندهٔ آزمایشی";
-    await page.getByLabel("عنوان پرونده").fill(title);
+    await page.getByLabel("عنوان پرونده", { exact: true }).fill(title);
     await page
       .getByRole("button", { name: "ایجاد پرونده", exact: true })
       .click();
@@ -493,7 +505,9 @@ test("a reviewer saves deterministic analysis and loses access after source revo
         "?observation=" +
         fixture.observationId,
     );
-    await page.getByLabel("عنوان پرونده").fill("پروندهٔ تصویر آزمایشی");
+    await page
+      .getByLabel("عنوان پرونده", { exact: true })
+      .fill("پروندهٔ تصویر آزمایشی");
     await page
       .getByRole("button", { name: "ایجاد پرونده برای مشاهده", exact: true })
       .click();
@@ -721,7 +735,7 @@ test("a reviewer receives and archives a case assignment notification", async ({
     }
     await signIn(ownerEmail);
     await page.goto("/review/" + organization.id);
-    await page.getByLabel("عنوان پرونده").fill("پروندهٔ اعلان");
+    await page.getByLabel("عنوان پرونده", { exact: true }).fill("پروندهٔ اعلان");
     await page
       .getByRole("button", { name: "ایجاد پرونده", exact: true })
       .click();
@@ -800,10 +814,24 @@ test("an owner assigns a team from the Persian review board and sees the assignm
       page.getByRole("button", { name: "خروج", exact: true }),
     ).toBeVisible();
     await page.goto("/review/" + organization.id);
-    await page.getByLabel("عنوان پرونده").fill("پروندهٔ بررسی تیمی");
+    await page
+      .getByLabel("عنوان پرونده", { exact: true })
+      .fill("پروندهٔ بررسی تیمی");
     await page
       .getByRole("button", { name: "ایجاد پرونده", exact: true })
       .click();
+    await page
+      .getByRole("button", { name: "ویرایش عنوان", exact: true })
+      .click();
+    await page
+      .getByLabel("عنوان جدید پرونده", { exact: true })
+      .fill("پروندهٔ مشترک تیم");
+    await page
+      .getByRole("button", { name: "ذخیرهٔ عنوان", exact: true })
+      .click();
+    await expect(
+      page.getByText("پروندهٔ مشترک تیم", { exact: true }),
+    ).toBeVisible();
     await page
       .getByRole("button", { name: "تیم و شواهد", exact: true })
       .click();
@@ -818,6 +846,9 @@ test("an owner assigns a team from the Persian review board and sees the assignm
       page.getByText("این تیم پرونده را بررسی می‌کند", { exact: true }),
     ).toBeVisible();
     await page.reload();
+    await expect(
+      page.getByText("پروندهٔ مشترک تیم", { exact: true }),
+    ).toBeVisible();
     await page
       .getByRole("button", { name: "تیم و شواهد", exact: true })
       .click();
@@ -829,6 +860,18 @@ test("an owner assigns a team from the Persian review board and sees the assignm
         .getByRole("combobox", { name: "تیم پرونده", exact: true })
         .locator("option:checked"),
     ).toHaveText("تیم بازبینی");
+    const search = page.getByRole("searchbox", {
+      name: "جست‌وجو در عنوان پرونده",
+    });
+    const submit = page.getByRole("button", { name: "جست‌وجو", exact: true });
+    await search.fill("عبارت ناموجود");
+    await submit.click();
+    await expect(page.getByText("پرونده‌ای یافت نشد.")).toBeVisible();
+    await search.fill("مشترک");
+    await submit.click();
+    await expect(
+      page.getByText("پروندهٔ مشترک تیم", { exact: true }),
+    ).toBeVisible();
   } finally {
     await db.$disconnect();
   }

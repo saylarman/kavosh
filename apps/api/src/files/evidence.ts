@@ -15,7 +15,12 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { createHash, randomBytes } from "node:crypto";
+import {
+  grantDigest,
+  grantLifetimeMs,
+  grantSecret,
+  validGrant,
+} from "./grants";
 import { FilesystemStorage } from "../../../../packages/storage/filesystem";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
@@ -29,8 +34,6 @@ const metadata = {
   mime: true,
   createdAt: true,
 } as const;
-const digest = (secret: string) =>
-  createHash("sha256").update(secret).digest("hex");
 const maximum = 5 * 1024 * 1024;
 type Operation = "preview" | "download";
 function operation(value: string): Operation {
@@ -236,8 +239,8 @@ export class EvidenceFilesController {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
     const kind = operation(action);
-    const secret = randomBytes(32).toString("base64url");
-    const expiresAt = new Date(Date.now() + 60_000);
+    const secret = grantSecret();
+    const expiresAt = new Date(Date.now() + grantLifetimeMs);
     await this.db.$transaction(async (tx) => {
       if (
         !(await tx.protectedFile.findFirst({
@@ -248,7 +251,7 @@ export class EvidenceFilesController {
         throw new NotFoundException();
       await tx.protectedFileGrant.create({
         data: {
-          digest: digest(secret),
+          digest: grantDigest(secret),
           organizationId: org,
           fileId,
           actorId: userId,
@@ -283,13 +286,12 @@ export class EvidenceFilesController {
     const { userId } = await this.access.authenticate(req);
     const kind = operation(action);
     const secret = req.headers["x-file-grant"];
-    if (typeof secret !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(secret))
-      throw new NotFoundException();
+    if (!validGrant(secret)) throw new NotFoundException();
     const scope = fileScope(org, caseId, userId);
     const file = await this.db.$transaction(async (tx) => {
       const changed = await tx.protectedFileGrant.updateMany({
         where: {
-          digest: digest(secret),
+          digest: grantDigest(secret),
           organizationId: org,
           fileId,
           actorId: userId,

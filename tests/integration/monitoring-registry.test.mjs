@@ -551,6 +551,67 @@ test(
                 .status,
               403,
             );
+
+            const exports = catalog + "/exports";
+            const workbook = await local(1, exports, "POST", {
+              scope: "all",
+              days: 7,
+              locale: "fa",
+            });
+            assert.equal(workbook.status, 201);
+            const exported = await workbook.json();
+            const route = exports + "/" + exported.id;
+            assert.deepEqual(await (await local(1, exports)).json(), [
+              exported,
+            ]);
+            assert.deepEqual(await (await local(0, exports)).json(), []);
+            assert.equal(
+              (await local(0, route + "/grant", "POST")).status,
+              404,
+            );
+            async function issue() {
+              const issued = await local(1, route + "/grant", "POST");
+              assert.equal(issued.status, 201);
+              return (await issued.json()).secret;
+            }
+            function download(secret, actor = 1, tenant = org.id) {
+              return fetch(
+                base + "/organizations/" + tenant + route + "/download",
+                {
+                  method: "POST",
+                  headers: {
+                    origin: process.env.PUBLIC_ORIGIN,
+                    cookie: users[actor].cookie,
+                    "x-file-grant": secret,
+                  },
+                },
+              );
+            }
+            const grant = await issue();
+            assert.equal((await download(grant, 0)).status, 404);
+            assert.equal((await download(grant, 1, unrelated.id)).status, 404);
+            const replies = await Promise.all([
+              download(grant),
+              download(grant),
+            ]);
+            assert.deepEqual(
+              replies.map((reply) => reply.status).sort(),
+              [200, 404],
+            );
+            const bytes = Buffer.from(
+              await replies.find((reply) => reply.ok).arrayBuffer(),
+            );
+            assert.equal(bytes.subarray(0, 4).toString("hex"), "504b0304");
+            const revoked = await issue();
+            await db.reviewTask.update({
+              where: { id: task.id },
+              data: { assigneeId: null },
+            });
+            assert.equal((await download(revoked)).status, 404);
+            assert.equal(
+              (await local(1, route + "/grant", "POST")).status,
+              404,
+            );
           },
         );
       },
@@ -822,6 +883,79 @@ test(
         );
         const history = await (await local(0, path + "/team-history")).json();
         assert.equal(history[0].reason, "Explicit team review");
+        const rename = (actor, title, version) =>
+          local(actor, path + "/title", "PATCH", { title, version });
+        assert.equal((await rename(1, "Denied team edit", 2)).status, 404);
+        assert.equal((await rename(2, "Denied unrelated edit", 2)).status, 404);
+        assert.equal((await rename(0, "   ", 2)).status, 400);
+        assert.equal((await rename(0, "x".repeat(181), 2)).status, 400);
+        const renamed = await rename(0, "  Updated team review  ", 2);
+        assert.equal(renamed.status, 200);
+        const changed = await renamed.json();
+        assert.equal(changed.title, "Updated team review");
+        assert.equal(changed.version, 3);
+        assert.equal((await rename(0, "Prior version", 2)).status, 409);
+        assert.equal(
+          (await (await local(1, "/review-cases")).json())[0].title,
+          changed.title,
+        );
+        const search = (actor, prefix, query, scope = "all") =>
+          local(actor, prefix + "?" + new URLSearchParams({ q: query, scope }));
+        const matches = await (
+          await search(1, "/review-cases", "  TEAM REVIEW  ", "team")
+        ).json();
+        assert.deepEqual(
+          matches.map(({ id }) => id),
+          [review.id],
+        );
+        const filteredSummary = await (
+          await search(1, "/review-cases/summary", "Updated team", "team")
+        ).json();
+        assert.deepEqual(filteredSummary, { byStatus: { NEW: 1 }, total: 1 });
+        for (const [actor, query] of [
+          [2, "team"],
+          [1, "%"],
+          [1, "_"],
+        ]) {
+          assert.deepEqual(
+            await (await search(actor, "/review-cases", query)).json(),
+            [],
+          );
+        }
+        assert.equal(
+          (await search(0, "/review-cases", "x".repeat(181))).status,
+          400,
+        );
+        assert.equal(
+          await db.auditEvent.count({
+            where: {
+              organizationId: org.id,
+              actorId: users[0].id,
+              objectId: review.id,
+              action: "review.title_updated",
+            },
+          }),
+          1,
+        );
+        const activityPath = path + "/activity";
+        const ownerActivity = await local(0, activityPath);
+        assert.equal(ownerActivity.status, 200);
+        assert.equal(ownerActivity.headers.get("cache-control"), "no-store");
+        const events = await ownerActivity.json();
+        assert.deepEqual(events.map((event) => event.action).sort(), [
+          "review.case_created",
+          "review.team_assignment_changed",
+          "review.title_updated",
+        ]);
+        assert.ok(
+          events.every(
+            (event) =>
+              Object.keys(event).sort().join(",") === "action,id,occurredAt" &&
+              Number.isFinite(Date.parse(event.occurredAt)),
+          ),
+        );
+        assert.equal((await local(1, activityPath)).status, 404);
+        assert.equal((await local(2, activityPath)).status, 404);
         await db.teamMembership.deleteMany({
           where: {
             organizationId: org.id,

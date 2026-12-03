@@ -107,3 +107,6 @@ Case owners who created an image can detach it from an open case. Evidence lists
 Four-dimensional accounting is generated from all 189 matrix rows with documentary PASS evidence reviewed separately. Storage reconciliation and file redemption share case and provenance authorization. A bounded read-only scan reports missing and inconsistent records and aggregate untracked or staged candidates. A single authorized workload report has a real Persian preview. Deletion, retention, saved reports, schedules and XLSX/PDF artifacts remain open.
 
 Saved workload reports now persist the allow-listed scope and period without storing a generated dataset. Configurations are owner-private and audited on creation.
+## Revision 14 functional checkpoint
+
+FC-01, FC-02 and FC-03 remain partial. Migrations 027–028 ship detached-evidence policy publication and an owner-private manual workload XLSX workflow. Review adds versioned case title updates, scoped title search and owner-visible case audit activity. FC-09 has targeted web-to-API and adversarial download evidence. The [execution queue](EXECUTION-QUEUE.md) maps all ten packages to existing work and the [accounting](REQUIREMENT-ACCOUNTING.md) covers all 189 IDs. Release remains NOT READY.

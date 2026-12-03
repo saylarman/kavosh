@@ -52,3 +52,9 @@ The review board workload endpoint now applies current task and case grants. Bro
 Starting HEAD 64ffad1. Four-dimensional requirement accounting, read-only storage reconciliation and an ACL-aware workload catalog/preview are implemented. Next add versioned retention policy and preservation holds before a leased physical-deletion job. Saved report configurations and export generation are independent next work.
 
 Migration 026 persists owner-private workload report settings. Preview is re-evaluated through current task ACL on every run. Next add durable report runs with a shared authorization contract for generated artifacts, then schedule them and render XLSX/PDF.
+
+## Revision 14
+
+Started at `cf4bc4d`. Migration 027 versions detached-evidence retention policy with same-origin, current workspace permission, reauthentication and transactional audit. Migration 028 persists a generated workload XLSX, its digest, authorization provenance and private single-use download grants. The review board adds owner title edits, scope-aware title search and case activity. All 189 master IDs remain. Release is NOT READY.
+
+Next executable item is FC-01/W09-D1 preservation holds. Extend protected evidence with organization-bound hold and immutable release history. Reuse workspace reauthentication, enforce current object permissions and optimistic versions, and verify cross-tenant denial and concurrent hold/release. Build leased physical deletion only after worker checks include active holds, authoritative references, object version and the policy effective at detachment. FC-02 asynchronous report execution and PDF are independent follow-on work.

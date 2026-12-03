@@ -20,3 +20,17 @@ The [requirements matrix](REQUIREMENTS-TRACEABILITY.md) remains the exhaustive l
 | W00–W07 / 00–07 | Outstanding matrix rows in phases 00–07. Existing Windows stack. | Identity, provider lifecycle, collection, matching, archives, storage and search. | Permission-aware management, reviewer navigation and localized states. | Keep fixtures separate from external acceptance. Reuse existing jobs and audit. | Partial. See [backlog](REMEDIATION-BACKLOG.md); implement dependency-ready gaps after core modules. |
 | W11 / 11 | KAV-13-001 to 008, KAV-17-022. All domain boundaries. | Audit cross-domain authorization, data minimization, retention, file and credential paths. | Revoke derived access across all public projections. | Run security regressions and fix release-blocking findings. | Pending. Review each new boundary as implemented. |
 | W12 / 12 | KAV-14-001 to 007, KAV-17-023. Supported native runtime. | Verify native migrations, actual queue, recovery and backups. | Browser, responsive and accessibility acceptance. | Record exact exit codes and live versus fixture boundaries. | Blocked for native PostgreSQL, Redis and authorized live config. Independent readiness work remains. |
+## Revision 14 functional packages
+
+| Package | Existing work items | Current checkpoint and next dependency |
+|---|---|---|
+| FC-01 Storage | W00–W07, W09-D1, W11 | Migration 027 adds versioned detached-evidence policy and administrative history. Add preservation hold creation and release for existing protected evidence before any physical deletion job. |
+| FC-02 Reporting | W10-A1, W10-B1, W10-D1 | Migration 028 adds synchronous XLSX generation, bounded history and protected retrieval. Next add durable asynchronous execution, scheduling, PDF and additional report types. |
+| FC-03 Review | W09-A1 through W09-D1 | Owner case-title updates, ACL-filtered title search and owner case activity are implemented. Granular collaborator decisions, additional metadata and broader kanban controls remain. |
+| FC-04 Dashboards and notifications | W10-A1, W10-C1, W10-D1 | Existing workload and scoped inbox. Organization/platform aggregates, preferences and delivery remain. |
+| FC-05 Intelligence | W08-A1 through W08-D1 | Existing deterministic and pinned Claude flows. Provider fallback, corrections beyond summary, ranking configuration and trends remain. |
+| FC-06 Connections and collection | W00–W07 | Continue provider lifecycle and authorized collection from the cumulative backlog. |
+| FC-07 Matching, archives and search | W00–W07 | Continue archive, search, explainability and revocation requirements from the matrix. |
+| FC-08 Identity and cross-cutting | W00–W07, W11 | Continue identity, localization, accessibility and navigation requirements from the matrix. |
+| FC-09 Integration | W10-D1, W11 | Targeted workload download and case access regressions exist. Full operational browser journey and cross-domain revocation remain open. |
+| FC-10 Native acceptance | W12 | Native PostgreSQL, actual Redis/BullMQ and authorized live configuration remain external acceptance gates. |

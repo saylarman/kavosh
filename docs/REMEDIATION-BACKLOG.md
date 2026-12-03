@@ -28,3 +28,8 @@ Revision 12 adds protected PNG/JPEG evidence, owner task metadata editing and in
 Revision 13 leaves physical deletion, reconciliation jobs and complete collaborative review open. The next reporting slice is a saved workload definition with guarded requester execution, followed by artifact generation and grant redemption.
 
 Saved workload configuration is available. The next reporting slice is a guarded durable run and protected file resource binding before XLSX/PDF export.
+## Revision 14 additions to existing work
+
+- FC-01/W09-D1 and W11. Add preservation hold creation and authorized release before leased deletion. Finish category policies, durable reconciliation/repair, shared file authorization and native lifecycle tests. Existing detached and expired bytes are preserved.
+- FC-02/W10-B1 and W10-D1. Add durable queued runs, schedule execution, Persian PDF, remaining catalog entries and artifact purging. Verify end-to-end source revocation and retries for each report type.
+- FC-03/W09-A1 through W09-D1. Finish granular collaboration grants, task and evidence activity, metadata and kanban controls. The case activity endpoint currently shows case-object audit entries to the owner.

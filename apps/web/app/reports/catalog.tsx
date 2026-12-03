@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 
 type Report = { id: string; scopes: string[]; days: number[] };
 type Saved = { id: string; name: string; scope: string; days: number };
+type Workbook = { id: string; scope: string; days: number; createdAt: string };
 type Workload = {
   days: number;
   active: number;
@@ -23,6 +24,7 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     "/review-cases";
   const [catalog, setCatalog] = useState<Report[]>();
   const [saved, setSaved] = useState<Saved[]>([]);
+  const [workbooks, setWorkbooks] = useState<Workbook[]>([]);
   const [result, setResult] = useState<Workload>();
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -52,8 +54,71 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
       });
+    void fetch(path + "/reports/exports", {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (reply) => {
+        if (!reply.ok) throw new Error();
+        const items = await reply.json();
+        if (!controller.signal.aborted) setWorkbooks(items);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
     return () => controller.abort();
   }, [path]);
+  async function createWorkbook(form: HTMLFormElement) {
+    const values = new FormData(form);
+    setPending(true);
+    setError(false);
+    try {
+      const reply = await fetch(path + "/reports/exports", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          scope: values.get("scope"),
+          days: Number(values.get("days")),
+          locale: values.get("locale"),
+        }),
+      });
+      if (!reply.ok) throw new Error();
+      const item: Workbook = await reply.json();
+      setWorkbooks((current) =>
+        [item, ...current.filter(({ id }) => id !== item.id)].slice(0, 30),
+      );
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function downloadWorkbook(id: string) {
+    const url = path + "/reports/exports/" + encodeURIComponent(id);
+    setPending(true);
+    setError(false);
+    try {
+      const grant = await fetch(url + "/grant", { method: "POST" });
+      if (!grant.ok) throw new Error();
+      const { secret } = await grant.json();
+      const reply = await fetch(url + "/download", {
+        method: "POST",
+        headers: { "x-file-grant": secret },
+      });
+      if (!reply.ok) throw new Error();
+      const objectUrl = URL.createObjectURL(await reply.blob());
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = "workload.xlsx";
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
   async function save(form: HTMLFormElement) {
     const values = new FormData(form);
     const name = String(values.get("name") ?? "").trim();
@@ -72,7 +137,10 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
       });
       if (!reply.ok) throw new Error();
       const item = await reply.json();
-      setSaved((current) => [item, ...current]);
+      setSaved((current) => [
+        item,
+        ...current.filter(({ id }) => id !== item.id),
+      ]);
     } catch {
       setError(true);
     } finally {
@@ -146,6 +214,23 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
             >
               ذخیرهٔ تنظیمات گزارش
             </button>
+            <label>
+              زبان فایل{" "}
+              <select name="locale">
+                <option value="fa">فارسی</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={(event) => {
+                const form = event.currentTarget.form;
+                if (form) void createWorkbook(form);
+              }}
+            >
+              ساخت فایل اکسل
+            </button>
           </form>
         </section>
       ))}
@@ -176,6 +261,26 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
           <dt>سررسید گذشته</dt>
           <dd>{result.overdue.toLocaleString("fa-IR")}</dd>
         </dl>
+      )}
+      {workbooks.length > 0 && (
+        <section>
+          <h2>فایل‌های اکسل</h2>
+          <ul>
+            {workbooks.map((item) => (
+              <li key={item.id}>
+                {scopes[item.scope]}، {item.days.toLocaleString("fa-IR")} روز،{" "}
+                {new Date(item.createdAt).toLocaleString("fa-IR")}{" "}
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void downloadWorkbook(item.id)}
+                >
+                  دریافت فایل اکسل
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </main>
   );

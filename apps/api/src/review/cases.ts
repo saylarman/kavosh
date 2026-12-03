@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   BadRequestException,
   Body,
@@ -43,11 +44,20 @@ const transitions: Record<string, string[]> = {
   CLOSED: ["IN_REVIEW", "ARCHIVED"],
   ARCHIVED: [],
 };
-class NewCase {
+class CaseTitle {
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
   @Length(1, 180)
   title!: string;
+}
+
+class EditCaseTitle extends CaseTitle {
+  @IsInt()
+  @Min(1)
+  version!: number;
+}
+
+class NewCase extends CaseTitle {
   @ValidateIf((_object, value) => value !== undefined)
   @IsUUID()
   observationId?: string;
@@ -183,6 +193,127 @@ function boardScope(
   throw new BadRequestException("Unknown review scope");
 }
 
+function boardFilter(
+  organizationId: string,
+  userId: string,
+  scope: unknown,
+  query: unknown,
+): Prisma.ReviewCaseWhereInput {
+  const where = boardScope(organizationId, userId, scope);
+  if (query === undefined) return where;
+  if (typeof query !== "string" || query.length > 180)
+    throw new BadRequestException("Invalid case search");
+  const search = query.trim();
+  if (!search) return where;
+  return {
+    ...where,
+    title: {
+      contains: search.replace(/[\\%_]/gu, "\\$&"),
+      mode: "insensitive",
+    },
+  };
+}
+
+async function verifyMembership(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+) {
+  const member = await tx.membership.findFirst({
+    where: {
+      organizationId,
+      userId,
+      user: { disabledAt: null, verifiedAt: { not: null } },
+    },
+    select: { userId: true },
+  });
+  if (!member) throw new ForbiddenException();
+}
+
+export async function queryWorkload(
+  db: Database,
+  organizationId: string,
+  userId: string,
+  scope: unknown,
+  requestedDays: unknown,
+  options: { now?: Date; includeProvenance?: boolean } = {},
+): Promise<{
+  days: number;
+  active: number;
+  completed: number;
+  overdue: number;
+  provenance?: string;
+}> {
+  await verifyMembership(db, organizationId, userId);
+  if (
+    requestedDays !== undefined &&
+    requestedDays !== "7" &&
+    requestedDays !== "30" &&
+    requestedDays !== "90"
+  )
+    throw new BadRequestException("Unknown workload period");
+  const days = Number(requestedDays ?? 30);
+  const now = options.now ?? new Date();
+  const since = new Date(now.getTime() - days * 86_400_000);
+  const today = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  const reviewCase = boardScope(organizationId, userId, scope);
+  const tasks = {
+    organizationId,
+    reviewCase,
+    createdAt: { gte: since, lte: now },
+    OR: [{ reviewCase: { ownerId: userId } }, { assigneeId: userId }],
+  };
+  if (options.includeProvenance) {
+    const rows = await db.reviewTask.findMany({
+      where: tasks,
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        completedAt: true,
+        dueAt: true,
+        reviewCase: {
+          select: {
+            observation: {
+              select: {
+                version: {
+                  select: { content: { select: { sourceId: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const hash = createHash("sha256");
+    let active = 0;
+    let completed = 0;
+    let overdue = 0;
+    for (const row of rows) {
+      const sourceId = row.reviewCase.observation?.version.content.sourceId;
+      hash.update(row.id + ":" + (sourceId ?? "") + "\n");
+      if (row.completedAt) {
+        completed += 1;
+      } else {
+        active += 1;
+        if (row.dueAt && row.dueAt < today) overdue += 1;
+      }
+    }
+    return { days, active, completed, overdue, provenance: hash.digest("hex") };
+  }
+  const [active, completed, overdue] = await db.$transaction([
+    db.reviewTask.count({ where: { ...tasks, completedAt: null } }),
+    db.reviewTask.count({
+      where: { ...tasks, completedAt: { not: null } },
+    }),
+    db.reviewTask.count({
+      where: { ...tasks, completedAt: null, dueAt: { lt: today } },
+    }),
+  ]);
+  return { days, active, completed, overdue };
+}
+
 @Controller("organizations/:organizationId/review-cases")
 export class ReviewCasesController {
   constructor(
@@ -195,12 +326,13 @@ export class ReviewCasesController {
   async list(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Query("scope") scope: unknown,
+    @Query("q") query: unknown,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.verifyMembership(this.db, organizationId, userId);
+    await verifyMembership(this.db, organizationId, userId);
     const rows = await this.db.reviewCase.findMany({
-      where: boardScope(organizationId, userId, scope),
+      where: boardFilter(organizationId, userId, scope, query),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
@@ -212,13 +344,14 @@ export class ReviewCasesController {
   async summary(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Query("scope") scope: unknown,
+    @Query("q") query: unknown,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.verifyMembership(this.db, organizationId, userId);
+    await verifyMembership(this.db, organizationId, userId);
     const groups = await this.db.reviewCase.groupBy({
       by: ["status"],
-      where: boardScope(organizationId, userId, scope),
+      where: boardFilter(organizationId, userId, scope, query),
       _count: { _all: true },
     });
     const byStatus = Object.fromEntries(
@@ -237,7 +370,7 @@ export class ReviewCasesController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.verifyMembership(this.db, organizationId, userId);
+    await verifyMembership(this.db, organizationId, userId);
     return [
       { id: "workload", scopes: ["mine", "team", "all"], days: [7, 30, 90] },
     ];
@@ -250,7 +383,7 @@ export class ReviewCasesController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.verifyMembership(this.db, organizationId, userId);
+    await verifyMembership(this.db, organizationId, userId);
     return this.db.savedWorkloadReport.findMany({
       where: { organizationId, ownerId: userId },
       select: { id: true, name: true, scope: true, days: true },
@@ -268,7 +401,7 @@ export class ReviewCasesController {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
     return this.db.$transaction(async (tx) => {
-      await this.verifyMembership(tx, organizationId, userId);
+      await verifyMembership(tx, organizationId, userId);
       const row = await tx.savedWorkloadReport.create({
         data: {
           organizationId,
@@ -301,37 +434,7 @@ export class ReviewCasesController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.verifyMembership(this.db, organizationId, userId);
-    if (
-      requestedDays !== undefined &&
-      requestedDays !== "7" &&
-      requestedDays !== "30" &&
-      requestedDays !== "90"
-    )
-      throw new BadRequestException("Unknown workload period");
-    const days = Number(requestedDays ?? 30);
-    const now = new Date();
-    const since = new Date(now.getTime() - days * 86_400_000);
-    const today = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-    );
-    const reviewCase = boardScope(organizationId, userId, scope);
-    const tasks = {
-      organizationId,
-      reviewCase,
-      createdAt: { gte: since, lte: now },
-      OR: [{ reviewCase: { ownerId: userId } }, { assigneeId: userId }],
-    };
-    const [active, completed, overdue] = await this.db.$transaction([
-      this.db.reviewTask.count({ where: { ...tasks, completedAt: null } }),
-      this.db.reviewTask.count({
-        where: { ...tasks, completedAt: { not: null } },
-      }),
-      this.db.reviewTask.count({
-        where: { ...tasks, completedAt: null, dueAt: { lt: today } },
-      }),
-    ]);
-    return { days, active, completed, overdue };
+    return queryWorkload(this.db, organizationId, userId, scope, requestedDays);
   }
 
   @Post()
@@ -343,7 +446,7 @@ export class ReviewCasesController {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
     return this.db.$transaction(async (tx) => {
-      await this.verifyMembership(tx, organizationId, userId);
+      await verifyMembership(tx, organizationId, userId);
       if (
         input.observationId &&
         !(await tx.contentObservation.findFirst({
@@ -606,7 +709,7 @@ export class ReviewCasesController {
       if (row.version !== input.version || row.status === "ARCHIVED")
         throw new ConflictException();
       if (input.assigneeId) {
-        await this.verifyMembership(tx, organizationId, input.assigneeId);
+        await verifyMembership(tx, organizationId, input.assigneeId);
         if (
           row.observationId &&
           !(await tx.contentObservation.findFirst({
@@ -659,6 +762,75 @@ export class ReviewCasesController {
     });
     if (!row) throw new NotFoundException();
     return row.decisions;
+  }
+
+  @Get(":id/activity")
+  @Header("Cache-Control", "no-store")
+  async activity(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        const row = await tx.reviewCase.findFirst({
+          where: { id, ...caseScope(organizationId, userId) },
+          select: { id: true },
+        });
+        if (!row) throw new NotFoundException();
+        return tx.auditEvent.findMany({
+          where: {
+            organizationId,
+            objectType: "reviewCase",
+            objectId: row.id,
+            action: { startsWith: "review." },
+          },
+          select: { id: true, action: true, occurredAt: true },
+          orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+          take: 100,
+        });
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  @Patch(":id/title")
+  async editTitle(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() input: EditCaseTitle,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(async (tx) => {
+      const where = { id, ...caseScope(organizationId, userId) };
+      const current = await tx.reviewCase.findFirst({
+        where,
+        select: { version: true, status: true },
+      });
+      if (!current) throw new NotFoundException();
+      if (
+        current.version !== input.version ||
+        ["CLOSED", "ARCHIVED"].includes(current.status)
+      )
+        throw new ConflictException();
+      const [next] = await tx.reviewCase.updateManyAndReturn({
+        where: { ...where, version: input.version },
+        data: { title: input.title, version: { increment: 1 } },
+      });
+      if (!next) throw new ConflictException();
+      await this.audit(
+        tx,
+        request,
+        organizationId,
+        userId,
+        id,
+        "review.title_updated",
+      );
+      return next;
+    });
   }
 
   @Patch(":id/status")
@@ -860,7 +1032,7 @@ export class ReviewCasesController {
       if (input.assigneeId) {
         if (input.assigneeId !== userId && input.assigneeId !== row.assigneeId)
           throw new ForbiddenException();
-        await this.verifyMembership(tx, organizationId, input.assigneeId);
+        await verifyMembership(tx, organizationId, input.assigneeId);
         if (
           row.observationId &&
           !(await tx.contentObservation.findFirst({
@@ -942,22 +1114,6 @@ export class ReviewCasesController {
       );
       return task;
     });
-  }
-
-  private async verifyMembership(
-    tx: Prisma.TransactionClient,
-    organizationId: string,
-    userId: string,
-  ) {
-    const member = await tx.membership.findFirst({
-      where: {
-        organizationId,
-        userId,
-        user: { disabledAt: null, verifiedAt: { not: null } },
-      },
-      select: { userId: true },
-    });
-    if (!member) throw new ForbiddenException();
   }
 
   private audit(

@@ -56,7 +56,7 @@ export function StorageInspection({
     INCONSISTENT: "ناسازگار",
   };
   return (
-    <main>
+    <section>
       <h1>بررسی ذخیره‌سازی</h1>
       <button disabled={busy} onClick={() => void load()}>
         اجرای بررسی خواندنی
@@ -93,6 +93,6 @@ export function StorageInspection({
           صفحهٔ بعد
         </button>
       )}
-    </main>
+    </section>
   );
 }

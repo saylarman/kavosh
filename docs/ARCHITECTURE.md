@@ -100,3 +100,8 @@ Detachment is a version-independent guarded file lifecycle transition. It leaves
 Storage reconciliation inspects an existing root without creating directories. It scans at most 250 tenant-directory entries and checks at most 20 authorized file records per page. Untracked objects are candidates because a write may be in flight. File-level findings apply the review source/connection predicate and omit names, keys and content.
 
 Workload reports use a creation-time cohort from now minus the selected 7, 30 or 90 days through now. Open and completed counts reflect current completion state for that cohort. Overdue is the open subset with a due date before the current UTC day. Task visibility is checked before all three counts.
+## Revision 14 storage and workload exports
+
+Detached-evidence retention policies are append-only per organization and take effect at publication. Future lifecycle evaluation must use the policy active at detachment. An object detached before any policy has no automatic cleanup eligibility. The current policy interface publishes and displays history. Physical lifecycle transitions and holds remain open.
+
+Manual workload exports run synchronously through the current scoped task query. Migration 028 stores the small XLSX and its SHA-256 digest in PostgreSQL. History shows up to 30 unexpired exports to their current organization member and owner. Downloads have a 24-hour availability window and use a 60-second grant sent in a request header. Grant issuance and redemption rerun the original cutoff and compare authorized task/source provenance and aggregate values. An atomic digest claim prevents replay. The availability window does not purge the bytes.

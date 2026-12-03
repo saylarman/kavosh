@@ -33,6 +33,55 @@ type CaseRow = {
   assigneeId: string | null;
   assignedTeamId: string | null;
 };
+const activityLabels: Record<string, string> = {
+  "review.case_created": "ایجاد پرونده",
+  "review.title_updated": "ویرایش عنوان",
+  "review.case_assignment_changed": "تغییر بازبین",
+  "review.team_assignment_changed": "تغییر تیم",
+  ...Object.fromEntries(
+    columns.map(([status, label]) => [
+      "review.status_" + status.toLowerCase(),
+      "تغییر وضعیت به «" + label + "»",
+    ]),
+  ),
+};
+
+function CaseActivity({ path, refresh }: { path: string; refresh: number }) {
+  const [rows, setRows] =
+    useState<{ id: string; action: string; occurredAt: string }[]>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(path, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const events = await response.json();
+        if (!controller.signal.aborted) {
+          setRows(events);
+          setError(false);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true);
+      });
+    return () => controller.abort();
+  }, [path, refresh]);
+  if (error) return <p role="alert">دریافت تاریخچهٔ فعالیت ممکن نشد.</p>;
+  if (!rows) return <p role="status">در حال بارگیری فعالیت‌ها…</p>;
+  if (!rows.length) return <p>فعالیتی ثبت نشده است.</p>;
+  return (
+    <ol>
+      {rows.map((event) => (
+        <li key={event.id}>
+          {activityLabels[event.action] ?? "تغییر پرونده"}{" "}
+          <time dateTime={event.occurredAt}>
+            {new Date(event.occurredAt).toLocaleString("fa-IR")}
+          </time>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function ReviewBoard({
   organizationId,
@@ -46,6 +95,8 @@ export function ReviewBoard({
     encodeURIComponent(organizationId) +
     "/review-cases";
   const [rows, setRows] = useState<CaseRow[]>();
+  const [titleEdit, setTitleEdit] = useState<{ id: string; version: number }>();
+  const [activityCaseId, setActivityCaseId] = useState<string>();
   const [taskCaseId, setTaskCaseId] = useState<string>();
   const [resourceCaseId, setResourceCaseId] = useState<string>();
   const [decision, setDecision] = useState<{ id: string; target: Status }>();
@@ -93,6 +144,7 @@ export function ReviewBoard({
   const [pending, setPending] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [scope, setScope] = useState("all");
+  const [query, setQuery] = useState("");
   const [days, setDays] = useState("30");
   const [workload, setWorkload] = useState<{
     active: number;
@@ -124,7 +176,9 @@ export function ReviewBoard({
   }, [path, scope, days, refresh]);
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(path + "?scope=" + scope, {
+    const filters = new URLSearchParams({ scope });
+    if (query) filters.set("q", query);
+    void fetch(path + "?" + filters, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -136,7 +190,7 @@ export function ReviewBoard({
       .catch(() => {
         if (!controller.signal.aborted) setError("دریافت پرونده‌ها ممکن نشد.");
       });
-    void fetch(path + "/summary?scope=" + scope, {
+    void fetch(path + "/summary?" + filters, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -149,7 +203,7 @@ export function ReviewBoard({
         if (!controller.signal.aborted) setSummary(undefined);
       });
     return () => controller.abort();
-  }, [path, refresh, scope]);
+  }, [path, query, refresh, scope]);
 
   async function mutate(url: string, method: "POST" | "PATCH", body: object) {
     setPending(true);
@@ -163,6 +217,7 @@ export function ReviewBoard({
       if (!response.ok)
         throw new Error(response.status === 409 ? "conflict" : "");
       setRefresh((n) => n + 1);
+      return true;
     } catch (failure) {
       setError(
         failure instanceof Error && failure.message === "conflict"
@@ -170,6 +225,7 @@ export function ReviewBoard({
           : "ثبت تغییر ممکن نشد.",
       );
       setRefresh((n) => n + 1);
+      return false;
     } finally {
       setPending(false);
     }
@@ -228,6 +284,27 @@ export function ReviewBoard({
           <option value="team">پرونده‌های تیمی</option>
         </select>
       </label>
+      <form
+        role="search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const value = String(
+            new FormData(event.currentTarget).get("query") ?? "",
+          ).trim();
+          if (query !== value) {
+            setRows(undefined);
+            setSummary(undefined);
+            setError("");
+            setQuery(value);
+          }
+        }}
+      >
+        <label>
+          جست‌وجو در عنوان پرونده
+          <input type="search" name="query" maxLength={180} dir="auto" />
+        </label>
+        <button>جست‌وجو</button>
+      </form>
       {summary && (
         <p>پرونده‌های قابل دسترسی: {summary.total.toLocaleString("fa-IR")}</p>
       )}
@@ -241,6 +318,7 @@ export function ReviewBoard({
       </form>
       {error && <p role="alert">{error}</p>}
       {!rows && !error && <p role="status">در حال بارگیری پرونده‌ها…</p>}
+      {rows?.length === 0 && query && <p role="status">پرونده‌ای یافت نشد.</p>}
       {rows && (
         <div
           style={{
@@ -265,6 +343,79 @@ export function ReviewBoard({
                   .map((row) => (
                     <li key={row.id} id={"case-" + row.id}>
                       <p dir="auto">{row.title}</p>
+                      {row.canManage && (
+                        <>
+                          <button
+                            type="button"
+                            aria-expanded={activityCaseId === row.id}
+                            onClick={() =>
+                              setActivityCaseId(
+                                activityCaseId === row.id ? undefined : row.id,
+                              )
+                            }
+                          >
+                            تاریخچهٔ فعالیت
+                          </button>
+                          {activityCaseId === row.id && (
+                            <CaseActivity
+                              path={path + "/" + row.id + "/activity"}
+                              refresh={refresh}
+                            />
+                          )}
+                        </>
+                      )}
+                      {row.canManage &&
+                        !["CLOSED", "ARCHIVED"].includes(row.status) &&
+                        (titleEdit?.id === row.id ? (
+                          <form
+                            onSubmit={async (event) => {
+                              event.preventDefault();
+                              const title = new FormData(
+                                event.currentTarget,
+                              ).get("title");
+                              if (
+                                await mutate(
+                                  path + "/" + row.id + "/title",
+                                  "PATCH",
+                                  {
+                                    title,
+                                    version: titleEdit.version,
+                                  },
+                                )
+                              )
+                                setTitleEdit(undefined);
+                            }}
+                          >
+                            <label>
+                              عنوان جدید پرونده
+                              <input
+                                name="title"
+                                defaultValue={row.title}
+                                required
+                                maxLength={180}
+                                dir="auto"
+                              />
+                            </label>
+                            <button disabled={pending}>ذخیرهٔ عنوان</button>
+                            <button
+                              type="button"
+                              disabled={pending}
+                              onClick={() => setTitleEdit(undefined)}
+                            >
+                              انصراف
+                            </button>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() =>
+                              setTitleEdit({ id: row.id, version: row.version })
+                            }
+                          >
+                            ویرایش عنوان
+                          </button>
+                        ))}
                       {row.canManage && row.status !== "ARCHIVED" && (
                         <button
                           type="button"

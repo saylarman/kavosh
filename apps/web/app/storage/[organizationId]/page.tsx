@@ -1,4 +1,5 @@
 import { StorageInspection } from "../inspection";
+import { StorageRetention } from "../retention";
 
 export default async function StoragePage({
   params,
@@ -7,6 +8,9 @@ export default async function StoragePage({
 }) {
   const { organizationId } = await params;
   return (
-    <StorageInspection key={organizationId} organizationId={organizationId} />
+    <main>
+      <StorageInspection key={organizationId} organizationId={organizationId} />
+      <StorageRetention key={organizationId} organizationId={organizationId} />
+    </main>
   );
 }

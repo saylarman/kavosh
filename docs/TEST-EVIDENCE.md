@@ -163,3 +163,10 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Final npm.cmd run test:isolated after migration 026, exit 0. 40 passed, zero failed or skipped in 29.15 s. Saved report settings are owner-private and reject invalid scopes and cross-tenant access.
 - Final npm.cmd run test:e2e:isolated, exit 0. Seven authenticated Edge scenarios passed with zero failed or skipped in 50.2 s, ports 43220 and 43221. The administrator scenario exercises read-only reconciliation and persisted report settings after reload.
 - Prisma validation, lint, typecheck, format check and npm.cmd run build exited 0.
+## Revision 14
+
+- `npm.cmd run test:isolated` exited 0 with 41 passed, 0 failed and 0 skipped in 33.37 s on PGlite. Coverage includes retention policy authorization and version conflicts, case search and activity, XLSX owner and tenant isolation, concurrent grant redemption and task-access revocation.
+- `npm.cmd run test:unit` exited 0 with 14 passed, 0 failed and 0 skipped. The XLSX tests cover Open XML contents, Persian RTL, numeric cells and formula-like text. Python ZIP and XML tools also parsed the generated workbook parts.
+- `npm.cmd run test:e2e:isolated` exited 0 with 7 passed, 0 failed and 0 skipped on Edge, ports 43226–43227. The authenticated administrator downloaded an XLSX after a reload and asserted its signature. An earlier run exposed ambiguous Persian labels in four scenarios. Exact accessible names resolved them. Edge still emitted a duplicate React key warning during the administrator scenario.
+- No physical deletion or PDF generation ran. The isolated suite exercises Windows application code and fixtures. Native PostgreSQL, actual Redis/BullMQ and authorized live providers remain acceptance gates.
+- `npm.cmd run test:e2e` exited 0 with 2 public Edge tests passed in 9.2 s, port 43228. Prisma validation, lint, typecheck, formatting and the optimized services and web build exited 0. No deployment.
