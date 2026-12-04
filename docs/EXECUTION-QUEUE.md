@@ -54,3 +54,10 @@ Execute authorized Telegram and Instagram collection, source profiles/history, m
 ### Revision 19 continuation
 
 CORE-02/03 adds bounded Instagram page collection with shared observation, matching and job infrastructure. Continue automated credential refresh, forward-watermark optimization and protected media. CORE-06 adds opt-in deterministic analysis through the existing analysis worker. CORE-04/08 adds metadata comparison and saved archive searches. Prioritize authorized Telegram media and the shared protected lifecycle before media bytes are collected.
+
+### Revision 20 continuation
+
+- CORE-01/03 adds bounded authorized Telegram media jobs and protected observation file grants. Continue profile images, orphan recovery, source galleries and retention.
+- CORE-02 adds a pending Instagram publication watermark promoted when the provider traversal completes. Next add cursor invalidation recovery, automatic bounded continuation, credential refresh and media.
+- CORE-06 adds an opt-in automatic Claude binding to one owned Instagram source through the existing durable AI worker. Continue prompt administration, broader policy scopes and authorized live acceptance.
+- CORE-04 exposes provider capability states in the authorized source profile. CORE-07 still needs versioned ranking policies, historical comparisons and recommendations.

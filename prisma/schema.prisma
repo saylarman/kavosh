@@ -268,6 +268,8 @@ model InstagramOAuthAttempt {
 
 model MonitoringSource {
   collectionCursor String? @db.VarChar(1024)
+  collectionHighWatermark DateTime?
+  collectionPendingWatermark DateTime?
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   connectionId String @db.Uuid
@@ -323,6 +325,7 @@ model ContentVersion {
 }
 
 model ContentObservation {
+  telegramMedia TelegramMediaCollection[]
   protectedFiles ProtectedFile[]
   reviewEvidence ReviewObservationEvidence[]
   id String @id @default(uuid()) @db.Uuid
@@ -521,6 +524,7 @@ model AutomaticAnalysisPolicy {
   organizationId String @id @db.Uuid
   enabled Boolean @default(false)
   matchedOnly Boolean @default(true)
+  claudeSourceId String? @db.Uuid
   version Int @default(1)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }
@@ -613,13 +617,14 @@ model ReviewObservationEvidence {
   @@unique([organizationId, caseId, observationId])
 }
 model ProtectedFile {
+  telegramMedia TelegramMediaCollection?
   storageScanFindings StorageScanFinding[]
   deletion EvidenceDeletion?
   holds EvidencePreservationHold[]
   detachedAt DateTime? @db.Timestamptz(3)
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
-  caseId String @db.Uuid
+  caseId String? @db.Uuid
   observationId String @db.Uuid
   creatorId String? @db.Uuid
   filename String @db.VarChar(180)
@@ -628,12 +633,34 @@ model ProtectedFile {
   bytes Int
   checksum String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  reviewCase ReviewCase @relation(fields: [organizationId, caseId], references: [organizationId, id], onUpdate: NoAction)
+  reviewCase ReviewCase? @relation(fields: [organizationId, caseId], references: [organizationId, id], onUpdate: NoAction)
   observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onUpdate: NoAction)
   creator User? @relation(fields: [creatorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   grants ProtectedFileGrant[]
   @@unique([organizationId, id])
   @@index([organizationId, caseId])
+}
+model TelegramMediaCollection {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  observationId String @db.Uuid
+  actorId String @db.Uuid
+  webhookSecretDigest String
+  reference String
+  providerUniqueId String
+  mime String
+  state String @default("PENDING")
+  attempts Int @default(0)
+  failure String?
+  leaseId String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  fileId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade)
+  file ProtectedFile? @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict)
+  @@unique([organizationId, observationId, providerUniqueId])
+  @@unique([organizationId, fileId])
+  @@index([state, createdAt])
 }
 
 model EvidenceDeletion {

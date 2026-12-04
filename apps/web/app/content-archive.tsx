@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { EvidenceFiles } from "./review/evidence-files";
 
 type Entry = {
   id: string;
@@ -10,7 +11,7 @@ type Entry = {
   content: {
     originalUrl: string | null;
     publishedAt: string | null;
-    source: { identifier: string; canonicalUrl: string };
+    source: { identifier: string; canonicalUrl: string; provider: string };
   };
 };
 type SavedSearch = {
@@ -43,6 +44,7 @@ const copy = {
     loading: "در حال دریافت مشاهده‌ها…",
     empty: "مشاهدهٔ قابل نمایش وجود ندارد.",
     analyze: "تحلیل مشاهده",
+    media: "رسانه",
     published: "انتشار",
     unavailable: "ناموجود",
     observed: "مشاهده · UTC",
@@ -79,6 +81,7 @@ const copy = {
     loading: "Loading observations…",
     empty: "No authorized observations match.",
     analyze: "Analyze observation",
+    media: "Media",
     published: "Published",
     unavailable: "Unavailable",
     observed: "Observed · UTC",
@@ -107,6 +110,7 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   const dateFormat = dateFormatter(locale);
   const numbers = new Intl.NumberFormat(locale);
   const [entries, setEntries] = useState<Entry[]>();
+  const [openMedia, setOpenMedia] = useState<string>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
@@ -444,6 +448,27 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
               >
                 {words.analyze}
               </a>
+              {item.content.source.provider === "TELEGRAM" && (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={openMedia === item.id}
+                    onClick={() =>
+                      setOpenMedia(openMedia === item.id ? undefined : item.id)
+                    }
+                  >
+                    {words.media}
+                  </button>
+                  {openMedia === item.id && (
+                    <EvidenceFiles
+                      path={`/api/v1/organizations/${organizationId}/observations/${item.id}/files`}
+                      statusPath={`/api/v1/organizations/${organizationId}/observations/${item.id}/media-status`}
+                      language={language}
+                      writable={false}
+                    />
+                  )}
+                </>
+              )}
               <dl>
                 <dt>{words.published}</dt>
                 <dd>

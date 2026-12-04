@@ -5,7 +5,10 @@ import type { Database } from "../identity/database";
 import { openSecret } from "../security/secrets";
 import { TelegramBotAdapter } from "./providers";
 import { readableConnection, sourceVisibility } from "./registry";
-import { collectInstagramPage } from "./instagram-collection";
+import {
+  collectInstagramPage,
+  planInstagramPage,
+} from "./instagram-collection";
 import { ObservationWriter } from "./observation-writer";
 
 const attemptLimit = 5;
@@ -181,6 +184,8 @@ export async function runCollection(
       accessState: true,
       accessCheckedAt: true,
       collectionCursor: true,
+      collectionHighWatermark: true,
+      collectionPendingWatermark: true,
       connection: {
         select: {
           encryptedCredential: true,
@@ -214,6 +219,11 @@ export async function runCollection(
     source.connection.externalId,
   ].join(":");
   if (source.provider === "INSTAGRAM") {
+    const instagramFence = {
+      ...unchangedSource,
+      collectionHighWatermark: source.collectionHighWatermark,
+      collectionPendingWatermark: source.collectionPendingWatermark,
+    };
     const expiresAt = source.connection.credentialExpiresAt;
     const accountId = source.connection.externalId;
     if (
@@ -240,6 +250,11 @@ export async function runCollection(
         status === 400 ? "PROVIDER_REJECTED" : "CREDENTIAL_OR_CONFIGURATION",
       );
     }
+    const checkpoint = planInstagramPage(
+      page,
+      source.collectionHighWatermark,
+      source.collectionPendingWatermark,
+    );
     try {
       await db.$transaction(
         async (tx) => {
@@ -255,13 +270,15 @@ export async function runCollection(
               metadata: {
                 posts: page.posts.length,
                 hasMore: page.nextCursor !== null,
+                publicationWatermark:
+                  checkpoint.completed?.toISOString() ?? null,
               },
             },
           });
           if (!completion.count) return;
           const changed = await tx.monitoringSource.updateMany({
             where: {
-              ...unchangedSource,
+              ...instagramFence,
               connection: {
                 ...unchangedSource.connection,
                 credentialExpiresAt: { gt: observedAt },
@@ -269,6 +286,8 @@ export async function runCollection(
             },
             data: {
               collectionCursor: page.nextCursor,
+              collectionHighWatermark: checkpoint.completed,
+              collectionPendingWatermark: checkpoint.pending,
               accessCheckedAt: observedAt,
             },
           });

@@ -1,0 +1,333 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import {
+  FilesystemStorage,
+  isStoredMediaType,
+} from "../../../../packages/storage/filesystem";
+import { fileProvenance } from "../files/policy";
+import { Database } from "../identity/database";
+import { openSecret } from "../security/secrets";
+import { fetchTelegramMedia, type ProviderMediaMime } from "./provider-media";
+import type { TelegramBotAdapter } from "./providers";
+
+const maximum = 5 * 1024 * 1024;
+const organizationQuota = 100 * 1024 * 1024;
+const maximumAttempts = 3;
+const leaseDuration = 60_000;
+const extensions = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "video/mp4": "mp4",
+  "application/pdf": "pdf",
+};
+
+export function telegramMediaReference(
+  value: unknown,
+  mime: ProviderMediaMime,
+) {
+  if (!value || typeof value !== "object") return undefined;
+  const { file_id, file_unique_id, file_size } = value as Record<
+    string,
+    unknown
+  >;
+  if (
+    typeof file_id !== "string" ||
+    !/^[A-Za-z0-9_-]{1,512}$/u.test(file_id) ||
+    typeof file_unique_id !== "string" ||
+    !/^[A-Za-z0-9_-]{1,128}$/u.test(file_unique_id) ||
+    (file_size !== undefined &&
+      (typeof file_size !== "number" ||
+        !Number.isSafeInteger(file_size) ||
+        file_size < 1 ||
+        file_size > maximum))
+  )
+    return undefined;
+  return { reference: file_id, providerUniqueId: file_unique_id, mime };
+}
+
+function available(now: Date) {
+  return {
+    OR: [{ state: "PENDING" }, { state: "RUNNING", leaseUntil: { lte: now } }],
+  } satisfies Prisma.TelegramMediaCollectionWhereInput;
+}
+
+export async function dispatchTelegramMedia(
+  db: Database,
+  emit: (id: string, generation: number) => Promise<unknown>,
+) {
+  const waiting = await db.telegramMediaCollection.findMany({
+    where: available(new Date()),
+    select: { id: true, attempts: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 20,
+  });
+  await Promise.all(waiting.map(({ id, attempts }) => emit(id, attempts)));
+}
+
+function activeSource(
+  organizationId: string,
+  actorId: string,
+  observationId: string,
+  webhookSecretDigest: string,
+) {
+  const provenance = fileProvenance(organizationId, actorId);
+  return {
+    ...provenance,
+    id: observationId,
+    version: {
+      content: {
+        source: {
+          ...provenance.version.content.source,
+          provider: "TELEGRAM",
+          ownerId: actorId,
+          state: "ACTIVE",
+          connection: {
+            ...provenance.version.content.source.connection,
+            webhookSecretDigest,
+          },
+        },
+      },
+    },
+  } satisfies Prisma.ContentObservationWhereInput;
+}
+
+export async function runTelegramMedia(
+  db: Database,
+  provider: Pick<TelegramBotAdapter, "resolveMedia" | "verifySource">,
+  id: string,
+  generation: number,
+  download: typeof fetchTelegramMedia = fetchTelegramMedia,
+) {
+  const leaseId = randomUUID();
+  const now = new Date();
+  if (generation >= maximumAttempts) {
+    await db.telegramMediaCollection.updateMany({
+      where: { id, attempts: generation, ...available(now) },
+      data: {
+        state: "FAILED",
+        failure: "ATTEMPTS_EXHAUSTED",
+        leaseId: null,
+        leaseUntil: null,
+      },
+    });
+    return;
+  }
+  const [job] = await db.telegramMediaCollection.updateManyAndReturn({
+    where: { id, attempts: generation, ...available(now) },
+    data: {
+      state: "RUNNING",
+      attempts: { increment: 1 },
+      leaseId,
+      leaseUntil: new Date(now.getTime() + leaseDuration),
+    },
+  });
+  if (!job) return;
+  const { organizationId, actorId, observationId, webhookSecretDigest, mime } =
+    job;
+  const scope = activeSource(
+    organizationId,
+    actorId,
+    observationId,
+    webhookSecretDigest,
+  );
+  const current = async (tx: Prisma.TransactionClient) => {
+    const observation = await tx.contentObservation.findFirst({
+      where: scope,
+      select: {
+        version: {
+          select: {
+            content: {
+              select: {
+                source: {
+                  select: {
+                    identifier: true,
+                    externalSourceId: true,
+                    connection: {
+                      select: { externalId: true, encryptedCredential: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    return observation?.version.content.source;
+  };
+  const owned = {
+    id,
+    leaseId,
+    state: "RUNNING",
+    leaseUntil: { gt: new Date() },
+  };
+  let failure = "ACCESS_CHANGED";
+  let storage: FilesystemStorage | undefined;
+  let storageKey: string | undefined;
+  try {
+    const source = await current(db);
+    const connection = source?.connection;
+    if (!source?.externalSourceId || !connection?.encryptedCredential)
+      throw new Error();
+    const credential = openSecret(
+      connection.encryptedCredential,
+      [
+        "kavosh",
+        "connection",
+        organizationId,
+        "TELEGRAM",
+        connection.externalId,
+      ].join(":"),
+    ).toString();
+    if (
+      (await provider.verifySource(
+        credential,
+        source.identifier,
+        connection.externalId,
+      )) !== source.externalSourceId
+    )
+      throw new Error();
+    if (
+      (await current(db))?.connection.encryptedCredential !==
+      connection.encryptedCredential
+    )
+      throw new Error();
+    failure = "PROVIDER_MEDIA_UNAVAILABLE";
+    const reference = await provider.resolveMedia(credential, job.reference);
+    const root = process.env.KAVOSH_STORAGE_ROOT;
+    const maxBytes = Math.min(
+      maximum,
+      Number(process.env.KAVOSH_STORAGE_MAX_BYTES ?? maximum),
+    );
+    if (
+      !root ||
+      !Number.isSafeInteger(maxBytes) ||
+      maxBytes < 1 ||
+      typeof reference?.file_path !== "string" ||
+      !isStoredMediaType(mime) ||
+      (reference.file_size !== undefined &&
+        (typeof reference.file_size !== "number" ||
+          !Number.isSafeInteger(reference.file_size) ||
+          reference.file_size < 1 ||
+          reference.file_size > maxBytes))
+    )
+      throw new Error();
+    const filePath = reference.file_path;
+    failure = "ACCESS_CHANGED";
+    if (
+      (await current(db))?.connection.encryptedCredential !==
+      connection.encryptedCredential
+    )
+      throw new Error();
+    failure = "PROVIDER_MEDIA_UNAVAILABLE";
+    const content = await download(credential, filePath, mime, maxBytes);
+    if (
+      reference.file_size !== undefined &&
+      reference.file_size !== content.length
+    )
+      throw new Error();
+    failure = "ACCESS_CHANGED";
+    if (
+      (await current(db))?.connection.encryptedCredential !==
+        connection.encryptedCredential ||
+      (await provider.verifySource(
+        credential,
+        source.identifier,
+        connection.externalId,
+      )) !== source.externalSourceId
+    )
+      throw new Error();
+    failure = "STORAGE_REJECTED";
+    storage = await FilesystemStorage.create(root, maxBytes);
+    const stored = await storage.put(organizationId, mime, content);
+    storageKey = stored.key;
+    await db.$transaction(
+      async (tx) => {
+        const live = await current(tx);
+        if (
+          live?.connection.encryptedCredential !==
+            connection.encryptedCredential ||
+          live?.externalSourceId !== source.externalSourceId
+        ) {
+          failure = "ACCESS_CHANGED";
+          throw new Error();
+        }
+        const quota = await tx.protectedFile.aggregate({
+          where: { organizationId, caseId: null },
+          _sum: { bytes: true },
+        });
+        if ((quota._sum.bytes ?? 0) + stored.bytes > organizationQuota)
+          throw new Error();
+        const file = await tx.protectedFile.create({
+          data: {
+            organizationId,
+            observationId,
+            creatorId: actorId,
+            filename: "telegram-media." + extensions[mime],
+            storageKey: stored.key,
+            checksum: stored.checksum,
+            bytes: stored.bytes,
+            mime,
+          },
+        });
+        const result = await tx.telegramMediaCollection.updateMany({
+          where: { ...owned, leaseUntil: { gt: new Date() } },
+          data: {
+            state: "READY",
+            fileId: file.id,
+            leaseId: null,
+            leaseUntil: null,
+          },
+        });
+        if (result.count !== 1) throw new Error();
+        await tx.auditEvent.create({
+          data: {
+            organizationId,
+            actorId,
+            action: "files.provider_media_collected",
+            objectType: "protectedFile",
+            objectId: file.id,
+            correlationId: id,
+          },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+  } catch {
+    if (storage && storageKey) {
+      const tracked = await db.protectedFile.findUnique({
+        where: { storageKey },
+        select: { id: true },
+      });
+      if (!tracked)
+        await storage.delete(organizationId, storageKey).catch(() => undefined);
+      else return;
+    }
+    await db.$transaction(async (tx) => {
+      const changed = await tx.telegramMediaCollection.updateMany({
+        where: { ...owned, leaseUntil: { gt: new Date() } },
+        data: {
+          state:
+            generation + 1 >= maximumAttempts || failure === "ACCESS_CHANGED"
+              ? "FAILED"
+              : "PENDING",
+          failure,
+          leaseId: null,
+          leaseUntil: null,
+        },
+      });
+      if (changed.count === 1) {
+        await tx.auditEvent.create({
+          data: {
+            organizationId,
+            actorId,
+            objectType: "telegramMediaCollection",
+            objectId: id,
+            correlationId: leaseId,
+            action: "files.provider_media_failure." + failure.toLowerCase(),
+          },
+        });
+      }
+    });
+  }
+}

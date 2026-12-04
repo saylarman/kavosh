@@ -18,6 +18,8 @@ import { SessionAccess } from "../identity/session-access";
 import { digestToken, issueToken } from "../identity/credentials";
 import { openSecret } from "../security/secrets";
 import { ObservationWriter } from "./observation-writer";
+import { telegramMediaReference } from "./telegram-media";
+import { Prisma } from "@prisma/client";
 import { TelegramBotAdapter, deliveryOrigin } from "./providers";
 import { readableConnection, sourceVisibility } from "./registry";
 
@@ -25,6 +27,10 @@ type PostData = {
   message_id?: unknown;
   date?: unknown;
   text?: unknown;
+  caption?: unknown;
+  photo?: unknown;
+  video?: unknown;
+  document?: unknown;
   chat?: { id?: unknown; type?: unknown };
 };
 type Update = {
@@ -141,6 +147,25 @@ export class TelegramDeliveryController {
       throw new ForbiddenException();
 
     const post = update?.channel_post ?? update?.edited_channel_post;
+    const text = post?.text ?? post?.caption ?? "";
+    const documentMime =
+      post?.document &&
+      typeof post.document === "object" &&
+      "mime_type" in post.document
+        ? post.document.mime_type
+        : undefined;
+    const media = Array.isArray(post?.photo)
+      ? post.photo
+          .slice(0, 20)
+          .reverse()
+          .map((photo) => telegramMediaReference(photo, "image/jpeg"))
+          .find(Boolean)
+      : (telegramMediaReference(post?.video, "video/mp4") ??
+        (documentMime === "application/pdf" ||
+        documentMime === "image/png" ||
+        documentMime === "image/jpeg"
+          ? telegramMediaReference(post?.document, documentMime)
+          : undefined));
     if (
       !positiveId(update?.update_id) ||
       !positiveId(post?.message_id) ||
@@ -149,14 +174,15 @@ export class TelegramDeliveryController {
       typeof post.chat.id !== "number" ||
       !Number.isSafeInteger(post.chat.id) ||
       post.chat.id >= 0 ||
-      typeof post.text !== "string" ||
-      !post.text.trim() ||
-      post.text.length > 20000 ||
-      post.text.includes("\u0000")
+      typeof text !== "string" ||
+      (!text.trim() && !media) ||
+      text.length > 20000 ||
+      text.includes("\u0000")
     )
       return { accepted: false };
 
     const { organizationId, ownerId } = connection;
+    const webhookSecretDigest = connection.webhookSecretDigest;
     const remoteId = String(post.chat.id);
     const sourceFilter = {
       ...sourceVisibility(ownerId),
@@ -214,19 +240,44 @@ export class TelegramDeliveryController {
     const publishedAt = new Date(post.date * 1000);
     if (!Number.isFinite(publishedAt.getTime()) || publishedAt > observedAt)
       return { accepted: false };
-    await this.writer.write({
-      organizationId,
-      sourceId: source.id,
-      actorId: ownerId,
-      verifiedRemoteId: remoteId,
-      webhookSecretDigest: connection.webhookSecretDigest,
-      externalId,
-      observationKey,
-      observedAt,
-      publishedAt,
-      originalUrl: source.canonicalUrl + "/" + externalId,
-      text: post.text,
-    });
+    await this.db.$transaction(
+      async (tx) => {
+        const observation = await this.writer.write(
+          {
+            organizationId,
+            sourceId: source.id,
+            actorId: ownerId,
+            verifiedRemoteId: remoteId,
+            webhookSecretDigest,
+            externalId,
+            observationKey,
+            observedAt,
+            publishedAt,
+            originalUrl: source.canonicalUrl + "/" + externalId,
+            mediaType:
+              media?.mime === "video/mp4"
+                ? "VIDEO"
+                : media?.mime.startsWith("image/")
+                  ? "IMAGE"
+                  : undefined,
+            text,
+          },
+          tx,
+        );
+        if (media && observation.created) {
+          await tx.telegramMediaCollection.create({
+            data: {
+              ...media,
+              organizationId,
+              actorId: ownerId,
+              observationId: observation.observationId,
+              webhookSecretDigest,
+            },
+          });
+        }
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
     return { accepted: true };
   }
 }

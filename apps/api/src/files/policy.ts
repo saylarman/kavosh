@@ -15,3 +15,18 @@ export function evidenceResourceScope(organizationId: string, userId: string) {
     observation: fileProvenance(organizationId, userId),
   };
 }
+
+export function protectedResourceInspectionScope(
+  organizationId: string,
+  userId: string,
+) {
+  const evidence = evidenceResourceScope(organizationId, userId);
+  return {
+    organizationId,
+    observation: evidence.observation,
+    OR: [
+      { reviewCase: evidence.reviewCase },
+      { caseId: null, telegramMedia: { is: { state: "READY" } } },
+    ],
+  };
+}

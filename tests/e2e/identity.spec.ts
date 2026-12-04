@@ -74,6 +74,69 @@ test("a reviewer persists and pauses a report schedule across reload", async ({
   }
 });
 
+test("the source profile explains provider limits in Persian and English and fences revoked access", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        externalId: randomUUID(),
+        label: "Controlled Telegram bot",
+        provider: "TELEGRAM",
+        visibility: "PERSONAL",
+        encryptedCredential: "synthetic-envelope-for-profile-test",
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "TELEGRAM",
+        identifier: "controlled_channel",
+        canonicalUrl: "https://t.me/controlled_channel",
+        accessState: "AUTHORIZED",
+      },
+    });
+    await page.goto("/sources/" + organizationId + "/" + source.id);
+    const profile = page.getByRole("region", { name: "نمایه و تاریخچهٔ منبع" });
+    await profile.getByText("قابلیت‌های ارائه‌دهنده", { exact: true }).click();
+    await expect(
+      profile.getByText("محتوای تاریخی", { exact: true }),
+    ).toBeVisible();
+    await profile
+      .getByLabel("زبان نمایه / Profile language")
+      .selectOption("en");
+    const english = page.getByRole("region", {
+      name: "Source profile and history",
+    });
+    await expect(
+      english.getByText("Historical content", { exact: true }),
+    ).toBeVisible();
+    await db.socialConnection.update({
+      where: { id: connection.id },
+      data: { state: "DISCONNECTED", encryptedCredential: null },
+    });
+    await english.getByRole("button", { name: "Refresh profile" }).click();
+    await expect(english.getByRole("alert")).toContainText(
+      "do not have access",
+    );
+    await expect(
+      english.getByText("Historical content", { exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    await db.$disconnect();
+  }
+});
+
 test("the storage workspace displays physical deletion history after reload", async ({
   page,
 }) => {

@@ -21,7 +21,10 @@ import {
   grantSecret,
   validGrant,
 } from "./grants";
-import { FilesystemStorage } from "../../../../packages/storage/filesystem";
+import {
+  FilesystemStorage,
+  isStoredMediaType,
+} from "../../../../packages/storage/filesystem";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { evidenceResourceScope, fileProvenance } from "./policy";
@@ -51,7 +54,24 @@ function fileScope(organizationId: string, caseId: string, userId: string) {
   };
 }
 
-@Controller("organizations/:organizationId/review-cases/:caseId/files")
+function readScope(
+  organizationId: string,
+  userId: string,
+  caseId?: string,
+  observationId?: string,
+) {
+  if (caseId) return fileScope(organizationId, caseId, userId);
+  if (!observationId) throw new NotFoundException();
+  return {
+    organizationId,
+    caseId: null,
+    observationId,
+    observation: fileProvenance(organizationId, userId),
+    detachedAt: null,
+  };
+}
+
+@Controller("organizations/:organizationId")
 export class EvidenceFilesController {
   constructor(
     @Inject(Database) private readonly db: Database,
@@ -66,23 +86,52 @@ export class EvidenceFilesController {
     return { root, limit: Math.min(configured, maximum) };
   }
 
-  @Get()
+  @Get(["review-cases/:caseId/files", "observations/:observationId/files"])
   @Header("Cache-Control", "no-store")
   async list(
     @Param("organizationId", ParseUUIDPipe) org: string,
-    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Param("caseId", new ParseUUIDPipe({ optional: true }))
+    caseId: string | undefined,
     @Req() req: Request,
+    @Param("observationId", new ParseUUIDPipe({ optional: true }))
+    observationId?: string,
   ) {
     const { userId } = await this.access.authenticate(req);
     return this.db.protectedFile.findMany({
-      where: fileScope(org, caseId, userId),
+      where: readScope(org, userId, caseId, observationId),
       select: metadata,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
   }
 
-  @Post()
+  @Get("observations/:observationId/media-status")
+  @Header("Cache-Control", "no-store")
+  async mediaStatus(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("observationId", ParseUUIDPipe) observationId: string,
+    @Req() req: Request,
+  ) {
+    const { userId } = await this.access.authenticate(req);
+    const observation = await this.db.contentObservation.findFirst({
+      where: { id: observationId, ...fileProvenance(org, userId) },
+      select: {
+        telegramMedia: {
+          select: {
+            id: true,
+            mime: true,
+            state: true,
+            failure: true,
+            attempts: true,
+          },
+        },
+      },
+    });
+    if (!observation) throw new NotFoundException();
+    return observation.telegramMedia;
+  }
+
+  @Post("review-cases/:caseId/files")
   @Header("Cache-Control", "no-store")
   async upload(
     @Param("organizationId", ParseUUIDPipe) org: string,
@@ -191,7 +240,7 @@ export class EvidenceFilesController {
     }
   }
 
-  @Post(":fileId/detach")
+  @Post("review-cases/:caseId/files/:fileId/detach")
   async detach(
     @Param("organizationId", ParseUUIDPipe) org: string,
     @Param("caseId", ParseUUIDPipe) caseId: string,
@@ -229,14 +278,20 @@ export class EvidenceFilesController {
     });
   }
 
-  @Post(":fileId/grants/:operation")
+  @Post([
+    "review-cases/:caseId/files/:fileId/grants/:operation",
+    "observations/:observationId/files/:fileId/grants/:operation",
+  ])
   @Header("Cache-Control", "no-store")
   async issue(
     @Param("organizationId", ParseUUIDPipe) org: string,
-    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Param("caseId", new ParseUUIDPipe({ optional: true }))
+    caseId: string | undefined,
     @Param("fileId", ParseUUIDPipe) fileId: string,
     @Param("operation") action: string,
     @Req() req: Request,
+    @Param("observationId", new ParseUUIDPipe({ optional: true }))
+    observationId?: string,
   ) {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
@@ -246,7 +301,13 @@ export class EvidenceFilesController {
     await this.db.$transaction(async (tx) => {
       if (
         !(await tx.protectedFile.findFirst({
-          where: { id: fileId, ...fileScope(org, caseId, userId) },
+          where: {
+            id: fileId,
+            ...readScope(org, userId, caseId, observationId),
+            ...(kind === "preview"
+              ? { mime: { in: ["image/png", "image/jpeg", "video/mp4"] } }
+              : {}),
+          },
           select: { id: true },
         }))
       )
@@ -275,21 +336,27 @@ export class EvidenceFilesController {
     return { secret, expiresAt };
   }
 
-  @Post(":fileId/content/:operation")
+  @Post([
+    "review-cases/:caseId/files/:fileId/content/:operation",
+    "observations/:observationId/files/:fileId/content/:operation",
+  ])
   async redeem(
     @Param("organizationId", ParseUUIDPipe) org: string,
-    @Param("caseId", ParseUUIDPipe) caseId: string,
+    @Param("caseId", new ParseUUIDPipe({ optional: true }))
+    caseId: string | undefined,
     @Param("fileId", ParseUUIDPipe) fileId: string,
     @Param("operation") action: string,
     @Req() req: Request,
     @Res() res: Response,
+    @Param("observationId", new ParseUUIDPipe({ optional: true }))
+    observationId?: string,
   ) {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
     const kind = operation(action);
     const secret = req.headers["x-file-grant"];
     if (!validGrant(secret)) throw new NotFoundException();
-    const scope = fileScope(org, caseId, userId);
+    const scope = readScope(org, userId, caseId, observationId);
     const file = await this.db.$transaction(async (tx) => {
       const changed = await tx.protectedFileGrant.updateMany({
         where: {
@@ -321,7 +388,10 @@ export class EvidenceFilesController {
       });
       return item;
     });
-    if (file.mime !== "image/png" && file.mime !== "image/jpeg")
+    if (
+      !isStoredMediaType(file.mime) ||
+      (kind === "preview" && file.mime === "application/pdf")
+    )
       throw new NotFoundException();
     const { root, limit } = this.storage();
     const storage = await FilesystemStorage.create(root, limit);

@@ -11,9 +11,11 @@ import {
   Req,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
-import { IsBoolean } from "class-validator";
+import { IsBoolean, IsOptional, IsUUID } from "class-validator";
 import type { Request } from "express";
 import { randomUUID } from "node:crypto";
+import { canRunClaude, claudeModel, promptVersion } from "./claude-run";
+import { authorizedSource } from "./ranking";
 import { Database } from "../identity/database";
 import { organizationMembership } from "../identity/organizations";
 import { SessionAccess } from "../identity/session-access";
@@ -23,6 +25,9 @@ class AutomaticPolicyInput {
   enabled!: boolean;
   @IsBoolean()
   matchedOnly!: boolean;
+  @IsOptional()
+  @IsUUID()
+  claudeSourceId?: string | null;
 }
 
 @Controller("organizations/:organizationId/intelligence/automatic")
@@ -43,7 +48,14 @@ export class AutomaticAnalysisController {
     const policy = await this.db.automaticAnalysisPolicy.findUnique({
       where: { organizationId },
     });
-    return policy ?? { enabled: false, matchedOnly: true, version: 0 };
+    return (
+      policy ?? {
+        enabled: false,
+        matchedOnly: true,
+        claudeSourceId: null,
+        version: 0,
+      }
+    );
   }
 
   @Put()
@@ -58,10 +70,31 @@ export class AutomaticAnalysisController {
     return this.db.$transaction(async (tx) => {
       await requireManager(tx, organizationId, userId);
       const { enabled, matchedOnly } = input;
+      const claudeSourceId = input.claudeSourceId ?? null;
+      if (
+        claudeSourceId &&
+        (!(await canRunClaude(tx, organizationId, userId)) ||
+          !(await tx.monitoringSource.findFirst({
+            where: {
+              ...authorizedSource(organizationId, userId),
+              id: claudeSourceId,
+              provider: "INSTAGRAM",
+              ownerId: userId,
+              state: "ACTIVE",
+            },
+            select: { id: true },
+          })))
+      )
+        throw new ForbiddenException();
       const policy = await tx.automaticAnalysisPolicy.upsert({
         where: { organizationId },
-        create: { organizationId, enabled, matchedOnly },
-        update: { enabled, matchedOnly, version: { increment: 1 } },
+        create: { organizationId, enabled, matchedOnly, claudeSourceId },
+        update: {
+          enabled,
+          matchedOnly,
+          claudeSourceId,
+          version: { increment: 1 },
+        },
       });
       await tx.auditEvent.create({
         data: {
@@ -120,6 +153,57 @@ export async function queueAutomaticAnalysis(
     ],
     skipDuplicates: true,
   });
+  if (
+    policy.claudeSourceId &&
+    (await canRunClaude(tx, organizationId, actorId)) &&
+    (await tx.contentObservation.findFirst({
+      where: {
+        id: observationId,
+        organizationId,
+        version: {
+          content: {
+            source: {
+              ...authorizedSource(organizationId, actorId),
+              id: policy.claudeSourceId,
+              provider: "INSTAGRAM",
+              ownerId: actorId,
+              state: "ACTIVE",
+            },
+          },
+        },
+      },
+      select: { id: true },
+    }))
+  ) {
+    const externalId = randomUUID();
+    const external = await tx.analysisRun.createMany({
+      data: [
+        {
+          organizationId,
+          observationId,
+          actorId,
+          mode: "CLAUDE",
+          model: claudeModel,
+          promptVersion,
+          automaticPolicyVersion: policy.version,
+          id: externalId,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    if (external.count) {
+      await tx.auditEvent.create({
+        data: {
+          organizationId,
+          actorId,
+          action: "analysis.automatic_run_queued",
+          objectType: "analysisRun",
+          objectId: externalId,
+          correlationId: randomUUID(),
+        },
+      });
+    }
+  }
   if (result.count)
     await tx.auditEvent.create({
       data: {

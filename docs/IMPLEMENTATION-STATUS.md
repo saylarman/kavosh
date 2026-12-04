@@ -125,3 +125,7 @@ CORE-01, CORE-02, CORE-07 and CORE-08 advanced through Telegram member-count sna
 ## Revision 19 checkpoint
 
 Controlled fixtures exercise Instagram incremental page ingestion, automatic deterministic analysis, private saved search persistence, and Telegram-backed source profile history. Media binaries, token refresh, MTProto, scoped external automatic AI, policy history and recommendations remain open. Release is NOT READY.
+
+## Revision 20 checkpoint
+
+Migrations 039–041 extend protected observation media, Instagram traversal tracking and scoped automatic Claude. The source profile shows bilingual provider capabilities. These slices are partial against their broader acceptance criteria. Release is NOT READY.

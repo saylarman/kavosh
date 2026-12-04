@@ -39,6 +39,8 @@ type TelegramResult = {
   status?: string;
   title?: string;
   description?: string;
+  file_path?: unknown;
+  file_size?: unknown;
 };
 
 @Injectable()
@@ -50,6 +52,7 @@ export class TelegramBotAdapter implements ProviderAdapter {
       | "getChat"
       | "getChatMember"
       | "getChatMemberCount"
+      | "getFile"
       | "setWebhook",
     input?: object,
   ): Promise<Result | null> {
@@ -92,6 +95,10 @@ export class TelegramBotAdapter implements ProviderAdapter {
     )
       throw new BadGatewayException("Telegram returned an invalid response");
     return (payload.result === true ? {} : payload.result) as Result;
+  }
+
+  async resolveMedia(credential: string, fileId: string) {
+    return this.invoke(credential, "getFile", { file_id: fileId });
   }
 
   async configureDelivery(credential: string, url: string, secret: string) {

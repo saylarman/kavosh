@@ -3,6 +3,7 @@ import { IsString, Length, Matches } from "class-validator";
 import {
   executeClaude,
   claudeModel,
+  claudeObservationScope,
   promptVersion,
   canRunClaude,
 } from "./claude-run";
@@ -130,7 +131,7 @@ export async function runAnalysis(
       result = null;
     const stored = await db.analysisRun.updateMany({
       where: result
-        ? { ...fence(), observation: visible(organizationId, actorId) }
+        ? { ...fence(), observation: claudeObservationScope(run) }
         : fence(),
       data: {
         status: result ? "SUCCEEDED" : "FAILED",

@@ -22,6 +22,10 @@ import {
   runCollection,
 } from "../../api/src/monitoring/collection-engine";
 import { TelegramBotAdapter } from "../../api/src/monitoring/providers";
+import {
+  dispatchTelegramMedia,
+  runTelegramMedia,
+} from "../../api/src/monitoring/telegram-media";
 
 const provider = new TelegramBotAdapter();
 const connection = readRedisConnection(process.env.REDIS_URL);
@@ -31,6 +35,11 @@ const attempts = 5;
 const worker = new Worker(
   "kavosh",
   async (job) => {
+    if (job.name === "collect-telegram-media") {
+      const match = /^([0-9a-f-]{36})-([0-3])$/u.exec(job.id ?? "");
+      if (!match) throw new Error("Invalid Telegram media job");
+      return runTelegramMedia(db, provider, match[1], Number(match[2]));
+    }
     if (job.name === "scan-protected-storage") {
       const match = /^([0-9a-f-]{36})-([0-9]{1,10})$/u.exec(job.id ?? "");
       if (!match) throw new Error("Invalid storage scan job");
@@ -134,6 +143,17 @@ function poll() {
           backoff: { type: "exponential", delay: 5000 },
           removeOnComplete: true,
           removeOnFail: { count: 1000 },
+        },
+      ),
+    ),
+    dispatchTelegramMedia(db, (id, generation) =>
+      queue.add(
+        "collect-telegram-media",
+        {},
+        {
+          jobId: id + "-" + generation,
+          removeOnComplete: true,
+          removeOnFail: true,
         },
       ),
     ),

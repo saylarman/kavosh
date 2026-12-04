@@ -208,3 +208,10 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Schedule loading now has a request deadline and permits retry. The earlier real-world initial-load stall has not been reproduced under instrumentation. The controlled browser fixture exercises failure and retry without increasing Playwright timeouts.
 - First complete authenticated run passed 14 of 15. Its one-shot fault fixture was consumed before the observed schedule request. The final fixture holds the 503 response until the UI displays it, then removes the fixture and retries the actual endpoint. Final `npm.cmd run test:e2e:isolated` passed all 15 in 2.4 min, with no failures or skips. Public `npm.cmd run test:e2e` passed both scenarios in 8.7 s.
 - Production build and final typecheck exited 0 after the Edge suites.
+
+## Revision 20
+
+- `npm.cmd run test:isolated` passed 57, with zero failed or skipped, on PGlite and controlled provider transports. It covers observation-bound Telegram media, grant reuse and revocation boundaries, provider-media path/address/redirect/size defenses, Instagram checkpoints and selected-source automatic Claude budget settlement.
+- `npm.cmd run test:unit` passed 17 in native Windows execution. The sandboxed attempt failed two existing junction/symlink fixtures with EPERM. The verified run preserved the assertions.
+- `npm.cmd run test:e2e` passed both public Edge scenarios. The final complete `npm.cmd run test:e2e:isolated` run passed 16 of 16, with no skips, on ports 43294–43295. Earlier runs identified a fixture that omitted its connected credential, a missing disposable storage root and a case evidence preview label regression. The fixture and test environment were corrected, and the original accessible evidence label was restored without changing the existing assertion.
+- Prisma validation, lint, formatting, typecheck and production build exited 0. No native PostgreSQL, actual Redis/BullMQ or live-provider acceptance was inferred from these results.

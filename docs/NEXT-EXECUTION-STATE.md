@@ -83,3 +83,11 @@ Next executable item is CORE-02 bounded incremental collection for verified Inst
 Started at `305c36d`. Migrations 036–038 add authorized Instagram collection cursors and media type, opt-in automatic deterministic analysis, and owner-private saved archive searches. Source profiles now expose a current-access-scoped metadata history and related cases. Schedule requests have bounded loading and an explicit retry path.
 
 Next executable item is protected Telegram media metadata and retrieval bound to the authoritative message observation, followed by Instagram publication checkpoints beyond a bounded page, credential refresh, and configurable authorized automatic analysis. Native services and approved live provider acceptance remain open. Release is NOT READY.
+
+## Revision 20
+
+Started at `12018e9` on `master`. Migrations 039–041 add observation-bound Telegram media collection, Instagram publication watermarks and opt-in automatic Claude for a selected Instagram source. The authorized source profile exposes current product capability states in Persian and English.
+
+The GitHub remote `origin` now points to `https://github.com/saylarman/kavosh.git`. The initial remote lookup and fetch succeeded and returned no branch refs. Automatic approval review rejected the first push of the unpublished history. GitHub synchronization remains blocked by approval. Authentication did not fail during the read-only check, and write authentication remains unverified. Preserve local changes and history. Retry only when the exact payload and destination have cleared review.
+
+Next implement authorized Instagram token lifecycle and bounded automatic follow-up jobs with revoked and invalid cursor recovery. Continue Telegram profile images and lifecycle reconciliation, then ranking policy versions/history and authorized recommendations. Native Windows service and live-provider acceptance remain open. Release is NOT READY.

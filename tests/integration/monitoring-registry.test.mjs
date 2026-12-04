@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HttpException } from "@nestjs/common";
@@ -15,6 +15,7 @@ import { createApp } from "../../dist/apps/api/src/app.js";
 import { Database } from "../../dist/apps/api/src/identity/database.js";
 import { hashPassword } from "../../dist/apps/api/src/identity/credentials.js";
 import { TelegramBotAdapter } from "../../dist/apps/api/src/monitoring/providers.js";
+import { runTelegramMedia } from "../../dist/apps/api/src/monitoring/telegram-media.js";
 import {
   dispatchObservations,
   processObservation,
@@ -1448,6 +1449,9 @@ test(
             date: Math.floor(Date.now() / 1000) - 1,
             chat: { id: -10012345, type: "channel" },
             text: "پایش کتاب تازه",
+            photo: [
+              { file_id: "fixture-photo", file_unique_id: "fixture-unique" },
+            ],
           },
         };
         function deliver(secret, update) {
@@ -1484,6 +1488,140 @@ test(
           },
         });
         assert.equal(receipt.length, 1);
+        const [media] = await db.telegramMediaCollection.findMany({
+          where: { observationId: receipt[0].id },
+        });
+        assert.ok(media);
+        assert.equal(media.state, "PENDING");
+        const root = await mkdtemp(join(tmpdir(), "kavosh-provider-media-"));
+        const previousRoot = process.env.KAVOSH_STORAGE_ROOT;
+        process.env.KAVOSH_STORAGE_ROOT = root;
+        try {
+          const adapter = app.get(TelegramBotAdapter);
+          const provider = {
+            verifySource: adapter.verifySource.bind(adapter),
+            async resolveMedia(_credential, reference) {
+              assert.equal(reference, "fixture-photo");
+              return { file_path: "photos/fixture.jpg", file_size: 4 };
+            },
+          };
+          await runTelegramMedia(db, provider, media.id, 0, async () =>
+            Buffer.from("skip"),
+          );
+          const failed = await db.telegramMediaCollection.findUniqueOrThrow({
+            where: { id: media.id },
+          });
+          assert.equal(failed.failure, "STORAGE_REJECTED");
+          const bytes = Buffer.from("ffd8ff00", "hex");
+          let fetched = 0;
+          const download = async () => {
+            fetched++;
+            return bytes;
+          };
+          await runTelegramMedia(db, provider, media.id, 1, download);
+          await runTelegramMedia(db, provider, media.id, 1, download);
+          assert.equal(fetched, 1);
+          const observationPath = "/observations/" + receipt[0].id;
+          const files = await (
+            await request(0, observationPath + "/files")
+          ).json();
+          assert.equal(files.length, 1);
+          const path = observationPath + "/files/" + files[0].id;
+          assert.equal(
+            (
+              await request(
+                0,
+                path + "/grants/preview",
+                "POST",
+                undefined,
+                unrelated.id,
+              )
+            ).status,
+            404,
+          );
+          const reply = await request(0, path + "/grants/preview", "POST");
+          assert.equal(reply.status, 201);
+          const { secret } = await reply.json();
+          const redeem = (grant = secret) =>
+            fetch(
+              base +
+                "/organizations/" +
+                organization.id +
+                path +
+                "/content/preview",
+              {
+                method: "POST",
+                headers: {
+                  origin: process.env.PUBLIC_ORIGIN,
+                  cookie: users[0].cookie,
+                  "x-file-grant": grant,
+                },
+              },
+            );
+          const content = await redeem();
+          assert.equal(content.status, 200);
+          assert.deepEqual(Buffer.from(await content.arrayBuffer()), bytes);
+          assert.equal((await redeem()).status, 404);
+          const renewable = await request(0, path + "/grants/preview", "POST");
+          const secondGrant = (await renewable.json()).secret;
+          const interrupted = await db.telegramMediaCollection.create({
+            data: {
+              organizationId: media.organizationId,
+              observationId: media.observationId,
+              actorId: media.actorId,
+              webhookSecretDigest: media.webhookSecretDigest,
+              mime: media.mime,
+              reference: media.reference,
+              providerUniqueId: "fixture-revoked",
+            },
+          });
+          try {
+            await runTelegramMedia(
+              db,
+              provider,
+              interrupted.id,
+              0,
+              async () => {
+                await db.monitoringSource.update({
+                  where: { id: source.id },
+                  data: { accessState: "ACCESS_DENIED" },
+                });
+                return bytes;
+              },
+            );
+            const revoked = await db.telegramMediaCollection.findUniqueOrThrow({
+              where: { id: interrupted.id },
+            });
+            assert.equal(revoked.failure, "ACCESS_CHANGED");
+            assert.equal(revoked.fileId, null);
+            assert.equal((await redeem(secondGrant)).status, 404);
+            assert.equal(
+              (await request(0, observationPath + "/media-status")).status,
+              404,
+            );
+          } finally {
+            await db.monitoringSource.update({
+              where: { id: source.id },
+              data: { accessState: "AUTHORIZED" },
+            });
+          }
+        } finally {
+          if (previousRoot === undefined)
+            delete process.env.KAVOSH_STORAGE_ROOT;
+          else process.env.KAVOSH_STORAGE_ROOT = previousRoot;
+          await db.telegramMediaCollection.deleteMany({
+            where: { observationId: receipt[0].id },
+          });
+          const protectedFiles = await db.protectedFile.findMany({
+            where: { observationId: receipt[0].id, caseId: null },
+          });
+          for (const file of protectedFiles) {
+            await db.protectedFile.delete({ where: { id: file.id } });
+            await unlink(join(root, organization.id, file.storageKey));
+          }
+          if (protectedFiles.length) await rmdir(join(root, organization.id));
+          await rmdir(root);
+        }
         const event = await db.monitoringOutbox.findUniqueOrThrow({
           where: {
             organizationId_observationId: {
@@ -1653,6 +1791,13 @@ test(
         const profileResponse = await request(0, profilePath);
         assert.equal(profileResponse.status, 200);
         const profile = await profileResponse.json();
+        const capabilities = Object.fromEntries(
+          profile.capabilities.map(({ feature, state }) => [feature, state]),
+        );
+        assert.equal(Object.keys(capabilities).length, 15);
+        assert.equal(capabilities.historicalContent, "UNSUPPORTED");
+        assert.equal(capabilities.memberCounts, "PERMISSION_REQUIRED");
+        assert.equal(capabilities.screenshots, "UNSUPPORTED");
         assert.deepEqual(profile.metadataHistory[0], {
           id: run.id,
           observedAt: listing.runs.find((row) => row.id === run.id).finishedAt,
@@ -1924,6 +2069,16 @@ test(
           assert.equal(usage.state, "SETTLED");
           assert.equal(usage.inputTokens, 80n);
           assert.equal(usage.outputTokens, 12n);
+          assert.equal(
+            (
+              await request(0, "/intelligence/automatic", "PUT", {
+                enabled: true,
+                matchedOnly: false,
+                claudeSourceId: source.id,
+              })
+            ).status,
+            403,
+          );
           const correctionPath = analysisPath + "/run/corrections";
           const edit = {
             summary: "Human summary",

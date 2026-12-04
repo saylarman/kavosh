@@ -5,11 +5,38 @@ import { createApp } from "../../dist/apps/api/src/app.js";
 import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
 import { Database } from "../../dist/apps/api/src/identity/database.js";
 import { runCollection } from "../../dist/apps/api/src/monitoring/collection-engine.js";
-import { collectInstagramPage } from "../../dist/apps/api/src/monitoring/instagram-collection.js";
+import {
+  collectInstagramPage,
+  planInstagramPage,
+} from "../../dist/apps/api/src/monitoring/instagram-collection.js";
+
+test("Instagram checkpoint promotes the pending watermark only at the end of traversal", () => {
+  const completed = new Date("2026-11-20T00:00:00Z");
+  const newest = new Date("2026-12-01T00:00:00Z");
+  const first = planInstagramPage(
+    { posts: [{ publishedAt: newest }], nextCursor: "page-two" },
+    completed,
+    null,
+  );
+  assert.equal(first.completed, completed);
+  assert.equal(first.pending, newest);
+  const older = { publishedAt: new Date("2026-11-12T00:00:00Z") };
+  const last = planInstagramPage(
+    { posts: [older], nextCursor: null },
+    first.completed,
+    first.pending,
+  );
+  assert.equal(last.completed, newest);
+  assert.equal(last.pending, null);
+});
 import { processObservation } from "../../dist/apps/api/src/matching/pipeline.js";
 import { runAnalysis } from "../../dist/apps/api/src/intelligence/runs.js";
 import { InstagramOAuthTransport } from "../../dist/apps/api/src/monitoring/instagram-oauth.js";
-import { openSecret } from "../../dist/apps/api/src/security/secrets.js";
+import { queueAutomaticAnalysis } from "../../dist/apps/api/src/intelligence/automatic.js";
+import {
+  openSecret,
+  sealSecret,
+} from "../../dist/apps/api/src/security/secrets.js";
 
 const database = process.env.KAVOSH_TEST_DATABASE_URL;
 test("Instagram paging reconstructs requests on the trusted provider host and preserves zero metrics", async (scenario) => {
@@ -174,7 +201,7 @@ test(
     }
     await suite.test(
       "incremental Instagram worker commits bounded pages and denies revoked or expired credentials",
-      async () => {
+      async (workspace) => {
         const path = sourcePath + "/" + authorized.id + "/collection/runs";
         const queue = async () => {
           const reply = await post(path, {
@@ -210,6 +237,17 @@ test(
             (await db.collectionRun.findUnique({ where: { id: run.id } }))
               .status,
             "COMPLETED",
+          );
+          const checkpoint = await db.monitoringSource.findUniqueOrThrow({
+            where: { id: authorized.id },
+          });
+          assert.deepEqual(
+            checkpoint.collectionHighWatermark,
+            page === 0 ? null : postRecord.publishedAt,
+          );
+          assert.deepEqual(
+            checkpoint.collectionPendingWatermark,
+            page === 0 ? postRecord.publishedAt : null,
           );
         }
         assert.deepEqual(cursors, [null, "fixture-cursor"]);
@@ -247,6 +285,119 @@ test(
           (await db.analysisRun.findUnique({ where: { id: runs[0].id } }))
             .status,
           "SUCCEEDED",
+        );
+        await workspace.test(
+          "authorized automatic Claude uses the durable budget once",
+          async () => {
+            const priorFlag = process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS;
+            process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS = "1";
+            const model = "claude-haiku-4-5-20251001";
+            try {
+              await db.permission.upsert({
+                where: { key: "workspace.manage" },
+                create: { key: "workspace.manage" },
+                update: {},
+              });
+              await db.rolePermission.create({
+                data: {
+                  organizationId: org.id,
+                  roleId: role.id,
+                  permissionKey: "workspace.manage",
+                },
+              });
+              await db.aiProviderSettings.create({
+                data: {
+                  organizationId: org.id,
+                  provider: "CLAUDE",
+                  model,
+                  enabled: true,
+                  encryptedCredential: sealSecret(
+                    Buffer.from("fixture-claude"),
+                    "kavosh:ai:" + org.id + ":CLAUDE",
+                  ),
+                },
+              });
+              await db.aiBudgetPolicy.create({
+                data: {
+                  organizationId: org.id,
+                  dailyTokens: 500000n,
+                  monthlyTokens: 500000n,
+                },
+              });
+              const updated = await fetch(
+                base + "/organizations/" + org.id + "/intelligence/automatic",
+                {
+                  method: "PUT",
+                  headers: {
+                    origin,
+                    cookie: actor.cookie,
+                    "content-type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    enabled: true,
+                    matchedOnly: false,
+                    claudeSourceId: authorized.id,
+                  }),
+                },
+              );
+              assert.equal(updated.status, 200);
+              const enqueue = () =>
+                db.$transaction((tx) =>
+                  queueAutomaticAnalysis(
+                    tx,
+                    org.id,
+                    event.observationId,
+                    actor.user.id,
+                    false,
+                  ),
+                );
+              await enqueue();
+              await enqueue();
+              const external = await db.analysisRun.findMany({
+                where: { observationId: event.observationId, mode: "CLAUDE" },
+              });
+              assert.equal(external.length, 1);
+              assert.equal(external[0].automaticPolicyVersion, 2);
+              let transmissions = 0;
+              const adapter = {
+                async analyze(credential, requestedModel, excerpt) {
+                  transmissions++;
+                  assert.equal(credential, "fixture-claude");
+                  assert.equal(requestedModel, model);
+                  assert.ok(excerpt.length > 0);
+                  return {
+                    model,
+                    summary: "Fixture automated summary",
+                    inputTokens: 50,
+                    outputTokens: 7,
+                  };
+                },
+              };
+              await runAnalysis(db, external[0].id, 0, adapter);
+              await runAnalysis(db, external[0].id, 0, adapter);
+              assert.equal(transmissions, 1);
+              assert.equal(
+                (
+                  await db.analysisRun.findUniqueOrThrow({
+                    where: { id: external[0].id },
+                  })
+                ).result.method,
+                "AI_GENERATED",
+              );
+              assert.equal(
+                (
+                  await db.aiUsageReservation.findFirstOrThrow({
+                    where: { executionKey: external[0].id },
+                  })
+                ).state,
+                "SETTLED",
+              );
+            } finally {
+              if (priorFlag === undefined)
+                delete process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS;
+              else process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS = priorFlag;
+            }
+          },
         );
         const searchPath =
           base + "/organizations/" + org.id + "/content/saved-searches";

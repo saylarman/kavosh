@@ -14,6 +14,7 @@ import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { authorizedSource } from "../intelligence/ranking";
 import { caseScope } from "../review/cases";
+import { providerCapabilities } from "./provider-capabilities";
 
 function snapshot(value: Prisma.JsonValue) {
   if (
@@ -57,13 +58,11 @@ export class SourceProfileController {
     };
     return this.db.$transaction(
       async (tx) => {
-        if (
-          !(await tx.monitoringSource.findFirst({
-            where: source,
-            select: { id: true },
-          }))
-        )
-          throw new ForbiddenException();
+        const current = await tx.monitoringSource.findFirst({
+          where: source,
+          select: { provider: true },
+        });
+        if (!current) throw new ForbiddenException();
         const [runs, cases] = await Promise.all([
           tx.collectionRun.findMany({
             where: {
@@ -90,6 +89,7 @@ export class SourceProfileController {
           }),
         ]);
         return {
+          capabilities: providerCapabilities(current.provider),
           metadataHistory: runs.flatMap(({ id, finishedAt, metadata }) => {
             const fields = snapshot(metadata);
             return fields && finishedAt

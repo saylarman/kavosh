@@ -3,35 +3,98 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
-type FileRecord = { id: string; filename: string };
+type FileRecord = { id: string; filename: string; mime?: string };
+const mediaWords = {
+  fa: {
+    title: "رسانهٔ محافظت‌شده",
+    evidence: "فایل‌های شواهد",
+    loading: "در حال دریافت رسانه…",
+    empty: "رسانه‌ای برای نمایش وجود ندارد.",
+    error: "بارگذاری یا دسترسی به فایل ممکن نشد.",
+    forbidden: "دسترسی به رسانه امکان‌پذیر نیست.",
+    preview: "پیش‌نمایش",
+    download: "دانلود",
+    close: "بستن پیش‌نمایش",
+    refresh: "به‌روزرسانی رسانه",
+    pending: "در انتظار دریافت",
+    running: "در حال دریافت",
+    failed: "دریافت ناموفق بود.",
+  },
+  en: {
+    title: "Protected media",
+    evidence: "Evidence files",
+    loading: "Loading media…",
+    empty: "No media to display.",
+    error: "Could not load or access the file.",
+    forbidden: "Media access is unavailable.",
+    preview: "Preview",
+    download: "Download",
+    close: "Close preview",
+    refresh: "Refresh media",
+    pending: "Awaiting collection",
+    running: "Collecting media",
+    failed: "Media collection failed.",
+  },
+};
 export function EvidenceFiles({
   path,
   writable,
+  language = "fa",
+  statusPath,
 }: {
   path: string;
   writable: boolean;
+  language?: "fa" | "en";
+  statusPath?: string;
 }) {
+  const words = mediaWords[language];
   const [files, setFiles] = useState<FileRecord[]>([]);
-  const [preview, setPreview] = useState<string>();
+  const [preview, setPreview] = useState<{ url: string; mime: string }>();
   const [error, setError] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [statuses, setStatuses] = useState<{ id: string; state: string }[]>([]);
   const [pending, setPending] = useState(false);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(path, { cache: "no-store", signal: controller.signal })
-      .then(async (reply) => {
-        if (!reply.ok) throw new Error();
-        const items = await reply.json();
-        if (!controller.signal.aborted) setFiles(items);
+    const options = { cache: "no-store" as const, signal: controller.signal };
+    void Promise.all([
+      fetch(path, options),
+      statusPath ? fetch(statusPath, options) : Promise.resolve(undefined),
+    ])
+      .then(async ([reply, status]) => {
+        if (status && [401, 403, 404].includes(status.status)) {
+          if (!controller.signal.aborted) {
+            setForbidden(true);
+            setFiles([]);
+            setStatuses([]);
+            setPreview(undefined);
+          }
+          return;
+        }
+        if (!reply.ok || (status && !status.ok)) throw new Error();
+        const [items, collection] = await Promise.all([
+          reply.json(),
+          status?.json(),
+        ]);
+        if (!controller.signal.aborted) {
+          setFiles(items);
+          setStatuses(collection ?? []);
+          setForbidden(false);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setError(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoaded(true);
       });
     return () => controller.abort();
-  }, [path, revision]);
+  }, [path, revision, statusPath]);
   useEffect(
     () => () => {
-      if (preview) URL.revokeObjectURL(preview);
+      if (preview) URL.revokeObjectURL(preview.url);
     },
     [preview],
   );
@@ -80,8 +143,9 @@ export function EvidenceFiles({
         headers: { "x-file-grant": secret },
       });
       if (!reply.ok) throw new Error();
-      const url = URL.createObjectURL(await reply.blob());
-      if (operation === "preview") setPreview(url);
+      const blob = await reply.blob();
+      const url = URL.createObjectURL(blob);
+      if (operation === "preview") setPreview({ url, mime: blob.type });
       else {
         const link = document.createElement("a");
         link.href = url;
@@ -114,8 +178,8 @@ export function EvidenceFiles({
     }
   }
   return (
-    <section aria-label="فایل‌های شواهد">
-      <h3>فایل‌های شواهد</h3>
+    <section aria-label={statusPath ? words.title : words.evidence}>
+      <h3>{statusPath ? words.title : words.evidence}</h3>
       {writable && (
         <form onSubmit={upload}>
           <label>
@@ -129,24 +193,59 @@ export function EvidenceFiles({
           <button disabled={pending}>بارگذاری تصویر شاهد</button>
         </form>
       )}
-      {error && <p role="alert">بارگذاری یا دسترسی به فایل ممکن نشد.</p>}
+      {error && <p role="alert">{words.error}</p>}
+      {forbidden && <p role="alert">{words.forbidden}</p>}
+      {statusPath && (
+        <button
+          type="button"
+          onClick={() => {
+            setPreview(undefined);
+            setError(false);
+            setLoaded(false);
+            setRevision((value) => value + 1);
+          }}
+        >
+          {words.refresh}
+        </button>
+      )}
+      {!loaded && statusPath && <p role="status">{words.loading}</p>}
+      {loaded &&
+        statusPath &&
+        !forbidden &&
+        !error &&
+        !files.length &&
+        !statuses.length && <p>{words.empty}</p>}
+      {statuses.map(
+        ({ id, state }) =>
+          state !== "READY" && (
+            <p key={id} role="status">
+              {state === "PENDING"
+                ? words.pending
+                : state === "RUNNING"
+                  ? words.running
+                  : words.failed}
+            </p>
+          ),
+      )}
       <ul>
         {files.map((file) => (
           <li key={file.id}>
             <bdi>{file.filename}</bdi>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => void open(file, "preview")}
-            >
-              پیش‌نمایش
-            </button>
+            {file.mime !== "application/pdf" && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void open(file, "preview")}
+              >
+                {words.preview}
+              </button>
+            )}
             <button
               type="button"
               disabled={pending}
               onClick={() => void open(file, "download")}
             >
-              دانلود
+              {words.download}
             </button>
             {writable && (
               <button
@@ -162,15 +261,24 @@ export function EvidenceFiles({
       </ul>
       {preview && (
         <figure>
-          <Image
-            src={preview}
-            alt="پیش‌نمایش شاهد"
-            width={320}
-            height={240}
-            unoptimized
-          />
+          {preview.mime === "video/mp4" ? (
+            <video
+              src={preview.url}
+              controls
+              aria-label={words.preview}
+              style={{ maxWidth: "100%" }}
+            />
+          ) : (
+            <Image
+              src={preview.url}
+              alt={statusPath ? words.preview : "پیش‌نمایش شاهد"}
+              width={320}
+              height={240}
+              unoptimized
+            />
+          )}
           <button type="button" onClick={() => setPreview(undefined)}>
-            بستن پیش‌نمایش
+            {words.close}
           </button>
         </figure>
       )}

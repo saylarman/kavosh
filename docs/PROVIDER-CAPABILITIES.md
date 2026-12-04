@@ -52,3 +52,7 @@ The Instagram Business Login flow is implemented for personal ownership of an au
 ### Revision 19 Instagram collection
 
 The shared collection worker can fetch one bounded page of the connected professional account's posts using the fixed Graph host. It stores captions, provider IDs, publication timestamps, recognized media categories, valid permalinks and reported engagement when the component counts are available. The next-page cursor is persisted transactionally. Provider next URLs are never followed. Media binaries, refresh scheduling and live acceptance remain open.
+
+## Revision 20 application capability registry
+
+The source profile displays the application registry in Persian and English. Its states describe Kavosh availability and permission boundaries. Live qualification remains tracked separately. Telegram Bot API can collect supported observation attachments from eligible messages. The worker permits JPEG, PNG, MP4 and downloadable PDF within the configured maximum of 5 MiB. Telegram profile images and MTProto remain unavailable in Kavosh. Instagram tracks pending and completed publication watermarks, and continues bounded cursor traversal on later runs. Automatic Claude requires explicit selection of an owned, authorized Instagram source and the existing external-analysis gates.

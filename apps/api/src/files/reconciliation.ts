@@ -11,10 +11,13 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import type { Request } from "express";
-import { FilesystemStorage } from "../../../../packages/storage/filesystem";
+import {
+  FilesystemStorage,
+  isStoredMediaType,
+} from "../../../../packages/storage/filesystem";
 import { Database } from "../identity/database";
 import { organizationMembership } from "../identity/organizations";
-import { evidenceResourceScope } from "./policy";
+import { protectedResourceInspectionScope } from "./policy";
 import { evidenceRetentionWindow } from "./retention-window";
 import { SessionAccess } from "../identity/session-access";
 
@@ -58,7 +61,7 @@ export class StorageReconciliationController {
     });
     const page = await this.db.protectedFile.findMany({
       where: {
-        ...evidenceResourceScope(organizationId, userId),
+        ...protectedResourceInspectionScope(organizationId, userId),
         ...(after ? { id: { gt: after } } : {}),
       },
       orderBy: { id: "asc" },
@@ -83,8 +86,7 @@ export class StorageReconciliationController {
     for (const row of page.slice(0, 20)) {
       let state = "OK";
       try {
-        if (row.mime !== "image/png" && row.mime !== "image/jpeg")
-          throw new Error("Unsupported type");
+        if (!isStoredMediaType(row.mime)) throw new Error("Unsupported type");
         await storage.read(organizationId, {
           key: row.storageKey,
           mime: row.mime,

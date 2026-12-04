@@ -58,3 +58,11 @@ Saved workload configuration is available. The next reporting slice is a guarded
 - Instagram credential refresh, cross-run high-water marks and deeper provider health.
 - Source-level automatic analysis policy, external provider opt-in and approval, prompt versions, ranking history and recommendations.
 - Saved views, media and topic facets, export authorization, and complete operational acceptance.
+
+## Revision 20 remaining core work
+
+- Add Telegram profile image snapshots, protected media lifecycle reconciliation and authorized MTProto capabilities.
+- Add Instagram token rotation, invalid-cursor recovery, follow-up dispatch and protected media.
+- Complete automatic AI prompt administration, policy scope, budgets and controlled failure and live acceptance coverage.
+- Persist ranking policy versions and historical explanations. Implement authorized recommendations and shared rules. Continue the existing FC packages.
+- GitHub write synchronization awaits approval for publishing the unpublished history to the authorized repository.

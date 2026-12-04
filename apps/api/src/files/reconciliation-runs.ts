@@ -24,7 +24,10 @@ import {
 } from "class-validator";
 import { randomUUID } from "node:crypto";
 import type { Request } from "express";
-import { FilesystemStorage } from "../../../../packages/storage/filesystem";
+import {
+  FilesystemStorage,
+  isStoredMediaType,
+} from "../../../../packages/storage/filesystem";
 import { Database } from "../identity/database";
 import { organizationMembership } from "../identity/organizations";
 import { SessionAccess } from "../identity/session-access";
@@ -33,7 +36,10 @@ import {
   confirmStorageSession,
   requireStorageManager,
 } from "./administration";
-import { evidenceResourceScope } from "./policy";
+import {
+  evidenceResourceScope,
+  protectedResourceInspectionScope,
+} from "./policy";
 
 class ScanInput {
   @IsUUID()
@@ -187,7 +193,7 @@ export class StorageReconciliationRunsController {
     const { userId } = await this.access.authenticate(req);
     await requireStorageManager(this.db, organizationId, userId);
     const scope = ownedStorageScans(organizationId, userId);
-    const file = evidenceResourceScope(organizationId, userId);
+    const file = protectedResourceInspectionScope(organizationId, userId);
     const row = await this.db.storageScan.findFirst({
       where: { id, ...scope },
       select: {
@@ -400,7 +406,10 @@ export async function runStorageScan(
   });
   if (!row) return;
   try {
-    const file = evidenceResourceScope(row.organizationId, row.ownerId);
+    const file = protectedResourceInspectionScope(
+      row.organizationId,
+      row.ownerId,
+    );
     await requireStorageManager(db, row.organizationId, row.ownerId);
     const root = process.env.KAVOSH_STORAGE_ROOT;
     if (!root) throw new Error("Unconfigured storage");
@@ -427,7 +436,7 @@ export async function runStorageScan(
     for (const object of batch) {
       let state = "OK";
       try {
-        if (object.mime !== "image/png" && object.mime !== "image/jpeg")
+        if (!isStoredMediaType(object.mime))
           throw new Error("Unsupported evidence");
         await storage.read(row.organizationId, {
           key: object.storageKey,

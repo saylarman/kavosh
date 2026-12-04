@@ -217,3 +217,7 @@ Revision 11 local review acceptance validates assigned team membership independe
 Verify case and observation permissions independently for evidence upload and redemption. Verify one-use grants, operation binding, expiry and source-access revocation. Current browser acceptance covers PNG upload, preview and download. Retention, orphan reconciliation and native storage recovery remain open.
 
 Read-only storage reconciliation must not create missing directories or delete files. Test missing and corrupt files, orphan candidates, staged candidates and cross-tenant access denial. Verify authorized report preview separately from XLSX/PDF generation and download acceptance.
+
+## Revision 20 controlled verification scope
+
+Verify supported Telegram observation attachments through receipt, worker collection, buffer signature validation, scoped file listing and one-time grant redemption. Verify denied scope after connection changes and a transfer interrupted by revocation. Exercise provider path, redirect and address filtering through controlled transports. For Instagram, verify a pending publication watermark survives bounded page boundaries and becomes completed only at the end of traversal. For automatic Claude, verify selected-source isolation, deduplication and reservation settlement. Native PostgreSQL, actual Redis/BullMQ and authorized live providers remain separate acceptance gates.

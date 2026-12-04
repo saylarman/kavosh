@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { ProviderCapabilities, type Capability } from "./provider-capabilities";
 
 type Snapshot = {
   id: string;
@@ -11,6 +12,7 @@ type Snapshot = {
   memberCount: number | null;
 };
 type Profile = {
+  capabilities: Capability[];
   metadataHistory: Snapshot[];
   relatedCases: { id: string; title: string }[];
 };
@@ -138,6 +140,10 @@ export function SourceProfile({
       {!profile && !error && <p role="status">{labels.loading}</p>}
       {profile && (
         <>
+          <ProviderCapabilities
+            capabilities={profile.capabilities ?? []}
+            language={language}
+          />
           <h3>{labels.latest}</h3>
           {latest ? fields(latest) : <p>{labels.empty}</p>}
           {previous && (

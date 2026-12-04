@@ -36,6 +36,37 @@ export function canRunClaude(
   });
 }
 
+export function claudeObservationScope(run: AnalysisRun) {
+  const { organizationId, actorId, automaticPolicyVersion } = run;
+  return {
+    organizationId,
+    version: {
+      content: {
+        source: {
+          ...authorizedSource(organizationId, actorId),
+          ...(automaticPolicyVersion === null
+            ? {}
+            : {
+                ownerId: actorId,
+                provider: "INSTAGRAM",
+                state: "ACTIVE" as const,
+                organization: {
+                  automaticAnalysisPolicy: {
+                    enabled: true,
+                    version: automaticPolicyVersion,
+                    claudeSourceId: { not: null },
+                  },
+                  memberships: {
+                    some: organizationMembership(actorId, "workspace.manage"),
+                  },
+                },
+              }),
+        },
+      },
+    },
+  };
+}
+
 export async function executeClaude(
   db: Database,
   run: AnalysisRun,
@@ -93,11 +124,7 @@ export async function executeClaude(
         leaseToken,
         status: "RUNNING",
         leaseUntil: { gt: new Date() },
-        observation: {
-          version: {
-            content: { source: authorizedSource(organizationId, actorId) },
-          },
-        },
+        observation: claudeObservationScope(run),
       },
       select: { id: true },
     });

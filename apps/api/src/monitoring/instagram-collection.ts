@@ -15,6 +15,22 @@ type InstagramPost = {
 
 const limit = 20;
 
+export function planInstagramPage(
+  page: { posts: InstagramPost[]; nextCursor: string | null },
+  completed: Date | null,
+  pending: Date | null,
+) {
+  const watermark = page.posts.reduce<Date | null>(
+    (latest, post) =>
+      !latest || post.publishedAt > latest ? post.publishedAt : latest,
+    pending ?? completed,
+  );
+  return {
+    completed: page.nextCursor === null ? watermark : completed,
+    pending: page.nextCursor === null ? null : watermark,
+  };
+}
+
 export async function collectInstagramPage(
   credential: string,
   accountId: string,

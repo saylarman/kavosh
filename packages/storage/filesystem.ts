@@ -15,7 +15,12 @@ const signatures = {
   "image/png": Buffer.from("89504e470d0a1a0a", "hex"),
   "image/jpeg": Buffer.from("ffd8ff", "hex"),
   "application/pdf": Buffer.from("%PDF-"),
+  "video/mp4": Buffer.from("ftyp"),
 };
+
+export function isStoredMediaType(value: string): value is MediaType {
+  return Object.hasOwn(signatures, value);
+}
 
 async function statIfPresent(path: string) {
   try {
@@ -100,7 +105,13 @@ export class FilesystemStorage implements ObjectStorage {
     const signature = Object.hasOwn(signatures, mime)
       ? signatures[mime]
       : undefined;
-    if (!signature || !input.subarray(0, signature.length).equals(signature)) {
+    const signatureOffset = mime === "video/mp4" ? 4 : 0;
+    if (
+      !signature ||
+      !input
+        .subarray(signatureOffset, signatureOffset + signature.length)
+        .equals(signature)
+    ) {
       throw new Error("File does not match an allowed media type");
     }
     const content = Buffer.from(input);

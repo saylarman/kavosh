@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react";
 
-type Policy = { enabled: boolean; matchedOnly: boolean };
+type Policy = {
+  enabled: boolean;
+  matchedOnly: boolean;
+  claudeSourceId: string | null;
+};
 type Status = "loading" | "ready" | "denied" | "failed" | "saved";
 
 const words = {
@@ -10,6 +14,7 @@ const words = {
     title: "تحلیل محلی خودکار",
     enable: "فعال‌سازی تحلیل خودکار",
     matching: "فقط مشاهده‌های منطبق با قوانین مالک منبع",
+    source: "شناسهٔ منبع اینستاگرام تحت مالکیت برای تحلیل با کلود (اختیاری)",
     save: "ذخیرهٔ سیاست",
     loading: "در حال دریافت سیاست…",
     denied: "برای مدیریت سیاست تحلیل دسترسی ندارید.",
@@ -20,6 +25,7 @@ const words = {
     title: "Automatic local analysis",
     enable: "Enable automatic analysis",
     matching: "Only observations matched by a source owner’s rule",
+    source: "Owned Instagram source ID for Claude analysis (optional)",
     save: "Save policy",
     loading: "Loading policy…",
     denied: "You cannot manage the analysis policy.",
@@ -57,6 +63,7 @@ export function AutomaticSettings({
         setPolicy({
           enabled: current.enabled,
           matchedOnly: current.matchedOnly,
+          claudeSourceId: current.claudeSourceId,
         });
         setStatus("ready");
       })
@@ -139,6 +146,20 @@ export function AutomaticSettings({
               disabled={saving}
             />{" "}
             {t.matching}
+          </label>
+          <label>
+            {t.source}{" "}
+            <input
+              value={policy.claudeSourceId ?? ""}
+              onChange={(event) =>
+                setPolicy({
+                  ...policy,
+                  claudeSourceId: event.target.value.trim() || null,
+                })
+              }
+              pattern="[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+              disabled={saving}
+            />
           </label>
           <button disabled={saving}>{t.save}</button>
         </form>
