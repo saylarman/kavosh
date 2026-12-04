@@ -8,19 +8,19 @@ The explicitly reviewed entries are documentary baseline obligations with no int
 |---|---:|---|---|---|---|
 | 00 | 11 | 3 / 8 / 0 / 0 / 0 (27.27%) | 2 / 7 / 2 / 0 / 0 (18.18%) | 0 / 0 / 8 / 0 / 3 (0.00%) | 0 / 0 / 5 / 3 / 3 (0.00%) |
 | 01 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 0 / 12 / 0 / 0 (0.00%) | 0 / 0 / 5 / 7 / 0 (0.00%) |
-| 02 | 10 | 0 / 6 / 4 / 0 / 0 (0.00%) | 0 / 6 / 4 / 0 / 0 (0.00%) | 0 / 0 / 9 / 1 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
+| 02 | 10 | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 1 / 8 / 1 / 0 (0.00%) | 0 / 0 / 3 / 7 / 0 (0.00%) |
 | 03 | 10 | 0 / 5 / 5 / 0 / 0 (0.00%) | 0 / 5 / 5 / 0 / 0 (0.00%) | 0 / 0 / 10 / 0 / 0 (0.00%) | 0 / 0 / 5 / 5 / 0 (0.00%) |
 | 04 | 17 | 0 / 12 / 5 / 0 / 0 (0.00%) | 0 / 12 / 5 / 0 / 0 (0.00%) | 0 / 0 / 17 / 0 / 0 (0.00%) | 0 / 0 / 9 / 8 / 0 (0.00%) |
 | 05 | 8 | 0 / 6 / 2 / 0 / 0 (0.00%) | 0 / 6 / 2 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 2 / 6 / 0 (0.00%) |
 | 06 | 8 | 0 / 3 / 5 / 0 / 0 (0.00%) | 0 / 3 / 5 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 5 / 3 / 0 (0.00%) |
-| 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 0 / 7 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
-| 08 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 0 / 12 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
+| 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 1 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
+| 08 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 1 / 11 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
 | 09 | 9 | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 1 / 8 / 0 (0.00%) |
 | 10 | 10 | 1 / 8 / 1 / 0 / 0 (10.00%) | 1 / 8 / 1 / 0 / 0 (10.00%) | 0 / 3 / 7 / 0 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
 | 11 | 9 | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
 | 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
 | All | 58 | 1 / 4 / 53 / 0 / 0 (1.72%) | 1 / 3 / 54 / 0 / 0 (1.72%) | 0 / 0 / 57 / 0 / 1 (0.00%) | 0 / 0 / 57 / 0 / 1 (0.00%) |
-| Overall | 189 | 5 / 83 / 101 / 0 / 0 (2.65%) | 4 / 81 / 104 / 0 / 0 (2.12%) | 0 / 7 / 177 / 1 / 4 (0.00%) | 0 / 0 / 121 / 64 / 4 (0.00%) |
+| Overall | 189 | 5 / 84 / 100 / 0 / 0 (2.65%) | 4 / 82 / 103 / 0 / 0 (2.12%) | 0 / 10 / 174 / 1 / 4 (0.00%) | 0 / 0 / 120 / 65 / 4 (0.00%) |
 
 ## Explicit PASS evidence
 
@@ -32,6 +32,9 @@ The explicitly reviewed entries are documentary baseline obligations with no int
 
 ## Explicit PARTIAL integration evidence
 
+- KAV-04-004 — Controlled official-shape Instagram OAuth callback, encrypted token persistence and connected-account source authorization.
+- KAV-09-002 — Controlled operational archive tests cover combined filters, filter-bound pagination and current source/connection access.
+- KAV-10-004 — Isolated ranking API verifies source ACL, time and network restrictions, and weighted score explanations.
 - KAV-11-004 — Persisted case transitions and within-column ordering in the authenticated Persian board.
 - KAV-11-005 — Case and observation access plus protected evidence grants in isolated integration.
 - KAV-12-004 — Saved workload configuration and authorized preview in isolated integration and Edge.

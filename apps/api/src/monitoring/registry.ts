@@ -74,6 +74,7 @@ const connectionView = {
   visibility: true,
   state: true,
   checkedAt: true,
+  credentialExpiresAt: true,
 } as const;
 const sourceView = {
   id: true,
@@ -501,7 +502,13 @@ export class MonitoringRegistryController {
       select: {
         identifier: true,
         provider: true,
-        connection: { select: { encryptedCredential: true, externalId: true } },
+        connection: {
+          select: {
+            encryptedCredential: true,
+            externalId: true,
+            credentialExpiresAt: true,
+          },
+        },
       },
     });
     const ciphertext = source?.connection.encryptedCredential;
@@ -515,13 +522,17 @@ export class MonitoringRegistryController {
         source.connection.externalId,
       ),
     );
-    const externalSourceId = await this.providers
-      .adapter(source.provider as ProviderName)
-      .verifySource(
-        secret.toString(),
-        source.identifier,
-        source.connection.externalId,
-      );
+    const externalSourceId =
+      source.connection.credentialExpiresAt &&
+      source.connection.credentialExpiresAt <= new Date()
+        ? null
+        : await this.providers
+            .adapter(source.provider as ProviderName)
+            .verifySource(
+              secret.toString(),
+              source.identifier,
+              source.connection.externalId,
+            );
     return this.transaction(async (tx) => {
       const updated = await tx.monitoringSource.updateManyAndReturn({
         where: {

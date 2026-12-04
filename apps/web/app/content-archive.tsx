@@ -13,25 +13,100 @@ type Entry = {
     source: { identifier: string; canonicalUrl: string };
   };
 };
-const dateFormat = new Intl.DateTimeFormat("fa-IR", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "UTC",
-});
-const numbers = new Intl.NumberFormat("fa-IR");
+const copy = {
+  fa: {
+    title: "مشاهده‌های اخیر",
+    query: "جست‌وجو در متن مشاهده‌ها",
+    filters: "فیلترهای بایگانی",
+    source: "منبع",
+    allSources: "همهٔ منابع مجاز",
+    network: "شبکه",
+    allNetworks: "همهٔ شبکه‌ها",
+    telegram: "تلگرام",
+    instagram: "اینستاگرام",
+    hashtag: "هشتگ",
+    observedFrom: "مشاهده از تاریخ (UTC)",
+    observedThrough: "مشاهده تا تاریخ (UTC)",
+    publishedFrom: "انتشار از تاریخ (UTC)",
+    publishedThrough: "انتشار تا تاریخ (UTC)",
+    sort: "ترتیب",
+    relevance: "ارتباط با جست‌وجو",
+    newest: "تازه‌ترین مشاهده",
+    search: "جست‌وجو",
+    refresh: "به‌روزرسانی مشاهده‌ها",
+    error: "دریافت مشاهده‌ها ممکن نشد.",
+    loading: "در حال دریافت مشاهده‌ها…",
+    empty: "مشاهدهٔ قابل نمایش وجود ندارد.",
+    analyze: "تحلیل مشاهده",
+    published: "انتشار",
+    unavailable: "ناموجود",
+    observed: "مشاهده · UTC",
+    views: "بازدید",
+    engagement: "تعامل",
+    next: "صفحهٔ بعد",
+  },
+  en: {
+    title: "Recent observations",
+    query: "Search observation text",
+    filters: "Archive filters",
+    source: "Source",
+    allSources: "All authorized sources",
+    network: "Network",
+    allNetworks: "All networks",
+    telegram: "Telegram",
+    instagram: "Instagram",
+    hashtag: "Hashtag",
+    observedFrom: "Observed from (UTC)",
+    observedThrough: "Observed through (UTC)",
+    publishedFrom: "Published from (UTC)",
+    publishedThrough: "Published through (UTC)",
+    sort: "Sort",
+    relevance: "Search relevance",
+    newest: "Newest observation",
+    search: "Search",
+    refresh: "Refresh observations",
+    error: "Could not load observations.",
+    loading: "Loading observations…",
+    empty: "No authorized observations match.",
+    analyze: "Analyze observation",
+    published: "Published",
+    unavailable: "Unavailable",
+    observed: "Observed · UTC",
+    views: "Views",
+    engagement: "Engagement",
+    next: "Next page",
+  },
+};
+function dateFormatter(locale: string) {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+}
 
 export function ContentArchive({ organizationId }: { organizationId: string }) {
+  const [language, setLanguage] = useState<"fa" | "en">("fa");
+  const words = copy[language];
+  const locale = language === "fa" ? "fa-IR" : "en-GB";
+  const dateFormat = dateFormatter(locale);
+  const numbers = new Intl.NumberFormat(locale);
   const [entries, setEntries] = useState<Entry[]>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
+  const [filters, setFilters] = useState("");
+  const [sources, setSources] = useState<{ id: string; identifier: string }[]>(
+    [],
+  );
   const [after, setAfter] = useState<string>();
   const [next, setNext] = useState<string | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       try {
-        const params = new URLSearchParams({ paged: "true" });
+        const params = new URLSearchParams(filters);
+        params.set("paged", "true");
         if (query) params.set("query", query);
         if (after) params.set("after", after);
         const response = await fetch(
@@ -54,29 +129,109 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [organizationId, revision, query, after]);
+  }, [organizationId, revision, query, after, filters]);
+  useEffect(() => {
+    const request = new AbortController();
+    void fetch("/api/v1/organizations/" + organizationId + "/sources", {
+      cache: "no-store",
+      signal: request.signal,
+    })
+      .then(async (reply) => {
+        if (reply.ok) {
+          const items = await reply.json();
+          if (!request.signal.aborted) setSources(items);
+        }
+      })
+      .catch(() => undefined);
+    return () => request.abort();
+  }, [organizationId]);
   return (
-    <section aria-labelledby="archive-title">
-      <h2 id="archive-title">مشاهده‌های اخیر</h2>
+    <section
+      aria-labelledby="archive-title"
+      lang={language}
+      dir={language === "fa" ? "rtl" : "ltr"}
+    >
+      <h2 id="archive-title">{words.title}</h2>
+      <label>
+        زبان / Language{" "}
+        <select
+          value={language}
+          onChange={(event) =>
+            setLanguage(event.target.value === "en" ? "en" : "fa")
+          }
+        >
+          <option value="fa">فارسی</option>
+          <option value="en">English</option>
+        </select>
+      </label>
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          const text = String(
-            new FormData(event.currentTarget).get("query"),
-          ).trim();
+          const values = new FormData(event.currentTarget);
+          const text = String(values.get("query") ?? "").trim();
+          const submitted = new URLSearchParams();
+          for (const [key, value] of values) {
+            if (key !== "query" && typeof value === "string" && value.trim())
+              submitted.set(key, value.trim());
+          }
           setEntries(undefined);
           setError(false);
           setAfter(undefined);
           setNext(null);
           setQuery(text);
+          setFilters(submitted.toString());
           setRevision((value) => value + 1);
         }}
       >
         <label>
-          جست‌وجو در متن مشاهده‌ها{" "}
-          <input name="query" type="search" maxLength={200} />
+          {words.query} <input name="query" type="search" maxLength={200} />
         </label>
-        <button type="submit">جست‌وجو</button>
+        <fieldset>
+          <legend>{words.filters}</legend>
+          <label>
+            {words.source}{" "}
+            <select name="source">
+              <option value="">{words.allSources}</option>
+              {sources.map((source) => (
+                <option key={source.id} value={source.id}>
+                  {source.identifier}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {words.network}{" "}
+            <select name="provider">
+              <option value="">{words.allNetworks}</option>
+              <option value="TELEGRAM">{words.telegram}</option>
+              <option value="INSTAGRAM">{words.instagram}</option>
+            </select>
+          </label>
+          <label>
+            {words.hashtag} <input name="hashtag" maxLength={100} dir="auto" />
+          </label>
+          <label>
+            {words.observedFrom} <input name="observedFrom" type="date" />
+          </label>
+          <label>
+            {words.observedThrough} <input name="observedThrough" type="date" />
+          </label>
+          <label>
+            {words.publishedFrom} <input name="publishedFrom" type="date" />
+          </label>
+          <label>
+            {words.publishedThrough}{" "}
+            <input name="publishedThrough" type="date" />
+          </label>
+          <label>
+            {words.sort}{" "}
+            <select name="sort">
+              <option value="relevance">{words.relevance}</option>
+              <option value="newest">{words.newest}</option>
+            </select>
+          </label>
+        </fieldset>
+        <button type="submit">{words.search}</button>
       </form>
       <button
         type="button"
@@ -88,14 +243,14 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
           setRevision((value) => value + 1);
         }}
       >
-        به‌روزرسانی مشاهده‌ها
+        {words.refresh}
       </button>
       {error ? (
-        <p role="alert">دریافت مشاهده‌ها ممکن نشد.</p>
+        <p role="alert">{words.error}</p>
       ) : !entries ? (
-        <p role="status">در حال دریافت مشاهده‌ها…</p>
+        <p role="status">{words.loading}</p>
       ) : entries.length === 0 ? (
-        <p>مشاهدهٔ قابل نمایش وجود ندارد.</p>
+        <p>{words.empty}</p>
       ) : (
         <ul>
           {entries.map((item) => (
@@ -115,27 +270,27 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
                   "/intelligence/" + organizationId + "/observations/" + item.id
                 }
               >
-                تحلیل مشاهده
+                {words.analyze}
               </a>
               <dl>
-                <dt>انتشار</dt>
+                <dt>{words.published}</dt>
                 <dd>
                   {item.content.publishedAt
                     ? dateFormat.format(new Date(item.content.publishedAt))
-                    : "ناموجود"}
+                    : words.unavailable}
                 </dd>
-                <dt>مشاهده · UTC</dt>
+                <dt>{words.observed}</dt>
                 <dd>{dateFormat.format(new Date(item.observedAt))}</dd>
-                <dt>بازدید</dt>
+                <dt>{words.views}</dt>
                 <dd>
                   {item.views === null
-                    ? "ناموجود"
+                    ? words.unavailable
                     : numbers.format(BigInt(item.views))}
                 </dd>
-                <dt>تعامل</dt>
+                <dt>{words.engagement}</dt>
                 <dd>
                   {item.engagement === null
-                    ? "ناموجود"
+                    ? words.unavailable
                     : numbers.format(BigInt(item.engagement))}
                 </dd>
               </dl>
@@ -152,7 +307,7 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
             setAfter(next);
           }}
         >
-          صفحهٔ بعد
+          {words.next}
         </button>
       )}
     </section>

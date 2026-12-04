@@ -43,3 +43,11 @@ FC-01/W09-D1 now has manual execution and history for physical deletion of eligi
 ### Revision 17 continuation
 
 FC-01/W09-D1 persists evidence scan batches, finding history and authorized acknowledgement. Quarantine, repair and other artifact categories remain. FC-02/W10-B1 schedules owner-private workload exports on the shared queue. Add delegated recipients and report notices. FC-03/W09-C1 adds atomic within-column order changes. Granular collaboration and saved views remain. FC-04/W10-A1 now has scoped workspace metrics and platform API/database checks. Queue health, AI costs, advanced filters and full drill-down remain.
+### Revision 18 core priority
+
+Execute authorized Telegram and Instagram collection, source profiles/history, matching and automated intelligence, ranking and archive search ahead of additional supporting reporting and storage work. Continue existing FC and W items; this section changes ordering only.
+
+- CORE-01 and CORE-03 / W00–W07: Telegram metadata includes authorized member-count snapshots. Content polling beyond supported delivery, authorized media, and MTProto remain.
+- CORE-02 / W00–W07: Professional-account OAuth onboarding and registered account source verification are implemented. Next wire token-backed metadata/media pagination, incremental checkpoints and provider failure handling.
+- CORE-07 / W08-D1: Request-time ranking filters and factor explanations are implemented. Persist versioned ranking policies and build authorized recommendations.
+- CORE-08 / W00–W07: Archive combines bounded scope and date filters under current ACL. Add saved searches, media filters and authorized content detail.

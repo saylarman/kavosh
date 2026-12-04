@@ -119,3 +119,6 @@ Migration 030 introduces guarded physical deletion and history for detached case
 ## Revision 17 checkpoint
 
 Migrations 032–034 extend FC-01 durable evidence reconciliation, FC-02 scheduled execution, and FC-03 persistent Kanban ordering. FC-04 adds scoped dashboard views. These packages remain partial against their full acceptance criteria. Release is NOT READY.
+## Revision 18 checkpoint
+
+CORE-01, CORE-02, CORE-07 and CORE-08 advanced through Telegram member-count snapshots, Instagram professional-account OAuth, filtered explainable ranking and combined archive filters. This is a partial checkpoint. Instagram source collection, automated AI analysis, persisted ranking policies and recommendations remain open. Release is NOT READY.

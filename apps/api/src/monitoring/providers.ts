@@ -3,8 +3,8 @@ import {
   BadRequestException,
   HttpException,
   Injectable,
-  ServiceUnavailableException,
 } from "@nestjs/common";
+import { InstagramOAuthTransport } from "./instagram-oauth";
 
 export function deliveryOrigin() {
   try {
@@ -43,11 +43,16 @@ type TelegramResult = {
 
 @Injectable()
 export class TelegramBotAdapter implements ProviderAdapter {
-  private async invoke(
+  private async invoke<Result extends TelegramResult | number = TelegramResult>(
     credential: string,
-    method: "getMe" | "getChat" | "getChatMember" | "setWebhook",
+    method:
+      | "getMe"
+      | "getChat"
+      | "getChatMember"
+      | "getChatMemberCount"
+      | "setWebhook",
     input?: object,
-  ): Promise<TelegramResult | null> {
+  ): Promise<Result | null> {
     if (!/^[0-9]{5,16}:[A-Za-z0-9_-]{20,100}$/u.test(credential))
       throw new BadRequestException("Invalid Telegram bot token format");
     let response: Response;
@@ -77,13 +82,16 @@ export class TelegramBotAdapter implements ProviderAdapter {
     const payload = await response.json().catch(() => undefined);
     if (
       payload?.ok !== true ||
-      !payload.result ||
       (method === "setWebhook"
         ? payload.result !== true
-        : typeof payload.result !== "object")
+        : method === "getChatMemberCount"
+          ? !Number.isSafeInteger(payload.result) || payload.result < 0
+          : !payload.result ||
+            typeof payload.result !== "object" ||
+            Array.isArray(payload.result))
     )
       throw new BadGatewayException("Telegram returned an invalid response");
-    return payload.result === true ? {} : payload.result;
+    return (payload.result === true ? {} : payload.result) as Result;
   }
 
   async configureDelivery(credential: string, url: string, secret: string) {
@@ -116,9 +124,16 @@ export class TelegramBotAdapter implements ProviderAdapter {
     credential: string,
     identifier: string,
     accountId: string,
-  ) {
+    expectedRemoteId?: string | null,
+  ): Promise<{
+    remoteId: string;
+    title: string | null;
+    description: string | null;
+    memberCount?: number | null;
+  } | null> {
     const remoteId = await this.verifySource(credential, identifier, accountId);
-    if (!remoteId) return null;
+    if (!remoteId || (expectedRemoteId && remoteId !== expectedRemoteId))
+      return null;
     const chat = await this.invoke(credential, "getChat", {
       chat_id: remoteId,
     });
@@ -128,8 +143,16 @@ export class TelegramBotAdapter implements ProviderAdapter {
       !["channel", "supergroup"].includes(chat.type ?? "")
     )
       return null;
+    const memberCount = await this.invoke<number>(
+      credential,
+      "getChatMemberCount",
+      {
+        chat_id: remoteId,
+      },
+    );
     return {
       remoteId,
+      memberCount,
       title: typeof chat.title === "string" ? chat.title.slice(0, 256) : null,
       description:
         typeof chat.description === "string"
@@ -174,10 +197,24 @@ export class TelegramBotAdapter implements ProviderAdapter {
 
 @Injectable()
 export class ProviderRegistry {
-  constructor(private readonly telegram: TelegramBotAdapter) {}
+  constructor(
+    private readonly telegram: TelegramBotAdapter,
+    private readonly instagram: InstagramOAuthTransport,
+  ) {}
 
   adapter(name: ProviderName): ProviderAdapter {
     if (name === "TELEGRAM") return this.telegram;
-    throw new ServiceUnavailableException("Instagram OAuth is unavailable");
+    return {
+      verifyCredential: () => {
+        throw new BadRequestException("Use Instagram OAuth");
+      },
+      verifySource: async (credential, identifier, accountId) => {
+        const account = await this.instagram.profile(credential);
+        return account.externalId === accountId &&
+          account.label.toLowerCase() === identifier
+          ? account.externalId
+          : null;
+      },
+    };
   }
 }

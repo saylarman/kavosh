@@ -19,6 +19,23 @@ import { normalizeContent } from "../matching/rules";
 import { SessionAccess } from "../identity/session-access";
 import { readableConnection, sourceVisibility } from "../monitoring/registry";
 
+const rankingWeights = { posts: 4, rules: 2, recency: 1 };
+
+function boundedInteger(
+  value: unknown,
+  fallback: number,
+  min: number,
+  max: number,
+) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string" || !/^\d{1,2}$/u.test(value))
+    throw new BadRequestException("Invalid ranking parameter");
+  const parsed = Number(value);
+  if (parsed < min || parsed > max)
+    throw new BadRequestException("Invalid ranking parameter");
+  return parsed;
+}
+
 export function authorizedSource(organizationId: string, userId: string) {
   return {
     organizationId,
@@ -40,7 +57,7 @@ export function rankSources(
     matches: { ruleId: string }[];
   }[],
   now: number,
-  weights = { posts: 4, rules: 2, recency: 1 },
+  weights = rankingWeights,
 ) {
   const sources = new Map<
     string,
@@ -71,13 +88,17 @@ export function rankSources(
         rules: rules.size,
         recency: Math.max(0, 7 - Math.floor((now - newest) / 86400000)),
       };
+      const contributions = {
+        posts: weights.posts * factors.posts,
+        rules: weights.rules * factors.rules,
+        recency: weights.recency * factors.recency,
+      };
       return {
         source,
         factors,
+        contributions,
         score:
-          weights.posts * factors.posts +
-          weights.rules * factors.rules +
-          weights.recency * factors.recency,
+          contributions.posts + contributions.rules + contributions.recency,
       };
     })
     .sort(
@@ -99,6 +120,10 @@ export class IntelligenceController {
     @Req() request: Request,
     @Query("source", new ParseUUIDPipe({ optional: true })) source?: string,
     @Query("days") requestedDays?: string,
+    @Query("network") network?: string,
+    @Query("postsWeight") postsWeight?: string,
+    @Query("rulesWeight") rulesWeight?: string,
+    @Query("recencyWeight") recencyWeight?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
     if (
@@ -108,14 +133,22 @@ export class IntelligenceController {
       }))
     )
       throw new ForbiddenException();
-    const days = requestedDays === undefined ? 30 : Number(requestedDays);
+    const days = boundedInteger(requestedDays, 30, 1, 90);
     if (
-      !Number.isInteger(days) ||
-      days < 1 ||
-      days > 90 ||
-      (requestedDays !== undefined && typeof requestedDays !== "string")
+      network !== undefined &&
+      network !== "TELEGRAM" &&
+      network !== "INSTAGRAM"
     )
-      throw new BadRequestException("Invalid ranking date range");
+      throw new BadRequestException("Unknown ranking network");
+    const weights = {
+      posts: boundedInteger(postsWeight, rankingWeights.posts, 0, 20),
+      rules: boundedInteger(rulesWeight, rankingWeights.rules, 0, 20),
+      recency: boundedInteger(recencyWeight, rankingWeights.recency, 0, 20),
+    };
+    if (!weights.posts && !weights.rules && !weights.recency)
+      throw new BadRequestException(
+        "At least one ranking weight must be positive",
+      );
     const now = Date.now();
     const matchScope = { ruleVersion: { rule: { ownerId: userId } } };
     const rows = await this.db.contentObservation.findMany({
@@ -128,7 +161,11 @@ export class IntelligenceController {
         matches: { some: matchScope },
         version: {
           content: {
-            source: { ...authorizedSource(organizationId, userId), id: source },
+            source: {
+              ...authorizedSource(organizationId, userId),
+              id: source,
+              ...(network && { provider: network }),
+            },
           },
         },
       },
@@ -150,6 +187,7 @@ export class IntelligenceController {
     return {
       method: "DETERMINISTIC",
       days,
+      weights,
       truncated: rows.length > 1000,
       rankings: rankSources(
         rows.slice(0, 1000).map(({ version, ...row }) => ({
@@ -157,6 +195,7 @@ export class IntelligenceController {
           source: version.content.source,
         })),
         now,
+        weights,
       ),
     };
   }

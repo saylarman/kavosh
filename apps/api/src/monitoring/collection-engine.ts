@@ -159,12 +159,25 @@ export async function runCollection(
       identifier: true,
       provider: true,
       externalSourceId: true,
+      accessState: true,
+      accessCheckedAt: true,
       connection: { select: { encryptedCredential: true, externalId: true } },
     },
   });
   if (!source?.connection.encryptedCredential) return failed("ACCESS_REVOKED");
   if (source.provider !== "TELEGRAM") return failed("UNSUPPORTED_CAPABILITY");
   const encrypted = source.connection.encryptedCredential;
+  const unchangedSource = {
+    ...sourceScope,
+    externalSourceId: source.externalSourceId,
+    accessState: source.accessState,
+    accessCheckedAt: source.accessCheckedAt,
+    connection: {
+      ...readableConnection(organizationId, actorId),
+      state: "CONNECTED",
+      encryptedCredential: encrypted,
+    },
+  };
   let metadata: Awaited<ReturnType<TelegramBotAdapter["refreshMetadata"]>>;
   try {
     const context = [
@@ -178,6 +191,7 @@ export async function runCollection(
       openSecret(encrypted, context).toString(),
       source.identifier,
       source.connection.externalId,
+      source.externalSourceId,
     );
   } catch (error) {
     const status =
@@ -205,14 +219,7 @@ export async function runCollection(
       });
       if (changed.count)
         await tx.monitoringSource.updateMany({
-          where: {
-            ...sourceScope,
-            connection: {
-              ...readableConnection(organizationId, actorId),
-              state: "CONNECTED",
-              encryptedCredential: encrypted,
-            },
-          },
+          where: unchangedSource,
           data: { accessState: "ACCESS_DENIED", accessCheckedAt: new Date() },
         });
     });
@@ -234,14 +241,7 @@ export async function runCollection(
       });
       if (!completion.count) return;
       const updated = await tx.monitoringSource.updateMany({
-        where: {
-          ...sourceScope,
-          connection: {
-            ...readableConnection(organizationId, actorId),
-            state: "CONNECTED",
-            encryptedCredential: encrypted,
-          },
-        },
+        where: unchangedSource,
         data: {
           accessState: "AUTHORIZED",
           externalSourceId: metadata.remoteId,

@@ -122,3 +122,8 @@ Protected evidence scans save a per-run checkpoint and generation. The shared wo
 Workload schedules store local time and IANA timezone. The worker claims a due slot with compare-and-swap before atomically inserting an immutable execution. A late poll coalesces missed slots. Nonexistent local times are skipped, and the earlier occurrence of a repeated local time is used. Schedules pause when their owner can no longer execute them.
 
 Workspace dashboards use case, source and connection predicates before aggregating. Platform operations requires a platform administrator and serves service health without tenant content. Unavailable instrumentation is represented as null.
+### Revision 18 monitoring and provider boundaries
+
+Instagram Business Login uses the existing session and connection authorities. A hashed, expiring state is bound to the initiating session and organization. The callback consumes it before external calls, verifies the minimal professional-account grant, then encrypts the credential and persists expiry alongside the connection. Source verification resolves only the identity associated with that token. Instagram worker collection remains unimplemented.
+
+Telegram metadata retains exact provider-reported member counts, with unavailable represented as null. The worker checks that authorization and source identity have not changed during the provider call. Archive filtering and request-time ranking tuning continue to use current source and connection grants.

@@ -47,3 +47,8 @@ Saved workload configuration is available. The next reporting slice is a guarded
 - FC-01: Add quarantine, dry-run cleanup, repair workflows and cross-category lifecycle support to durable evidence scans.
 - FC-02: Add delegated recipient authorization, recipient-specific artifacts, report notifications, cleanup and better Persian PDF extraction.
 - FC-03 and FC-04: Complete action-level collaboration grants, saved Kanban views, deeper operational telemetry, and notification preferences and delivery.
+## Revision 18 core priority gaps
+
+- CORE-02: add credential refresh, authorized media and incremental collection for verified account sources. Validate approved Meta live configuration separately.
+- CORE-01/03: expand Telegram source history and authorized media and preserve current grant fencing. MTProto and live acceptance remain.
+- CORE-06/07/08: add automated AI policies, persistent ranking configuration, historical rankings, recommendations and saved searches.

@@ -33,6 +33,20 @@ type ArchiveEntry = {
   provider: string;
 };
 
+function archiveDate(value: unknown) {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/u.test(value))
+    throw new BadRequestException("Invalid archive date");
+  const date = new Date(value + "T00:00:00.000Z");
+  if (
+    !Number.isFinite(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value ||
+    value.startsWith("0000")
+  )
+    throw new BadRequestException("Invalid archive date");
+  return date;
+}
+
 @Controller("organizations/:organizationId/content")
 export class ContentArchiveController {
   constructor(
@@ -48,6 +62,14 @@ export class ContentArchiveController {
     @Query("query") query?: string,
     @Query("paged", new ParseBoolPipe({ optional: true })) paged?: boolean,
     @Query("after") after?: string,
+    @Query("source", new ParseUUIDPipe({ optional: true })) source?: string,
+    @Query("provider") provider?: string,
+    @Query("observedFrom") observedFrom?: string,
+    @Query("observedThrough") observedThrough?: string,
+    @Query("publishedFrom") publishedFrom?: string,
+    @Query("publishedThrough") publishedThrough?: string,
+    @Query("hashtag") hashtag?: string,
+    @Query("sort") sort?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
     if (
@@ -59,8 +81,77 @@ export class ContentArchiveController {
       throw new BadRequestException("Invalid archive search query");
     }
     const normalized = query === undefined ? "" : normalizeContent(query);
+    if (
+      provider !== undefined &&
+      provider !== "TELEGRAM" &&
+      provider !== "INSTAGRAM"
+    )
+      throw new BadRequestException("Invalid archive provider");
+    if (sort !== undefined && sort !== "relevance" && sort !== "newest")
+      throw new BadRequestException("Invalid archive sorting");
+    if (
+      hashtag !== undefined &&
+      (typeof hashtag !== "string" || hashtag.length > 100)
+    )
+      throw new BadRequestException("Invalid archive hashtag");
+    const tag =
+      hashtag === undefined
+        ? null
+        : normalizeContent(hashtag).replace(/^#/u, "");
+    if (tag !== null && !/^[\p{L}\p{N}_]+$/u.test(tag))
+      throw new BadRequestException("Invalid archive hashtag");
+    const from = archiveDate(observedFrom);
+    const through = archiveDate(observedThrough);
+    const publishedStart = archiveDate(publishedFrom);
+    const publishedEnd = archiveDate(publishedThrough);
+    if (
+      (from && through && from > through) ||
+      (publishedStart && publishedEnd && publishedStart > publishedEnd)
+    )
+      throw new BadRequestException("Invalid archive date range");
+    const filters = Prisma.join(
+      [
+        Prisma.sql`TRUE`,
+        ...(source ? [Prisma.sql`s.id = ${source}::uuid`] : []),
+        ...(provider ? [Prisma.sql`s.provider = ${provider}`] : []),
+        ...(from ? [Prisma.sql`o."observedAt" >= ${from}`] : []),
+        ...(through
+          ? [
+              Prisma.sql`o."observedAt" < ${new Date(through.getTime() + 86_400_000)}`,
+            ]
+          : []),
+        ...(publishedStart
+          ? [Prisma.sql`c."publishedAt" >= ${publishedStart}`]
+          : []),
+        ...(publishedEnd
+          ? [
+              Prisma.sql`c."publishedAt" < ${new Date(publishedEnd.getTime() + 86_400_000)}`,
+            ]
+          : []),
+        ...(tag
+          ? [
+              Prisma.sql`v."normalizedText" ~ ${"(^|[^[:alnum:]_])#" + tag + "($|[^[:alnum:]_])"}`,
+            ]
+          : []),
+      ],
+      " AND ",
+    );
     const cursorScope = createHash("sha256")
-      .update(JSON.stringify([organizationId, userId, normalized]))
+      .update(
+        JSON.stringify([
+          organizationId,
+          userId,
+          normalized,
+          source,
+          provider,
+          from,
+          through,
+          publishedStart,
+          publishedEnd,
+          tag,
+          sort ?? "relevance",
+        ]),
+      )
       .digest("base64url");
     let boundary = Prisma.empty;
     if (after !== undefined) {
@@ -101,9 +192,10 @@ export class ContentArchiveController {
     const search = normalized
       ? Prisma.sql`AND to_tsvector('simple', v."normalizedText") @@ websearch_to_tsquery('simple', ${normalized})`
       : Prisma.empty;
-    const rank = normalized
-      ? Prisma.sql`ts_rank_cd(to_tsvector('simple', v."normalizedText"), websearch_to_tsquery('simple', ${normalized}))`
-      : Prisma.sql`0::real`;
+    const rank =
+      normalized && sort !== "newest"
+        ? Prisma.sql`ts_rank_cd(to_tsvector('simple', v."normalizedText"), websearch_to_tsquery('simple', ${normalized}))`
+        : Prisma.sql`0::real`;
     const rows = await this.db.$queryRaw<ArchiveEntry[]>`
       WITH entries AS (
       SELECT ${rank} AS rank, o."id", o."observedAt", o."views", o."engagement", v."text",
@@ -134,7 +226,7 @@ export class ContentArchiveController {
             WHERE sm."organizationId" = s."organizationId" AND sm."teamId" = s."teamId" AND sm."userId" = m."userId"
           ))
         )
-        ${search}
+        ${search} AND ${filters}
       )
       SELECT * FROM entries
       ${boundary}

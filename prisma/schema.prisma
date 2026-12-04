@@ -7,6 +7,7 @@ datasource db {
 }
 
 model Organization {
+  instagramOAuthAttempts InstagramOAuthAttempt[]
   storageScans StorageScan[]
   workloadExecutions WorkloadExecution[]
   workloadSchedules WorkloadSchedule[]
@@ -163,6 +164,7 @@ model Invitation {
 }
 
 model Session {
+  instagramOAuthAttempts InstagramOAuthAttempt[]
   id          String    @id @default(uuid()) @db.Uuid
   userId      String    @db.Uuid
   tokenDigest String    @unique
@@ -229,6 +231,7 @@ model RecoveryCode {
 }
 
 model SocialConnection {
+  credentialExpiresAt DateTime? @db.Timestamptz(3)
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ownerId String @db.Uuid
@@ -248,6 +251,16 @@ model SocialConnection {
   @@unique([organizationId, id])
   @@unique([organizationId, provider, externalId])
   @@index([organizationId, ownerId])
+}
+
+model InstagramOAuthAttempt {
+  digest String @id
+  organizationId String @db.Uuid
+  sessionId String @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  @@index([sessionId, expiresAt])
 }
 
 model MonitoringSource {

@@ -8,7 +8,11 @@ type Run = {
   status: string;
   attempts: number;
   failureCode: string | null;
-  metadata: { title: string | null; description: string | null } | null;
+  metadata: {
+    title: string | null;
+    description: string | null;
+    memberCount?: number | null;
+  } | null;
 };
 type Collection = {
   canManage: boolean;
@@ -158,6 +162,13 @@ export function SourceCollection({ endpoint }: { endpoint: string }) {
                 {run.metadata?.title && <p dir="auto">{run.metadata.title}</p>}
                 {run.metadata?.description && (
                   <p dir="auto">{run.metadata.description}</p>
+                )}
+                {run.metadata && (
+                  <p>
+                    تعداد اعضای منبع:{" "}
+                    {run.metadata.memberCount?.toLocaleString("fa-IR") ??
+                      "در دسترس نیست"}
+                  </p>
                 )}
                 {data.canManage && run.status === "FAILED" && (
                   <button

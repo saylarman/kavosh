@@ -1259,7 +1259,7 @@ test(
         const next = await writer.write({
           ...data,
           observationKey: "event_8",
-          text: "نسخهٔ دوم",
+          text: "نسخهٔ دوم #كاوش و #کاوشگر",
           views: undefined,
         });
         const latest = await db.contentObservation.findUniqueOrThrow({
@@ -1280,6 +1280,34 @@ test(
         const hits = await (await request(1, search)).json();
         assert.equal(hits.length, 1);
         assert.equal(hits[0].text, "كِتاب ۱۲");
+        const filtered =
+          "/content?" +
+          new URLSearchParams({
+            source: source.id,
+            provider: "TELEGRAM",
+            hashtag: "#كاوش",
+            observedFrom: latest.observedAt.toISOString().slice(0, 10),
+            observedThrough: latest.observedAt.toISOString().slice(0, 10),
+            sort: "newest",
+          });
+        const filteredHits = await (await request(1, filtered)).json();
+        assert.deepEqual(
+          filteredHits.map(({ id }) => id),
+          [latest.id],
+        );
+        const partialTag = "/content?hashtag=" + encodeURIComponent("کاو");
+        assert.deepEqual(await (await request(1, partialTag)).json(), []);
+        assert.deepEqual(await (await request(2, filtered)).json(), []);
+        assert.deepEqual(
+          await (
+            await request(1, filtered + "&publishedFrom=2000-01-01")
+          ).json(),
+          [],
+        );
+        assert.equal(
+          (await request(1, filtered + "&publishedFrom=2026-02-31")).status,
+          400,
+        );
         const seeded = Array.from({ length: 51 }, (_, index) => ({
           organizationId: original.organizationId,
           contentId: original.contentId,
@@ -1295,6 +1323,10 @@ test(
           assert.equal(typeof page.next, "string");
           const restPath = pagePath + "&after=" + page.next;
           const rest = await (await request(1, restPath)).json();
+          assert.equal(
+            (await request(1, restPath + "&sort=newest")).status,
+            400,
+          );
           assert.equal(rest.entries.length, 2);
           assert.equal(rest.next, null);
           assert.equal(
@@ -1587,6 +1619,7 @@ test(
               remoteId: "-10012345",
               title: "Synthetic metadata",
               description: null,
+              memberCount: 0,
             };
           },
         };
@@ -1612,9 +1645,55 @@ test(
             (row) =>
               row.id === run.id &&
               row.status === "COMPLETED" &&
-              row.metadata.title === "Synthetic metadata",
+              row.metadata.title === "Synthetic metadata" &&
+              row.metadata.memberCount === 0,
           ),
         );
+        const revokedRun = await (
+          await request(0, path + "/runs", "POST", {
+            key: randomUUID(),
+            operation: "METADATA",
+          })
+        ).json();
+        await runCollection(
+          db,
+          {
+            refreshMetadata: async () => {
+              await db.monitoringSource.update({
+                where: { id: source.id },
+                data: {
+                  accessState: "ACCESS_DENIED",
+                  accessCheckedAt: new Date(),
+                },
+              });
+              return {
+                remoteId: "-10012345",
+                title: "Synthetic revoked snapshot",
+                description: null,
+                memberCount: 7,
+              };
+            },
+          },
+          revokedRun.id,
+          0,
+        );
+        const revoked = await db.collectionRun.findUniqueOrThrow({
+          where: { id: revokedRun.id },
+        });
+        assert.equal(revoked.failureCode, "ACCESS_REVOKED");
+        assert.equal(revoked.metadata, null);
+        assert.equal(
+          (
+            await db.monitoringSource.findUniqueOrThrow({
+              where: { id: source.id },
+            })
+          ).accessState,
+          "ACCESS_DENIED",
+        );
+        await db.monitoringSource.update({
+          where: { id: source.id },
+          data: { accessState: "AUTHORIZED" },
+        });
       },
     );
 
@@ -2082,6 +2161,31 @@ test(
         assert.equal(rankings[0].factors.posts, 1);
         assert.equal(rankings[0].factors.rules, 1);
         assert.equal(rankings[0].score, 6 + rankings[0].factors.recency);
+        const configured = await request(
+          1,
+          rankingPath +
+            "&network=TELEGRAM&days=7&postsWeight=9&rulesWeight=0&recencyWeight=0",
+        );
+        assert.equal(configured.status, 200);
+        const weighted = await configured.json();
+        assert.deepEqual(weighted.weights, { posts: 9, rules: 0, recency: 0 });
+        assert.deepEqual(weighted.rankings[0].contributions, {
+          posts: 9,
+          rules: 0,
+          recency: 0,
+        });
+        assert.equal(weighted.rankings[0].score, 9);
+        const excluded = await request(1, rankingPath + "&network=INSTAGRAM");
+        assert.equal(excluded.status, 200);
+        assert.deepEqual((await excluded.json()).rankings, []);
+        for (const invalid of [
+          "&days=7e0",
+          "&network=OTHER",
+          "&postsWeight=21",
+          "&postsWeight=0&rulesWeight=0&recencyWeight=0",
+        ]) {
+          assert.equal((await request(1, rankingPath + invalid)).status, 400);
+        }
         assert.equal(
           (await request(1, rankingPath, "GET", undefined, unrelated.id))
             .status,

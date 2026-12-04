@@ -9,6 +9,7 @@ type Connection = {
   provider: string;
   visibility: string;
   state: string;
+  credentialExpiresAt?: string | null;
   canManage: boolean;
   canConfigureDelivery: boolean;
 };
@@ -142,16 +143,46 @@ export function MonitoringRegistry({
       form.reset();
   }
 
+  async function connectInstagram() {
+    setPending(true);
+    setMessage("");
+    try {
+      const response = await fetch(org + "/instagram/oauth", {
+        method: "POST",
+      });
+      if (response.status === 503) {
+        setMessage("تنظیمات اتصال اینستاگرام در این نصب فراهم نیست.");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const { authorizationUrl } = await response.json();
+      const target = new URL(authorizationUrl);
+      if (
+        target.origin !== "https://www.instagram.com" ||
+        target.pathname !== "/oauth/authorize"
+      )
+        throw new Error();
+      window.location.assign(target.href);
+    } catch {
+      setMessage("آغاز اتصال اینستاگرام ممکن نشد.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
     <section aria-labelledby="monitoring-registry">
       <h2 id="monitoring-registry">اتصال‌ها و منابع پایش</h2>
       <p role="status">{message}</p>
-      <p>
-        اتصال تلگرام با توکن ربات مجاز انجام می‌شود. اتصال اینستاگرام هنوز در
-        دسترس نیست.
-      </p>
       {records && (
         <>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void connectInstagram()}
+          >
+            اتصال یا مجوزدهی دوبارهٔ حساب حرفه‌ای اینستاگرام
+          </button>
           <form onSubmit={addConnection}>
             <label>
               توکن ربات تلگرام{" "}
@@ -201,8 +232,14 @@ export function MonitoringRegistry({
                 <li key={item.id}>
                   <bdi>{item.label}</bdi>{" "}
                   <span>
+                    {item.provider === "INSTAGRAM" ? "اینستاگرام" : "تلگرام"} ·{" "}
                     {scopeNames[item.visibility]} ·{" "}
-                    {item.state === "CONNECTED" ? "متصل" : "قطع‌شده"}
+                    {item.state === "CONNECTED"
+                      ? item.credentialExpiresAt &&
+                        Date.parse(item.credentialExpiresAt) <= Date.now()
+                        ? "مجوز منقضی"
+                        : "متصل"
+                      : "قطع‌شده"}
                   </span>
                   {item.canConfigureDelivery && (
                     <button
@@ -237,34 +274,38 @@ export function MonitoringRegistry({
                           قطع اتصال
                         </button>
                       )}
-                      <form
-                        onSubmit={async (event) => {
-                          event.preventDefault();
-                          const form = event.currentTarget;
-                          await mutate(
-                            "/connections/" + item.id + "/credential",
-                            "PATCH",
-                            {
-                              credential: new FormData(form).get("credential"),
-                            },
-                          );
-                          form.reset();
-                        }}
-                      >
-                        <label>
-                          توکن جدید{" "}
-                          <input
-                            name="credential"
-                            type="password"
-                            required
-                            autoComplete="off"
-                            dir="ltr"
-                          />
-                        </label>
-                        <button type="submit" disabled={pending}>
-                          اتصال دوباره
-                        </button>
-                      </form>
+                      {item.provider === "TELEGRAM" && (
+                        <form
+                          onSubmit={async (event) => {
+                            event.preventDefault();
+                            const form = event.currentTarget;
+                            await mutate(
+                              "/connections/" + item.id + "/credential",
+                              "PATCH",
+                              {
+                                credential: new FormData(form).get(
+                                  "credential",
+                                ),
+                              },
+                            );
+                            form.reset();
+                          }}
+                        >
+                          <label>
+                            توکن جدید{" "}
+                            <input
+                              name="credential"
+                              type="password"
+                              required
+                              autoComplete="off"
+                              dir="ltr"
+                            />
+                          </label>
+                          <button type="submit" disabled={pending}>
+                            اتصال دوباره
+                          </button>
+                        </form>
+                      )}
                     </>
                   )}
                 </li>

@@ -32,6 +32,10 @@ import { RulePreviewController } from "./matching/preview";
 import { TelegramDeliveryController } from "./monitoring/telegram-delivery";
 import { CollectionController } from "./monitoring/collection";
 import { MonitoringJobsController } from "./monitoring/jobs";
+import {
+  InstagramOAuthController,
+  InstagramOAuthTransport,
+} from "./monitoring/instagram-oauth";
 import { DashboardController } from "./monitoring/dashboard";
 import { MonitoringRegistryController } from "./monitoring/registry";
 import { ProviderRegistry, TelegramBotAdapter } from "./monitoring/providers";
@@ -94,6 +98,7 @@ class HealthController {
     MonitoringRegistryController,
     TelegramDeliveryController,
     MonitoringJobsController,
+    InstagramOAuthController,
     DashboardController,
     CollectionController,
     RulePreviewController,
@@ -111,6 +116,7 @@ class HealthController {
     AccountMail,
     ProviderRegistry,
     TelegramBotAdapter,
+    InstagramOAuthTransport,
     ObservationWriter,
   ],
 })
