@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { SourceCollection } from "./source-collection";
+import { SourceProfile } from "./source-profile";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 
@@ -231,6 +232,11 @@ export function SourceDetails({
             </form>
           )}
           <p role="status">{notice}</p>
+          <SourceProfile
+            key={endpoint}
+            endpoint={endpoint}
+            organizationId={organizationId}
+          />
           <SourceCollection endpoint={endpoint + "/collection"} />
           <h2>تاریخچهٔ مشاهده‌ها</h2>
           {detail.history.length === 0 ? (

@@ -40,8 +40,15 @@ test("a reviewer persists and pauses a report schedule across reload", async ({
   });
   try {
     const { organizationId } = await signInStorageManager(db, page);
+    const schedulesApi = "**/reports/schedules";
+    await page.route(schedulesApi, (route) =>
+      route.fulfill({ status: 503, body: "" }),
+    );
     await page.goto("/reports/" + organizationId);
     const schedules = page.getByRole("region", { name: "زمان‌بندی گزارش‌ها" });
+    await expect(schedules.getByRole("alert")).toBeVisible();
+    await page.unroute(schedulesApi);
+    await schedules.getByRole("button", { name: "بارگیری دوباره" }).click();
     await schedules.getByRole("button", { name: "افزودن زمان‌بندی" }).click();
     await schedules
       .getByLabel("نام", { exact: true })

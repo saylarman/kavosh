@@ -10,6 +10,7 @@ import { EvidenceHoldsController } from "./files/holds";
 import { EvidenceDeletionController } from "./files/deletion";
 import { NotificationController } from "./notifications/controller";
 import { AiBudgetController } from "./intelligence/budget-controller";
+import { AutomaticAnalysisController } from "./intelligence/automatic";
 import { AnalysisRunsController } from "./intelligence/runs";
 import { AiProviderController } from "./intelligence/provider-controller";
 import { ClaudeIntelligenceProvider } from "./intelligence/provider";
@@ -32,6 +33,7 @@ import { RulePreviewController } from "./matching/preview";
 import { TelegramDeliveryController } from "./monitoring/telegram-delivery";
 import { CollectionController } from "./monitoring/collection";
 import { MonitoringJobsController } from "./monitoring/jobs";
+import { SourceProfileController } from "./monitoring/source-profile";
 import {
   InstagramOAuthController,
   InstagramOAuthTransport,
@@ -78,6 +80,7 @@ class HealthController {
     AnalysisRunsController,
     AiProviderController,
     AiBudgetController,
+    AutomaticAnalysisController,
     NotificationController,
     ReviewCasesController,
     EvidenceFilesController,
@@ -98,6 +101,7 @@ class HealthController {
     MonitoringRegistryController,
     TelegramDeliveryController,
     MonitoringJobsController,
+    SourceProfileController,
     InstagramOAuthController,
     DashboardController,
     CollectionController,

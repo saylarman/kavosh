@@ -106,7 +106,10 @@ export function ReportSchedules({ path }: { path: string }) {
 
   useEffect(() => {
     const abort = new AbortController();
-    void fetch(url, { signal: abort.signal, cache: "no-store" })
+    void fetch(url, {
+      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)]),
+      cache: "no-store",
+    })
       .then(async (reply) => {
         if (!reply.ok) {
           if (!abort.signal.aborted) setError(reply.status);

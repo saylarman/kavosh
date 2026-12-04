@@ -127,3 +127,8 @@ Workspace dashboards use case, source and connection predicates before aggregati
 Instagram Business Login uses the existing session and connection authorities. A hashed, expiring state is bound to the initiating session and organization. The callback consumes it before external calls, verifies the minimal professional-account grant, then encrypts the credential and persists expiry alongside the connection. Source verification resolves only the identity associated with that token. Instagram worker collection remains unimplemented.
 
 Telegram metadata retains exact provider-reported member counts, with unavailable represented as null. The worker checks that authorization and source identity have not changed during the provider call. Archive filtering and request-time ranking tuning continue to use current source and connection grants.
+### Revision 19 ingestion and source profiles
+
+An eligible Instagram run retrieves one bounded page from the fixed Graph host. A transaction checks actor, lease, credential, source identity and expected cursor before writing observations and the matching outbox through the shared writer. Duplicate observations use an identifier derived from the observed content and metric. Only metadata and caption data are persisted by this path.
+
+The matching transaction can queue opt-in deterministic analysis with the configured policy version. The worker rechecks current actor, source and policy authorization before analysis and writeback. Saved searches persist filters per actor and use the normal archive authorization when applied. Source profile projections select a limited set of metadata and case fields under current source and case access.

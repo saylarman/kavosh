@@ -1,0 +1,183 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+type Snapshot = {
+  id: string;
+  observedAt: string;
+  title: string;
+  description: string | null;
+  memberCount: number | null;
+};
+type Profile = {
+  metadataHistory: Snapshot[];
+  relatedCases: { id: string; title: string }[];
+};
+const copy = {
+  fa: {
+    profile: "نمایه و تاریخچهٔ منبع",
+    reload: "به‌روزرسانی نمایه",
+    forbidden: "دسترسی به نمایهٔ این منبع مجاز نیست.",
+    failed: "دریافت نمایه ممکن نشد.",
+    loading: "در حال دریافت نمایه…",
+    latest: "آخرین فرادادهٔ ثبت‌شده",
+    previous: "نسخهٔ پیشین",
+    history: "تاریخچهٔ فراداده",
+    cases: "پرونده‌های مرتبط مجاز",
+    noCases: "پروندهٔ مرتبطی در دسترس نیست.",
+    empty: "فراداده‌ای ثبت نشده است.",
+    unavailable: "ناموجود",
+    title: "عنوان",
+    description: "توضیحات",
+    members: "تعداد اعضا",
+    compare: "مقایسه با نسخهٔ پیشین",
+  },
+  en: {
+    profile: "Source profile and history",
+    reload: "Refresh profile",
+    forbidden: "You do not have access to this source profile.",
+    failed: "The profile could not be loaded.",
+    loading: "Loading profile…",
+    latest: "Latest recorded metadata",
+    previous: "Previous snapshot",
+    history: "Metadata history",
+    cases: "Authorized related cases",
+    noCases: "No related cases are available.",
+    empty: "No metadata has been recorded.",
+    unavailable: "Unavailable",
+    title: "Title",
+    description: "Description",
+    members: "Member count",
+    compare: "Compare with previous snapshot",
+  },
+};
+
+export function SourceProfile({
+  endpoint,
+  organizationId,
+}: {
+  endpoint: string;
+  organizationId: string;
+}) {
+  const [language, setLanguage] = useState<"fa" | "en">("fa");
+  const [version, setVersion] = useState(0);
+  const [profile, setProfile] = useState<Profile>();
+  const [error, setError] = useState<"forbidden" | "failed">();
+  const labels = copy[language];
+  useEffect(() => {
+    const request = new AbortController();
+    void fetch(endpoint + "/profile", {
+      cache: "no-store",
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
+    })
+      .then(async (reply) => {
+        if (!reply.ok) {
+          if (!request.signal.aborted)
+            setError(
+              reply.status === 401 || reply.status === 403
+                ? "forbidden"
+                : "failed",
+            );
+          return;
+        }
+        const data: Profile = await reply.json();
+        if (!request.signal.aborted) setProfile(data);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setError("failed");
+      });
+    return () => request.abort();
+  }, [endpoint, version]);
+  function refresh() {
+    setError(undefined);
+    setProfile(undefined);
+    setVersion((value) => value + 1);
+  }
+  const date = new Intl.DateTimeFormat(language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+  function fields(row: Snapshot) {
+    return (
+      <dl>
+        <dt>{labels.title}</dt>
+        <dd dir="auto">{row.title}</dd>
+        <dt>{labels.description}</dt>
+        <dd dir="auto">{row.description ?? labels.unavailable}</dd>
+        <dt>{labels.members}</dt>
+        <dd>
+          {row.memberCount?.toLocaleString(language) ?? labels.unavailable}
+        </dd>
+      </dl>
+    );
+  }
+  const [latest, previous] = profile?.metadataHistory ?? [];
+  return (
+    <section
+      aria-label={labels.profile}
+      lang={language}
+      dir={language === "fa" ? "rtl" : "ltr"}
+    >
+      <h2>{labels.profile}</h2>
+      <select
+        aria-label="زبان نمایه / Profile language"
+        value={language}
+        onChange={(event) =>
+          setLanguage(event.target.value === "en" ? "en" : "fa")
+        }
+      >
+        <option value="fa">فارسی</option>
+        <option value="en">English</option>
+      </select>
+      <button type="button" onClick={refresh}>
+        {labels.reload}
+      </button>
+      {error && <p role="alert">{labels[error]}</p>}
+      {!profile && !error && <p role="status">{labels.loading}</p>}
+      {profile && (
+        <>
+          <h3>{labels.latest}</h3>
+          {latest ? fields(latest) : <p>{labels.empty}</p>}
+          {previous && (
+            <details>
+              <summary>{labels.compare}</summary>
+              <h4>{labels.previous}</h4>
+              {fields(previous)}
+            </details>
+          )}
+          {profile.metadataHistory.length > 0 && (
+            <details>
+              <summary>{labels.history}</summary>
+              <ol>
+                {profile.metadataHistory.map((row) => (
+                  <li key={row.id}>
+                    <time dateTime={row.observedAt}>
+                      {date.format(new Date(row.observedAt))} UTC
+                    </time>
+                    {fields(row)}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+          <h3>{labels.cases}</h3>
+          {profile.relatedCases.length ? (
+            <ul>
+              {profile.relatedCases.map((row) => (
+                <li key={row.id}>
+                  <Link href={"/review/" + organizationId + "#case-" + row.id}>
+                    {row.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{labels.noCases}</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

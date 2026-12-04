@@ -52,3 +52,9 @@ Saved workload configuration is available. The next reporting slice is a guarded
 - CORE-02: add credential refresh, authorized media and incremental collection for verified account sources. Validate approved Meta live configuration separately.
 - CORE-01/03: expand Telegram source history and authorized media and preserve current grant fencing. MTProto and live acceptance remain.
 - CORE-06/07/08: add automated AI policies, persistent ranking configuration, historical rankings, recommendations and saved searches.
+## Revision 19 remaining core work
+
+- Protected Telegram and Instagram media ingest, previews, lifecycle, quotas and retention.
+- Instagram credential refresh, cross-run high-water marks and deeper provider health.
+- Source-level automatic analysis policy, external provider opt-in and approval, prompt versions, ranking history and recommendations.
+- Saved views, media and topic facets, export authorization, and complete operational acceptance.

@@ -13,6 +13,11 @@ type Entry = {
     source: { identifier: string; canonicalUrl: string };
   };
 };
+type SavedSearch = {
+  id: string;
+  name: string;
+  filters: Record<string, string>;
+};
 const copy = {
   fa: {
     title: "مشاهده‌های اخیر",
@@ -44,6 +49,11 @@ const copy = {
     views: "بازدید",
     engagement: "تعامل",
     next: "صفحهٔ بعد",
+    saved: "جست‌وجوهای ذخیره‌شده",
+    save: "ذخیرهٔ جست‌وجوی فعلی",
+    searchName: "نام جست‌وجو",
+    remove: "حذف",
+    savedError: "مدیریت جست‌وجوهای ذخیره‌شده ممکن نشد.",
   },
   en: {
     title: "Recent observations",
@@ -75,6 +85,11 @@ const copy = {
     views: "Views",
     engagement: "Engagement",
     next: "Next page",
+    saved: "Saved searches",
+    save: "Save current search",
+    searchName: "Search name",
+    remove: "Remove",
+    savedError: "Could not manage saved searches.",
   },
 };
 function dateFormatter(locale: string) {
@@ -101,6 +116,37 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   );
   const [after, setAfter] = useState<string>();
   const [next, setNext] = useState<string | null>(null);
+  const [saved, setSaved] = useState<SavedSearch[]>([]);
+  const [savedError, setSavedError] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [formKey, setFormKey] = useState(0);
+  const savedPath =
+    "/api/v1/organizations/" + organizationId + "/content/saved-searches";
+  const currentFilters = new URLSearchParams(filters);
+
+  function applySearch(text: string, submitted: URLSearchParams) {
+    setEntries(undefined);
+    setError(false);
+    setAfter(undefined);
+    setNext(null);
+    setQuery(text);
+    setFilters(submitted.toString());
+    setRevision((value) => value + 1);
+  }
+
+  useEffect(() => {
+    const request = new AbortController();
+    void fetch(savedPath, { cache: "no-store", signal: request.signal })
+      .then(async (reply) => {
+        if (!reply.ok) throw new Error();
+        const searches: SavedSearch[] = await reply.json();
+        if (!request.signal.aborted) setSaved(searches);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setSavedError(true);
+      });
+    return () => request.abort();
+  }, [savedPath]);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -165,6 +211,7 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
         </select>
       </label>
       <form
+        key={formKey}
         onSubmit={(event) => {
           event.preventDefault();
           const values = new FormData(event.currentTarget);
@@ -174,24 +221,35 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
             if (key !== "query" && typeof value === "string" && value.trim())
               submitted.set(key, value.trim());
           }
-          setEntries(undefined);
-          setError(false);
-          setAfter(undefined);
-          setNext(null);
-          setQuery(text);
-          setFilters(submitted.toString());
-          setRevision((value) => value + 1);
+          applySearch(text, submitted);
         }}
       >
         <label>
-          {words.query} <input name="query" type="search" maxLength={200} />
+          {words.query}{" "}
+          <input
+            name="query"
+            type="search"
+            maxLength={200}
+            defaultValue={query}
+          />
         </label>
         <fieldset>
           <legend>{words.filters}</legend>
           <label>
             {words.source}{" "}
-            <select name="source">
+            <select
+              name="source"
+              defaultValue={currentFilters.get("source") ?? ""}
+            >
               <option value="">{words.allSources}</option>
+              {currentFilters.get("source") &&
+                !sources.some(
+                  ({ id }) => id === currentFilters.get("source"),
+                ) && (
+                  <option value={currentFilters.get("source")!}>
+                    {words.unavailable}
+                  </option>
+                )}
               {sources.map((source) => (
                 <option key={source.id} value={source.id}>
                   {source.identifier}
@@ -201,31 +259,62 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
           </label>
           <label>
             {words.network}{" "}
-            <select name="provider">
+            <select
+              name="provider"
+              defaultValue={currentFilters.get("provider") ?? ""}
+            >
               <option value="">{words.allNetworks}</option>
               <option value="TELEGRAM">{words.telegram}</option>
               <option value="INSTAGRAM">{words.instagram}</option>
             </select>
           </label>
           <label>
-            {words.hashtag} <input name="hashtag" maxLength={100} dir="auto" />
+            {words.hashtag}{" "}
+            <input
+              name="hashtag"
+              maxLength={100}
+              dir="auto"
+              defaultValue={currentFilters.get("hashtag") ?? ""}
+            />
           </label>
           <label>
-            {words.observedFrom} <input name="observedFrom" type="date" />
+            {words.observedFrom}{" "}
+            <input
+              name="observedFrom"
+              type="date"
+              defaultValue={currentFilters.get("observedFrom") ?? ""}
+            />
           </label>
           <label>
-            {words.observedThrough} <input name="observedThrough" type="date" />
+            {words.observedThrough}{" "}
+            <input
+              name="observedThrough"
+              type="date"
+              defaultValue={currentFilters.get("observedThrough") ?? ""}
+            />
           </label>
           <label>
-            {words.publishedFrom} <input name="publishedFrom" type="date" />
+            {words.publishedFrom}{" "}
+            <input
+              name="publishedFrom"
+              type="date"
+              defaultValue={currentFilters.get("publishedFrom") ?? ""}
+            />
           </label>
           <label>
             {words.publishedThrough}{" "}
-            <input name="publishedThrough" type="date" />
+            <input
+              name="publishedThrough"
+              type="date"
+              defaultValue={currentFilters.get("publishedThrough") ?? ""}
+            />
           </label>
           <label>
             {words.sort}{" "}
-            <select name="sort">
+            <select
+              name="sort"
+              defaultValue={currentFilters.get("sort") ?? "relevance"}
+            >
               <option value="relevance">{words.relevance}</option>
               <option value="newest">{words.newest}</option>
             </select>
@@ -233,6 +322,89 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
         </fieldset>
         <button type="submit">{words.search}</button>
       </form>
+      <section aria-label={words.saved}>
+        <h3>{words.saved}</h3>
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const name = new FormData(form).get("name");
+            const fields = Object.fromEntries(currentFilters);
+            if (query) fields.query = query;
+            setSaving(true);
+            setSavedError(false);
+            try {
+              const response = await fetch(savedPath, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ name, filters: fields }),
+              });
+              if (!response.ok) throw new Error();
+              const search: SavedSearch = await response.json();
+              setSaved((items) => [
+                search,
+                ...items.filter(({ id }) => id !== search.id),
+              ]);
+              form.reset();
+            } catch {
+              setSavedError(true);
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          <label>
+            {words.searchName} <input name="name" required maxLength={120} />
+          </label>
+          <button type="submit" disabled={saving}>
+            {words.save}
+          </button>
+        </form>
+        {savedError && <p role="alert">{words.savedError}</p>}
+        {saved.length > 0 && (
+          <ul>
+            {saved.map((search) => (
+              <li key={search.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { query: text = "", ...fields } = search.filters;
+                    applySearch(text, new URLSearchParams(fields));
+                    setFormKey((value) => value + 1);
+                  }}
+                >
+                  {search.name}
+                </button>{" "}
+                <button
+                  type="button"
+                  disabled={saving}
+                  aria-label={words.remove + " " + search.name}
+                  onClick={async () => {
+                    setSaving(true);
+                    setSavedError(false);
+                    try {
+                      const response = await fetch(
+                        savedPath + "/" + search.id,
+                        { method: "DELETE" },
+                      );
+                      if (!response.ok) throw new Error();
+                      setSaved((items) =>
+                        items.filter(({ id }) => id !== search.id),
+                      );
+                    } catch {
+                      setSavedError(true);
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                >
+                  {words.remove}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <button
         type="button"
         onClick={() => {

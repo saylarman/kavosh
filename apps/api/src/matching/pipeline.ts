@@ -12,6 +12,7 @@ import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { readableConnection, sourceVisibility } from "../monitoring/registry";
 import { matchContent, parseRule } from "./rules";
+import { queueAutomaticAnalysis } from "../intelligence/automatic";
 
 function eligibleSource(
   organizationId: string,
@@ -67,6 +68,7 @@ export async function processObservation(db: Database, eventId: string) {
         select: { id: true },
       });
       if (source) {
+        let ownerRuleMatched = false;
         // Only rules whose owner can still see the source are eligible. The cap fails visibly instead of dropping rules.
         const rules = await tx.matchingRule.findMany({
           where: {
@@ -104,7 +106,9 @@ export async function processObservation(db: Database, eventId: string) {
             select: { definition: true },
           });
           const result = matchContent(text, parseRule(version.definition));
-          if (result.matched)
+          if (result.matched) {
+            if (rule.ownerId === content.source.ownerId)
+              ownerRuleMatched = true;
             await tx.observationMatch.createMany({
               data: [
                 {
@@ -117,7 +121,15 @@ export async function processObservation(db: Database, eventId: string) {
               ],
               skipDuplicates: true,
             });
+          }
         }
+        await queueAutomaticAnalysis(
+          tx,
+          organizationId,
+          observationId,
+          content.source.ownerId,
+          ownerRuleMatched,
+        );
       }
       await tx.monitoringOutbox.update({
         where: { id: eventId },

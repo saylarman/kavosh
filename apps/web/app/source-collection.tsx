@@ -12,9 +12,12 @@ type Run = {
     title: string | null;
     description: string | null;
     memberCount?: number | null;
+    posts?: number;
+    hasMore?: boolean;
   } | null;
 };
 type Collection = {
+  capabilities: { incremental?: boolean };
   canManage: boolean;
   schedule: {
     intervalMinutes: number;
@@ -92,10 +95,15 @@ export function SourceCollection({ endpoint }: { endpoint: string }) {
   }
   return (
     <section aria-labelledby="collection-title">
-      <h2 id="collection-title">گردآوری فرادادهٔ منبع</h2>
+      <h2 id="collection-title">
+        {data?.capabilities?.incremental
+          ? "گردآوری پست‌های اینستاگرام"
+          : "گردآوری فرادادهٔ منبع"}
+      </h2>
       <p>
-        عنوان و توضیح منبع از تلگرام به‌روزرسانی می‌شود. پیام‌های جدید از مسیر
-        وب‌هوک می‌رسند.
+        {data?.capabilities?.incremental
+          ? "در هر اجرا یک صفحه از پست‌های حساب مجاز گردآوری می‌شود."
+          : "عنوان و توضیح منبع از تلگرام به‌روزرسانی می‌شود. پیام‌های جدید از مسیر وب‌هوک می‌رسند."}
       </p>
       <p role="status">{message}</p>
       {data?.canManage && (
@@ -106,11 +114,15 @@ export function SourceCollection({ endpoint }: { endpoint: string }) {
             onClick={() =>
               void mutate("/runs", "POST", {
                 key: crypto.randomUUID(),
-                operation: "METADATA",
+                operation: data.capabilities?.incremental
+                  ? "INCREMENTAL"
+                  : "METADATA",
               })
             }
           >
-            درخواست به‌روزرسانی فراداده
+            {data.capabilities?.incremental
+              ? "درخواست گردآوری پست‌ها"
+              : "درخواست به‌روزرسانی فراداده"}
           </button>
           <form onSubmit={save} key={data.schedule?.nextAt ?? "new"}>
             <label>
@@ -163,11 +175,17 @@ export function SourceCollection({ endpoint }: { endpoint: string }) {
                 {run.metadata?.description && (
                   <p dir="auto">{run.metadata.description}</p>
                 )}
-                {run.metadata && (
+                {run.metadata && !data.capabilities?.incremental && (
                   <p>
                     تعداد اعضای منبع:{" "}
                     {run.metadata.memberCount?.toLocaleString("fa-IR") ??
                       "در دسترس نیست"}
+                  </p>
+                )}
+                {typeof run.metadata?.posts === "number" && (
+                  <p>
+                    {run.metadata.posts.toLocaleString("fa-IR")} پست بررسی شد
+                    {run.metadata.hasMore ? "، ادامه دارد" : ""}
                   </p>
                 )}
                 {data.canManage && run.status === "FAILED" && (

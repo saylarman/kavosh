@@ -32,10 +32,16 @@ const review = {
 const integrationEvidence = {
   "KAV-04-004":
     "Controlled official-shape Instagram OAuth callback, encrypted token persistence and connected-account source authorization",
+  "KAV-06-001":
+    "Controlled Instagram collection commits bounded pages and shared observation outbox, including revocation and expiry denial",
+  "KAV-08-001":
+    "Source profile projects persisted authorized metadata and returns denial after revocation",
   "KAV-09-002":
     "Controlled operational archive tests cover combined filters, filter-bound pagination and current source/connection access",
   "KAV-10-004":
     "Isolated ranking API verifies source ACL, time and network restrictions, and weighted score explanations",
+  "KAV-10-001":
+    "Controlled observation-to-analysis flow executes an opted-in deterministic run once through the existing worker handler",
   "KAV-11-004":
     "Persisted case transitions and within-column ordering in the authenticated Persian board",
   "KAV-11-005":

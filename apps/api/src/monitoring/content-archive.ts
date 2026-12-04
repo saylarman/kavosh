@@ -1,5 +1,9 @@
 import {
   BadRequestException,
+  Body,
+  Delete,
+  NotFoundException,
+  Post,
   ParseBoolPipe,
   Controller,
   ForbiddenException,
@@ -17,6 +21,7 @@ import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { normalizeContent } from "../matching/rules";
+import { readableConnection, sourceVisibility } from "./registry";
 
 type ArchiveEntry = {
   id: string;
@@ -47,12 +52,201 @@ function archiveDate(value: unknown) {
   return date;
 }
 
+const archiveFilterKeys = [
+  "query",
+  "source",
+  "provider",
+  "sort",
+  "hashtag",
+  "observedFrom",
+  "observedThrough",
+  "publishedFrom",
+  "publishedThrough",
+] as const;
+type ArchiveFilters = Partial<
+  Record<(typeof archiveFilterKeys)[number], string>
+>;
+
+function validateArchiveFilters({
+  query,
+  source,
+  provider,
+  sort,
+  hashtag,
+  observedFrom,
+  observedThrough,
+  publishedFrom,
+  publishedThrough,
+}: ArchiveFilters) {
+  if (
+    source !== undefined &&
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(source)
+  )
+    throw new BadRequestException("Invalid archive source");
+  if (
+    query !== undefined &&
+    (typeof query !== "string" ||
+      query.length > 200 ||
+      query.includes("\u0000"))
+  ) {
+    throw new BadRequestException("Invalid archive search query");
+  }
+  const normalized = query === undefined ? "" : normalizeContent(query);
+  if (
+    provider !== undefined &&
+    provider !== "TELEGRAM" &&
+    provider !== "INSTAGRAM"
+  )
+    throw new BadRequestException("Invalid archive provider");
+  if (sort !== undefined && sort !== "relevance" && sort !== "newest")
+    throw new BadRequestException("Invalid archive sorting");
+  if (
+    hashtag !== undefined &&
+    (typeof hashtag !== "string" || hashtag.length > 100)
+  )
+    throw new BadRequestException("Invalid archive hashtag");
+  const tag =
+    hashtag === undefined ? null : normalizeContent(hashtag).replace(/^#/u, "");
+  if (tag !== null && !/^[\p{L}\p{N}_]+$/u.test(tag))
+    throw new BadRequestException("Invalid archive hashtag");
+  const from = archiveDate(observedFrom);
+  const through = archiveDate(observedThrough);
+  const publishedStart = archiveDate(publishedFrom);
+  const publishedEnd = archiveDate(publishedThrough);
+  if (
+    (from && through && from > through) ||
+    (publishedStart && publishedEnd && publishedStart > publishedEnd)
+  )
+    throw new BadRequestException("Invalid archive date range");
+  return { normalized, tag, from, through, publishedStart, publishedEnd };
+}
+
+function parseSavedSearch(input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new BadRequestException("Invalid saved search");
+  const { name, filters, ...extra } = input as Record<string, unknown>;
+  if (
+    Object.keys(extra).length ||
+    typeof name !== "string" ||
+    !name.trim() ||
+    name.trim().length > 120 ||
+    name.includes("\u0000") ||
+    !filters ||
+    typeof filters !== "object" ||
+    Array.isArray(filters)
+  )
+    throw new BadRequestException("Invalid saved search");
+  const fields: ArchiveFilters = {};
+  for (const [key, value] of Object.entries(filters)) {
+    const field = archiveFilterKeys.find((candidate) => candidate === key);
+    if (!field || typeof value !== "string")
+      throw new BadRequestException("Invalid saved search filter");
+    fields[field] = value;
+  }
+  validateArchiveFilters(fields);
+  return { name: name.trim(), filters: fields };
+}
+
+const savedSearchView = { id: true, name: true, filters: true } as const;
+
 @Controller("organizations/:organizationId/content")
 export class ContentArchiveController {
   constructor(
     @Inject(Database) private readonly db: Database,
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
+
+  @Get("saved-searches")
+  @Header("Cache-Control", "no-store")
+  async savedSearches(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.requireMembership(organizationId, userId);
+    return this.db.savedArchiveSearch.findMany({
+      where: { organizationId, ownerId: userId },
+      select: savedSearchView,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+  }
+
+  @Post("saved-searches")
+  @Header("Cache-Control", "no-store")
+  async saveSearch(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+    @Body() input: unknown,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    const search = parseSavedSearch(input);
+    return this.db.$transaction(async (tx) => {
+      await this.requireMembership(organizationId, userId, tx);
+      if (
+        search.filters.source &&
+        !(await tx.monitoringSource.findFirst({
+          where: {
+            id: search.filters.source,
+            organizationId,
+            ...sourceVisibility(userId),
+            state: { not: "ARCHIVED" },
+            accessState: "AUTHORIZED",
+            connection: {
+              ...readableConnection(organizationId, userId),
+              state: "CONNECTED",
+            },
+          },
+          select: { id: true },
+        }))
+      )
+        throw new ForbiddenException();
+      if (
+        (await tx.savedArchiveSearch.count({
+          where: { organizationId, ownerId: userId },
+        })) >= 100
+      )
+        throw new BadRequestException("Saved search limit reached");
+      return tx.savedArchiveSearch.create({
+        data: { organizationId, ownerId: userId, ...search },
+        select: savedSearchView,
+      });
+    });
+  }
+
+  @Delete("saved-searches/:id")
+  @Header("Cache-Control", "no-store")
+  async deleteSearch(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    await this.requireMembership(organizationId, userId);
+    const deleted = await this.db.savedArchiveSearch.deleteMany({
+      where: { id, organizationId, ownerId: userId },
+    });
+    if (!deleted.count) throw new NotFoundException();
+    return { deleted: true };
+  }
+
+  private async requireMembership(
+    organizationId: string,
+    userId: string,
+    db: Prisma.TransactionClient = this.db,
+  ) {
+    const membership = await db.membership.findFirst({
+      where: {
+        organizationId,
+        userId,
+        user: { disabledAt: null, verifiedAt: { not: null } },
+      },
+      select: { userId: true },
+    });
+    if (!membership) throw new ForbiddenException();
+  }
 
   @Get()
   @Header("Cache-Control", "no-store")
@@ -72,43 +266,18 @@ export class ContentArchiveController {
     @Query("sort") sort?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
-    if (
-      query !== undefined &&
-      (typeof query !== "string" ||
-        query.length > 200 ||
-        query.includes("\u0000"))
-    ) {
-      throw new BadRequestException("Invalid archive search query");
-    }
-    const normalized = query === undefined ? "" : normalizeContent(query);
-    if (
-      provider !== undefined &&
-      provider !== "TELEGRAM" &&
-      provider !== "INSTAGRAM"
-    )
-      throw new BadRequestException("Invalid archive provider");
-    if (sort !== undefined && sort !== "relevance" && sort !== "newest")
-      throw new BadRequestException("Invalid archive sorting");
-    if (
-      hashtag !== undefined &&
-      (typeof hashtag !== "string" || hashtag.length > 100)
-    )
-      throw new BadRequestException("Invalid archive hashtag");
-    const tag =
-      hashtag === undefined
-        ? null
-        : normalizeContent(hashtag).replace(/^#/u, "");
-    if (tag !== null && !/^[\p{L}\p{N}_]+$/u.test(tag))
-      throw new BadRequestException("Invalid archive hashtag");
-    const from = archiveDate(observedFrom);
-    const through = archiveDate(observedThrough);
-    const publishedStart = archiveDate(publishedFrom);
-    const publishedEnd = archiveDate(publishedThrough);
-    if (
-      (from && through && from > through) ||
-      (publishedStart && publishedEnd && publishedStart > publishedEnd)
-    )
-      throw new BadRequestException("Invalid archive date range");
+    const { normalized, tag, from, through, publishedStart, publishedEnd } =
+      validateArchiveFilters({
+        query,
+        provider,
+        source,
+        sort,
+        hashtag,
+        observedFrom,
+        observedThrough,
+        publishedFrom,
+        publishedThrough,
+      });
     const filters = Prisma.join(
       [
         Prisma.sql`TRUE`,
@@ -180,15 +349,7 @@ export class ContentArchiveController {
         throw new BadRequestException("Invalid archive cursor");
       }
     }
-    const membership = await this.db.membership.findFirst({
-      where: {
-        userId,
-        organizationId,
-        user: { disabledAt: null, verifiedAt: { not: null } },
-      },
-      select: { userId: true },
-    });
-    if (!membership) throw new ForbiddenException();
+    await this.requireMembership(organizationId, userId);
     const search = normalized
       ? Prisma.sql`AND to_tsvector('simple', v."normalizedText") @@ websearch_to_tsquery('simple', ${normalized})`
       : Prisma.empty;

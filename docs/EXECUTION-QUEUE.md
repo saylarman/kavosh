@@ -51,3 +51,6 @@ Execute authorized Telegram and Instagram collection, source profiles/history, m
 - CORE-02 / W00–W07: Professional-account OAuth onboarding and registered account source verification are implemented. Next wire token-backed metadata/media pagination, incremental checkpoints and provider failure handling.
 - CORE-07 / W08-D1: Request-time ranking filters and factor explanations are implemented. Persist versioned ranking policies and build authorized recommendations.
 - CORE-08 / W00–W07: Archive combines bounded scope and date filters under current ACL. Add saved searches, media filters and authorized content detail.
+### Revision 19 continuation
+
+CORE-02/03 adds bounded Instagram page collection with shared observation, matching and job infrastructure. Continue automated credential refresh, forward-watermark optimization and protected media. CORE-06 adds opt-in deterministic analysis through the existing analysis worker. CORE-04/08 adds metadata comparison and saved archive searches. Prioritize authorized Telegram media and the shared protected lifecycle before media bytes are collected.

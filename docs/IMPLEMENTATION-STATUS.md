@@ -122,3 +122,6 @@ Migrations 032–034 extend FC-01 durable evidence reconciliation, FC-02 schedul
 ## Revision 18 checkpoint
 
 CORE-01, CORE-02, CORE-07 and CORE-08 advanced through Telegram member-count snapshots, Instagram professional-account OAuth, filtered explainable ranking and combined archive filters. This is a partial checkpoint. Instagram source collection, automated AI analysis, persisted ranking policies and recommendations remain open. Release is NOT READY.
+## Revision 19 checkpoint
+
+Controlled fixtures exercise Instagram incremental page ingestion, automatic deterministic analysis, private saved search persistence, and Telegram-backed source profile history. Media binaries, token refresh, MTProto, scoped external automatic AI, policy history and recommendations remain open. Release is NOT READY.

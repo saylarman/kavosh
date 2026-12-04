@@ -78,3 +78,8 @@ Next executable item is FC-02 recipient authorization and report-completion noti
 Started at `77d7b8b`. Revision 18 prioritizes monitoring and intelligence. Telegram metadata snapshots preserve authorized member counts, including zero, and fence changed access before writeback. Instagram professional OAuth uses migration 035, active-session-bound single-use state, approved scope validation, encrypted long-lived token and provider expiry. Archive filters and ranking controls reuse the existing source and connection ACL.
 
 Next executable item is CORE-02 bounded incremental collection for verified Instagram sources through the shared worker. Then extend CORE-01/03 Telegram media and CORE-06 automatic analysis where platform terms and authorization permit. Live Meta acceptance still requires approved app configuration and authorized professional accounts. Supporting packages remain in the cumulative queue.
+## Revision 19
+
+Started at `305c36d`. Migrations 036–038 add authorized Instagram collection cursors and media type, opt-in automatic deterministic analysis, and owner-private saved archive searches. Source profiles now expose a current-access-scoped metadata history and related cases. Schedule requests have bounded loading and an explicit retry path.
+
+Next executable item is protected Telegram media metadata and retrieval bound to the authoritative message observation, followed by Instagram publication checkpoints beyond a bounded page, credential refresh, and configurable authorized automatic analysis. Native services and approved live provider acceptance remain open. Release is NOT READY.

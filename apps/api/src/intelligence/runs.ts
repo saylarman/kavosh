@@ -68,6 +68,7 @@ const overview = {
   mode: true,
   model: true,
   promptVersion: true,
+  automaticPolicyVersion: true,
   failureCode: true,
   attempts: true,
   createdAt: true,
@@ -155,10 +156,42 @@ export async function runAnalysis(
     return;
   }
   try {
+    const policyVersion = run.automaticPolicyVersion;
+    const automatic =
+      policyVersion === null
+        ? {}
+        : {
+            state: "ACTIVE" as const,
+            ownerId: actorId,
+            organization: {
+              automaticAnalysisPolicy: {
+                enabled: true,
+                version: policyVersion,
+              },
+            },
+          };
+    const observation = {
+      version: {
+        content: {
+          source: {
+            ...authorizedSource(organizationId, actorId),
+            ...automatic,
+          },
+        },
+      },
+    };
+    if (
+      policyVersion !== null &&
+      !(await db.contentObservation.findFirst({
+        where: { id: observationId, ...observation },
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException();
     const { method, versionId, excerpt, keywords, hashtags } =
       await analyzeObservation(db, organizationId, observationId, actorId);
     const changed = await db.analysisRun.updateMany({
-      where: { ...fence(), observation: visible(organizationId, actorId) },
+      where: { ...fence(), observation },
       data: {
         status: "SUCCEEDED",
         result: { method, versionId, excerpt, keywords, hashtags },
@@ -254,6 +287,23 @@ export class AnalysisRunsController {
         ],
         skipDuplicates: true,
       });
+      if (!created.count && mode === "DETERMINISTIC")
+        await tx.analysisRun.updateMany({
+          where: {
+            ...scope,
+            status: "FAILED",
+            failureCode: "ACCESS_REVOKED",
+            automaticPolicyVersion: { not: null },
+          },
+          data: {
+            automaticPolicyVersion: null,
+            status: "QUEUED",
+            failureCode: null,
+            finishedAt: null,
+            availableAt: new Date(),
+            attempts: 0,
+          },
+        });
       const run = await tx.analysisRun.findUniqueOrThrow({
         where: { organizationId_observationId_actorId_mode: scope },
         select: overview,

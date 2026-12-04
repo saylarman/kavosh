@@ -4,10 +4,43 @@ import { test } from "node:test";
 import { createApp } from "../../dist/apps/api/src/app.js";
 import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
 import { Database } from "../../dist/apps/api/src/identity/database.js";
+import { runCollection } from "../../dist/apps/api/src/monitoring/collection-engine.js";
+import { collectInstagramPage } from "../../dist/apps/api/src/monitoring/instagram-collection.js";
+import { processObservation } from "../../dist/apps/api/src/matching/pipeline.js";
+import { runAnalysis } from "../../dist/apps/api/src/intelligence/runs.js";
 import { InstagramOAuthTransport } from "../../dist/apps/api/src/monitoring/instagram-oauth.js";
 import { openSecret } from "../../dist/apps/api/src/security/secrets.js";
 
 const database = process.env.KAVOSH_TEST_DATABASE_URL;
+test("Instagram paging reconstructs requests on the trusted provider host and preserves zero metrics", async (scenario) => {
+  process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION = "v21.0";
+  scenario.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url.origin, "https://graph.instagram.com");
+    assert.equal(url.searchParams.get("after"), "old-cursor");
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers.authorization, "Bearer fixture-token");
+    return Response.json({
+      data: [
+        {
+          id: "123",
+          timestamp: "2025-01-01T00:00:00Z",
+          permalink: "https://unrelated.example/photo",
+          media_type: "IMAGE",
+          like_count: 0,
+          comments_count: 0,
+        },
+      ],
+      paging: {
+        next: "https://unrelated.example/cursor",
+        cursors: { after: "new-cursor" },
+      },
+    });
+  });
+  const page = await collectInstagramPage("fixture-token", "123", "old-cursor");
+  assert.equal(page.nextCursor, "new-cursor");
+  assert.equal(page.posts[0].originalUrl, undefined);
+  assert.equal(page.posts[0].engagement, 0n);
+});
 test(
   "Instagram OAuth binds state to the active session and persists only encrypted credentials",
   { skip: !database },
@@ -121,6 +154,7 @@ test(
         },
         body: body && JSON.stringify(body),
       });
+    let authorized;
     for (const [handle, accessState] of [
       ["test_professional", "AUTHORIZED"],
       ["unrelated_profile", "ACCESS_DENIED"],
@@ -136,7 +170,149 @@ test(
       );
       assert.equal(checked.status, 201);
       assert.equal((await checked.json()).accessState, accessState);
+      if (accessState === "AUTHORIZED") authorized = source;
     }
+    await suite.test(
+      "incremental Instagram worker commits bounded pages and denies revoked or expired credentials",
+      async () => {
+        const path = sourcePath + "/" + authorized.id + "/collection/runs";
+        const queue = async () => {
+          const reply = await post(path, {
+            key: randomUUID(),
+            operation: "INCREMENTAL",
+          });
+          assert.equal(reply.status, 201);
+          return reply.json();
+        };
+        const postRecord = {
+          id: "123456",
+          text: "Synthetic #instagram",
+          publishedAt: new Date("2025-01-01"),
+          mediaType: "IMAGE",
+          engagement: 0n,
+        };
+        const cursors = [];
+        const provider = {
+          collectInstagram: async (credential, accountId, cursor) => {
+            assert.equal(credential, "synthetic-long-token");
+            assert.equal(accountId, connection.externalId);
+            cursors.push(cursor);
+            return {
+              posts: [postRecord],
+              nextCursor: cursor ? null : "fixture-cursor",
+            };
+          },
+        };
+        for (let page = 0; page < 2; page++) {
+          const run = await queue();
+          await runCollection(db, provider, run.id, 0);
+          assert.equal(
+            (await db.collectionRun.findUnique({ where: { id: run.id } }))
+              .status,
+            "COMPLETED",
+          );
+        }
+        assert.deepEqual(cursors, [null, "fixture-cursor"]);
+        const content = await db.collectedContent.findFirstOrThrow({
+          where: { sourceId: authorized.id },
+        });
+        assert.equal(content.mediaType, "IMAGE");
+        assert.equal(
+          await db.contentObservation.count({
+            where: { contentId: content.id },
+          }),
+          1,
+        );
+        await db.automaticAnalysisPolicy.create({
+          data: {
+            organizationId: org.id,
+            enabled: true,
+            matchedOnly: false,
+          },
+        });
+        const event = await db.monitoringOutbox.findFirstOrThrow({
+          where: {
+            observation: { contentId: content.id },
+          },
+        });
+        await processObservation(db, event.id);
+        await processObservation(db, event.id);
+        const runs = await db.analysisRun.findMany({
+          where: { observationId: event.observationId },
+        });
+        assert.equal(runs.length, 1);
+        assert.equal(runs[0].automaticPolicyVersion, 1);
+        await runAnalysis(db, runs[0].id, 0);
+        assert.equal(
+          (await db.analysisRun.findUnique({ where: { id: runs[0].id } }))
+            .status,
+          "SUCCEEDED",
+        );
+        const searchPath =
+          base + "/organizations/" + org.id + "/content/saved-searches";
+        const saved = await post(searchPath, {
+          name: "Synthetic search",
+          filters: { source: authorized.id, hashtag: "instagram" },
+        });
+        assert.equal(saved.status, 201);
+        const search = await saved.json();
+        const read = (cookie) =>
+          fetch(searchPath, { headers: { cookie } }).then((reply) =>
+            reply.json(),
+          );
+        assert.equal((await read(actor.cookie))[0].id, search.id);
+        assert.deepEqual(await read(other.cookie), []);
+        const revoked = await queue();
+        await runCollection(
+          db,
+          {
+            collectInstagram: async () => {
+              await db.monitoringSource.update({
+                where: { id: authorized.id },
+                data: { accessState: "ACCESS_DENIED" },
+              });
+              return {
+                posts: [{ ...postRecord, id: "123457" }],
+                nextCursor: "never-saved",
+              };
+            },
+          },
+          revoked.id,
+          0,
+        );
+        assert.equal(
+          (await db.collectionRun.findUnique({ where: { id: revoked.id } }))
+            .failureCode,
+          "ACCESS_OR_CHECKPOINT_CHANGED",
+        );
+        assert.equal(
+          await db.collectedContent.count({
+            where: { sourceId: authorized.id },
+          }),
+          1,
+        );
+        await db.monitoringSource.update({
+          where: { id: authorized.id },
+          data: { accessState: "AUTHORIZED" },
+        });
+        const expired = await queue();
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: { credentialExpiresAt: new Date(0) },
+        });
+        await runCollection(db, provider, expired.id, 0);
+        assert.equal(
+          (await db.collectionRun.findUnique({ where: { id: expired.id } }))
+            .failureCode,
+          "CREDENTIAL_EXPIRED",
+        );
+        assert.equal(cursors.length, 2);
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: { credentialExpiresAt: connection.credentialExpiresAt },
+        });
+      },
+    );
     assert.ok(connection.credentialExpiresAt > new Date());
     assert.ok(!connection.encryptedCredential.includes("synthetic"));
     assert.equal(

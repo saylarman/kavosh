@@ -31,8 +31,8 @@ class ScheduleInput {
 class RunInput {
   @IsUUID()
   key!: string;
-  @IsIn(["METADATA", "HISTORY"])
-  operation!: "METADATA" | "HISTORY";
+  @IsIn(["METADATA", "HISTORY", "INCREMENTAL"])
+  operation!: "METADATA" | "HISTORY" | "INCREMENTAL";
 }
 const runView = {
   id: true,
@@ -93,11 +93,14 @@ export class CollectionController {
     return {
       canManage:
         source.ownerId === userId &&
-        source.provider === "TELEGRAM" &&
+        (source.provider === "TELEGRAM" ||
+          (source.provider === "INSTAGRAM" &&
+            source.accessState === "AUTHORIZED")) &&
         source.state === "ACTIVE" &&
         source.connection.state === "CONNECTED",
       capabilities: {
         metadata: source.provider === "TELEGRAM",
+        incremental: source.provider === "INSTAGRAM",
         history: false,
       },
       schedule: source.collectionSchedule,
@@ -133,10 +136,6 @@ export class CollectionController {
         select: { provider: true },
       });
       if (!current) throw new ForbiddenException();
-      if (current.provider !== "TELEGRAM")
-        throw new UnprocessableEntityException(
-          "Metadata refresh is unavailable for this provider",
-        );
       const schedule = await tx.collectionSchedule.upsert({
         where: { organizationId_sourceId: { organizationId, sourceId } },
         create: { organizationId, sourceId, ...data },
@@ -198,13 +197,15 @@ export class CollectionController {
         where: { organizationId_sourceId_key: composite },
         select: { ...runView, actorId: true },
       });
+      const expected =
+        source.provider === "INSTAGRAM" ? "INCREMENTAL" : "METADATA";
       if (previous) {
         const { actorId, ...prior } = previous;
-        if (actorId !== userId || input.operation !== "METADATA")
+        if (actorId !== userId || input.operation !== expected)
           throw new ConflictException("The request key was already used");
-        if (source.provider === "TELEGRAM") return prior;
+        return prior;
       }
-      if (input.operation !== "METADATA" || source.provider !== "TELEGRAM")
+      if (input.operation !== expected)
         throw new UnprocessableEntityException(
           "The provider does not offer this collection operation",
         );
@@ -305,7 +306,6 @@ export class CollectionController {
           status: "FAILED",
           source: {
             ...eligibleCollection(organizationId, userId),
-            provider: "TELEGRAM",
           },
         },
         select: { id: true },

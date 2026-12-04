@@ -1649,6 +1649,17 @@ test(
               row.metadata.memberCount === 0,
           ),
         );
+        const profilePath = "/sources/" + source.id + "/profile";
+        const profileResponse = await request(0, profilePath);
+        assert.equal(profileResponse.status, 200);
+        const profile = await profileResponse.json();
+        assert.deepEqual(profile.metadataHistory[0], {
+          id: run.id,
+          observedAt: listing.runs.find((row) => row.id === run.id).finishedAt,
+          title: "Synthetic metadata",
+          description: null,
+          memberCount: 0,
+        });
         const revokedRun = await (
           await request(0, path + "/runs", "POST", {
             key: randomUUID(),
@@ -1682,6 +1693,7 @@ test(
         });
         assert.equal(revoked.failureCode, "ACCESS_REVOKED");
         assert.equal(revoked.metadata, null);
+        assert.equal((await request(0, profilePath)).status, 403);
         assert.equal(
           (
             await db.monitoringSource.findUniqueOrThrow({

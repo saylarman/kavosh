@@ -1,22 +1,39 @@
 import { HttpException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Database } from "../identity/database";
 import { openSecret } from "../security/secrets";
 import { TelegramBotAdapter } from "./providers";
 import { readableConnection, sourceVisibility } from "./registry";
+import { collectInstagramPage } from "./instagram-collection";
+import { ObservationWriter } from "./observation-writer";
 
 const attemptLimit = 5;
 
 export function eligibleCollection(
   organizationId: string,
   actorId: string,
+  includeExpired = false,
 ): Prisma.MonitoringSourceWhereInput {
   return {
     organizationId,
     ownerId: actorId,
     state: "ACTIVE",
-    ...sourceVisibility(actorId),
+    AND: [
+      sourceVisibility(actorId),
+      {
+        OR: [
+          { provider: "TELEGRAM" },
+          {
+            provider: "INSTAGRAM",
+            accessState: "AUTHORIZED",
+            ...(includeExpired
+              ? {}
+              : { connection: { credentialExpiresAt: { gt: new Date() } } }),
+          },
+        ],
+      },
+    ],
     connection: {
       ...readableConnection(organizationId, actorId),
       state: "CONNECTED",
@@ -101,7 +118,9 @@ export async function dispatchCollection(
 
 export async function runCollection(
   db: Database,
-  provider: Pick<TelegramBotAdapter, "refreshMetadata">,
+  provider: Pick<TelegramBotAdapter, "refreshMetadata"> & {
+    collectInstagram?: typeof collectInstagramPage;
+  },
   id: string,
   generation: number,
 ) {
@@ -136,7 +155,7 @@ export async function runCollection(
   });
   const sourceScope = {
     id: sourceId,
-    ...eligibleCollection(organizationId, actorId),
+    ...eligibleCollection(organizationId, actorId, true),
   };
   const failed = async (failureCode: string, retry = false) => {
     const delay = Math.min(900000, 15000 * 2 ** (attempts - 1));
@@ -161,32 +180,150 @@ export async function runCollection(
       externalSourceId: true,
       accessState: true,
       accessCheckedAt: true,
-      connection: { select: { encryptedCredential: true, externalId: true } },
+      collectionCursor: true,
+      connection: {
+        select: {
+          encryptedCredential: true,
+          externalId: true,
+          credentialExpiresAt: true,
+        },
+      },
     },
   });
   if (!source?.connection.encryptedCredential) return failed("ACCESS_REVOKED");
-  if (source.provider !== "TELEGRAM") return failed("UNSUPPORTED_CAPABILITY");
+  if (source.provider !== "TELEGRAM" && source.provider !== "INSTAGRAM")
+    return failed("UNSUPPORTED_CAPABILITY");
   const encrypted = source.connection.encryptedCredential;
   const unchangedSource = {
     ...sourceScope,
     externalSourceId: source.externalSourceId,
     accessState: source.accessState,
     accessCheckedAt: source.accessCheckedAt,
+    collectionCursor: source.collectionCursor,
     connection: {
       ...readableConnection(organizationId, actorId),
       state: "CONNECTED",
       encryptedCredential: encrypted,
     },
   };
+  const context = [
+    "kavosh",
+    "connection",
+    organizationId,
+    source.provider,
+    source.connection.externalId,
+  ].join(":");
+  if (source.provider === "INSTAGRAM") {
+    const expiresAt = source.connection.credentialExpiresAt;
+    const accountId = source.connection.externalId;
+    if (
+      source.accessState !== "AUTHORIZED" ||
+      source.externalSourceId !== accountId
+    )
+      return failed("ACCESS_REVOKED");
+    if (!expiresAt || expiresAt <= new Date())
+      return failed("CREDENTIAL_EXPIRED");
+    let page: Awaited<ReturnType<typeof collectInstagramPage>>;
+    try {
+      page = await (provider.collectInstagram ?? collectInstagramPage)(
+        openSecret(encrypted, context).toString(),
+        accountId,
+        source.collectionCursor,
+      );
+    } catch (error) {
+      const status =
+        error instanceof HttpException ? error.getStatus() : undefined;
+      if (status === 429) return failed("PROVIDER_RATE_LIMIT", true);
+      if (status === 502) return failed("PROVIDER_UNAVAILABLE", true);
+      if (status === 403) return failed("PROVIDER_ACCESS_DENIED");
+      return failed(
+        status === 400 ? "PROVIDER_REJECTED" : "CREDENTIAL_OR_CONFIGURATION",
+      );
+    }
+    try {
+      await db.$transaction(
+        async (tx) => {
+          const observedAt = new Date();
+          const completion = await tx.collectionRun.updateMany({
+            where: fence(),
+            data: {
+              status: "COMPLETED",
+              finishedAt: observedAt,
+              leaseToken: null,
+              leaseUntil: null,
+              failureCode: null,
+              metadata: {
+                posts: page.posts.length,
+                hasMore: page.nextCursor !== null,
+              },
+            },
+          });
+          if (!completion.count) return;
+          const changed = await tx.monitoringSource.updateMany({
+            where: {
+              ...unchangedSource,
+              connection: {
+                ...unchangedSource.connection,
+                credentialExpiresAt: { gt: observedAt },
+              },
+            },
+            data: {
+              collectionCursor: page.nextCursor,
+              accessCheckedAt: observedAt,
+            },
+          });
+          if (!changed.count) {
+            await tx.collectionRun.update({
+              where: { id },
+              data: {
+                status: "FAILED",
+                failureCode: "ACCESS_OR_CHECKPOINT_CHANGED",
+                metadata: Prisma.DbNull,
+              },
+            });
+            return;
+          }
+          const writer = new ObservationWriter(db);
+          for (const post of page.posts) {
+            const observationKey = createHash("sha256")
+              .update(JSON.stringify([post.text, post.engagement?.toString()]))
+              .digest("hex");
+            await writer.write(
+              {
+                organizationId,
+                sourceId,
+                actorId,
+                verifiedRemoteId: accountId,
+                observationKey,
+                externalId: post.id,
+                observedAt,
+                publishedAt: post.publishedAt,
+                originalUrl: post.originalUrl,
+                text: post.text,
+                mediaType: post.mediaType,
+                engagement: post.engagement,
+              },
+              tx,
+            );
+          }
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 15_000,
+        },
+      );
+    } catch (error) {
+      return failed(
+        error instanceof HttpException
+          ? "ACCESS_REVOKED"
+          : "PERSISTENCE_CONFLICT",
+        !(error instanceof HttpException),
+      );
+    }
+    return;
+  }
   let metadata: Awaited<ReturnType<TelegramBotAdapter["refreshMetadata"]>>;
   try {
-    const context = [
-      "kavosh",
-      "connection",
-      organizationId,
-      source.provider,
-      source.connection.externalId,
-    ].join(":");
     metadata = await provider.refreshMetadata(
       openSecret(encrypted, context).toString(),
       source.identifier,
