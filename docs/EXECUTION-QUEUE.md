@@ -61,3 +61,5 @@ CORE-02/03 adds bounded Instagram page collection with shared observation, match
 - CORE-02 adds a pending Instagram publication watermark promoted when the provider traversal completes. Next add cursor invalidation recovery, automatic bounded continuation, credential refresh and media.
 - CORE-06 adds an opt-in automatic Claude binding to one owned Instagram source through the existing durable AI worker. Continue prompt administration, broader policy scopes and authorized live acceptance.
 - CORE-04 exposes provider capability states in the authorized source profile. CORE-07 still needs versioned ranking policies, historical comparisons and recommendations.
+
+Scheduled Instagram runs now queue the next page transactionally under the existing schedule and one-in-flight constraint, up to five pages per slot. The cursor is retained when the cap is reached. Disabling the schedule cancels pending scheduled runs. A repeated immediate cursor is classified as a stalled provider cursor. Manual runs remain one page each.

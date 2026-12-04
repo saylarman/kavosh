@@ -4,7 +4,10 @@ import { test } from "node:test";
 import { createApp } from "../../dist/apps/api/src/app.js";
 import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
 import { Database } from "../../dist/apps/api/src/identity/database.js";
-import { runCollection } from "../../dist/apps/api/src/monitoring/collection-engine.js";
+import {
+  runCollection,
+  scheduleDue,
+} from "../../dist/apps/api/src/monitoring/collection-engine.js";
 import {
   collectInstagramPage,
   planInstagramPage,
@@ -462,6 +465,66 @@ test(
           where: { id: connection.id },
           data: { credentialExpiresAt: connection.credentialExpiresAt },
         });
+        await workspace.test(
+          "a scheduled slot durably continues at most five pages",
+          async () => {
+            const slot = new Date();
+            const scope = { organizationId: org.id, sourceId: authorized.id };
+            await db.collectionSchedule.create({
+              data: {
+                ...scope,
+                actorId: actor.user.id,
+                intervalMinutes: 5,
+                enabled: true,
+                nextAt: slot,
+              },
+            });
+            await scheduleDue(db, slot);
+            const slotKey = "slot-" + slot.getTime();
+            for (let page = 1; page <= 5; page++) {
+              const key = page === 1 ? slotKey : slotKey + "-page-" + page;
+              const identity = { ...scope, key };
+              const current = await db.collectionRun.findUniqueOrThrow({
+                where: { organizationId_sourceId_key: identity },
+              });
+              await db.collectionRun.update({
+                where: { id: current.id },
+                data: { availableAt: new Date(0) },
+              });
+              const transport = {
+                collectInstagram: async (_credential, _account, cursor) => {
+                  assert.equal(
+                    cursor,
+                    page === 1 ? null : "scheduled-" + (page - 1),
+                  );
+                  return { posts: [], nextCursor: "scheduled-" + page };
+                },
+              };
+              await runCollection(db, transport, current.id, 0);
+              await runCollection(db, transport, current.id, 0);
+              const stored = await db.collectionRun.findUniqueOrThrow({
+                where: { id: current.id },
+              });
+              assert.equal(stored.status, "COMPLETED");
+              assert.equal(
+                Boolean(stored.metadata.continuationQueued),
+                page < 5,
+              );
+            }
+            const slots = await db.collectionRun.count({
+              where: { ...scope, key: { startsWith: slotKey } },
+            });
+            assert.equal(slots, 5);
+            assert.equal(
+              (
+                await db.monitoringSource.findUniqueOrThrow({
+                  where: { id: authorized.id },
+                })
+              ).collectionCursor,
+              "scheduled-5",
+            );
+          },
+        );
       },
     );
     assert.ok(connection.credentialExpiresAt > new Date());

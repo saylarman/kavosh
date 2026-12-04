@@ -14,6 +14,7 @@ type Run = {
     memberCount?: number | null;
     posts?: number;
     hasMore?: boolean;
+    continuationQueued?: boolean;
   } | null;
 };
 type Collection = {
@@ -185,7 +186,11 @@ export function SourceCollection({ endpoint }: { endpoint: string }) {
                 {typeof run.metadata?.posts === "number" && (
                   <p>
                     {run.metadata.posts.toLocaleString("fa-IR")} پست بررسی شد
-                    {run.metadata.hasMore ? "، ادامه دارد" : ""}
+                    {run.metadata.continuationQueued
+                      ? "، صفحهٔ بعد زمان‌بندی شد"
+                      : run.metadata.hasMore
+                        ? "، صفحه‌های بیشتری در دسترس است"
+                        : ""}
                   </p>
                 )}
                 {data.canManage && run.status === "FAILED" && (

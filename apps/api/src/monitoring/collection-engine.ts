@@ -12,6 +12,15 @@ import {
 import { ObservationWriter } from "./observation-writer";
 
 const attemptLimit = 5;
+const instagramPagesPerSlot = 5;
+
+function nextScheduledPageKey(trigger: string, key: string) {
+  if (trigger !== "SCHEDULED") return null;
+  const slot = /^(slot-\d+)(?:-page-(\d+))?$/u.exec(key);
+  if (!slot) return null;
+  const next = Number(slot[2] ?? 1) + 1;
+  return next <= instagramPagesPerSlot ? slot[1] + "-page-" + next : null;
+}
 
 export function eligibleCollection(
   organizationId: string,
@@ -146,10 +155,13 @@ export async function runCollection(
       sourceId: true,
       actorId: true,
       attempts: true,
+      key: true,
+      trigger: true,
     },
   });
   if (!lease.length) return;
-  const { organizationId, sourceId, actorId, attempts } = lease[0];
+  const { organizationId, sourceId, actorId, attempts, key, trigger } =
+    lease[0];
   const fence = () => ({
     id,
     status: "RUNNING",
@@ -255,6 +267,9 @@ export async function runCollection(
       source.collectionHighWatermark,
       source.collectionPendingWatermark,
     );
+    if (page.nextCursor !== null && page.nextCursor === source.collectionCursor)
+      return failed("PROVIDER_CURSOR_STALLED");
+    const nextKey = page.nextCursor ? nextScheduledPageKey(trigger, key) : null;
     try {
       await db.$transaction(
         async (tx) => {
@@ -324,6 +339,38 @@ export async function runCollection(
               },
               tx,
             );
+          }
+          if (
+            nextKey &&
+            (await tx.collectionSchedule.findFirst({
+              where: { organizationId, sourceId, actorId, enabled: true },
+              select: { sourceId: true },
+            }))
+          ) {
+            const queued = await tx.collectionRun.createMany({
+              data: {
+                organizationId,
+                sourceId,
+                actorId,
+                trigger: "SCHEDULED",
+                key: nextKey,
+                availableAt: new Date(observedAt.getTime() + 15_000),
+              },
+              skipDuplicates: true,
+            });
+            if (queued.count)
+              await tx.collectionRun.update({
+                where: { id },
+                data: {
+                  metadata: {
+                    posts: page.posts.length,
+                    hasMore: true,
+                    continuationQueued: true,
+                    publicationWatermark:
+                      checkpoint.completed?.toISOString() ?? null,
+                  },
+                },
+              });
           }
         },
         {
