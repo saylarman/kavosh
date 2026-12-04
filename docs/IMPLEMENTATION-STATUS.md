@@ -116,3 +116,6 @@ Storage supports protected evidence preservation holds and release history throu
 ## Revision 16 checkpoint
 
 Migration 030 introduces guarded physical deletion and history for detached case evidence. Migration 031 introduces manual durable workload execution, private protected XLSX and PDF downloads, and Job Center visibility. The Persian review board supports drag-and-drop status transitions. FC-01, FC-02 and FC-03 are partial. Release is NOT READY.
+## Revision 17 checkpoint
+
+Migrations 032–034 extend FC-01 durable evidence reconciliation, FC-02 scheduled execution, and FC-03 persistent Kanban ordering. FC-04 adds scoped dashboard views. These packages remain partial against their full acceptance criteria. Release is NOT READY.

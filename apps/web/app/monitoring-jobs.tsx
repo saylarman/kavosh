@@ -7,7 +7,11 @@ type Job = {
   source?: string;
   sourceId?: string;
   status: keyof typeof text;
-  kind: "MATCH_OBSERVATION" | "COLLECT_METADATA" | "GENERATE_WORKLOAD";
+  kind:
+    | "MATCH_OBSERVATION"
+    | "COLLECT_METADATA"
+    | "GENERATE_WORKLOAD"
+    | "RECONCILE_STORAGE";
   attempts?: number;
   createdAt: string;
 };
@@ -63,6 +67,10 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
             <li key={job.id}>
               {job.kind === "GENERATE_WORKLOAD" ? (
                 <Link href={"/reports/" + organizationId}>گزارش حجم کار</Link>
+              ) : job.kind === "RECONCILE_STORAGE" ? (
+                <Link href={"/storage/" + organizationId}>
+                  تطبیق ذخیره‌سازی
+                </Link>
               ) : (
                 <>
                   <Link

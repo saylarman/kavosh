@@ -42,3 +42,8 @@ Saved workload configuration is available. The next reporting slice is a guarded
 - FC-01/W09-D1: durable reconciliation runs, authorized resolution of ambiguous absence, generalized references, quarantine, and native coordination acceptance remain. Automatic destructive cleanup stays disabled.
 - FC-02/W10-B1: schedules, authorized recipients, completion notification, expanded catalog, retention-driven cleanup, and native BullMQ acceptance remain. Persian visual output is readable. Extraction of Persian logical word order varies by PDF reader.
 - FC-03/W09-C1: persisted within-column card ordering, saved views, additional filters and complete collaborative permissions remain.
+## Revision 17 checkpoint
+
+- FC-01: Add quarantine, dry-run cleanup, repair workflows and cross-category lifecycle support to durable evidence scans.
+- FC-02: Add delegated recipient authorization, recipient-specific artifacts, report notifications, cleanup and better Persian PDF extraction.
+- FC-03 and FC-04: Complete action-level collaboration grants, saved Kanban views, deeper operational telemetry, and notification preferences and delivery.

@@ -1038,6 +1038,78 @@ test(
     );
     const credential = "12345:synthetic-team-token";
     let connection;
+    await suite.test(
+      "Kanban ordering persists authorized swaps and fences competing versions",
+      async (scenario) => {
+        const fixtureIds = [];
+        scenario.after(() =>
+          db.reviewCase.deleteMany({
+            where: { organizationId: organization.id, id: { in: fixtureIds } },
+          }),
+        );
+        async function create(actor, title) {
+          const response = await request(actor, "/review-cases", "POST", {
+            title,
+          });
+          assert.equal(response.status, 201);
+          const row = await response.json();
+          fixtureIds.push(row.id);
+          assert.equal(row.boardPosition, undefined);
+          return row;
+        }
+        const older = await create(0, "Synthetic board order first");
+        const newer = await create(0, "Synthetic board order second");
+        const foreign = await create(1, "Synthetic board order restricted");
+        const list = async () => {
+          const response = await request(
+            0,
+            "/review-cases?q=Synthetic%20board%20order",
+          );
+          assert.equal(response.status, 200);
+          return (await response.json()).map(({ id, boardPosition }) => {
+            assert.equal(boardPosition, undefined);
+            return id;
+          });
+        };
+        const body = { anchorId: newer.id, version: 1, anchorVersion: 1 };
+        const path = "/review-cases/" + older.id + "/position";
+        assert.deepEqual(await list(), [newer.id, older.id]);
+        assert.equal((await request(1, path, "PATCH", body)).status, 404);
+        assert.equal(
+          (await request(0, path, "PATCH", { ...body, anchorId: foreign.id }))
+            .status,
+          404,
+        );
+        const results = await Promise.all([
+          request(0, path, "PATCH", body),
+          request(0, path, "PATCH", body),
+        ]);
+        assert.deepEqual(
+          results.map(({ status }) => status).sort(),
+          [200, 409],
+        );
+        assert.deepEqual(await list(), [older.id, newer.id]);
+        assert.equal(
+          (
+            await request(0, "/review-cases/" + newer.id + "/status", "PATCH", {
+              version: 2,
+              status: "TRIAGED",
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (
+            await request(0, path, "PATCH", {
+              anchorId: newer.id,
+              version: 2,
+              anchorVersion: 3,
+            })
+          ).status,
+          409,
+        );
+      },
+    );
     let source;
     await suite.test(
       "credential is encrypted and inaccessible to a different team or tenant",

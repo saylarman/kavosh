@@ -112,6 +112,11 @@ export function Workspace({ management }: { management: boolean }) {
       {view.status === "error" && (
         <p role="alert">دریافت دسترسی‌ها ممکن نشد.</p>
       )}
+      {management && view.status === "ready" && allowCreate && (
+        <p>
+          <Link href="/operations">داشبورد عملیات سامانه</Link>
+        </p>
+      )}
       {view.status === "ready" && !selected && !allowCreate && (
         <p>
           {management
@@ -224,6 +229,7 @@ export function Workspace({ management }: { management: boolean }) {
           )}
           <p>
             <a href={"/reports/" + selected.organization.id}>گزارش‌ها</a>
+            <a href={"/dashboard/" + selected.organization.id}>داشبورد</a>
           </p>
           <MonitoringJobs
             key={"jobs-" + selected.organization.id}

@@ -8,6 +8,10 @@ import {
   Req,
 } from "@nestjs/common";
 import type { Request } from "express";
+import {
+  ownedStorageScans,
+  storageScanSummary,
+} from "../files/reconciliation-runs";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { readableConnection, sourceVisibility } from "./registry";
@@ -26,7 +30,7 @@ export class MonitoringJobsController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    const [rows, collection, reports] = await Promise.all([
+    const [rows, collection, reports, storage] = await Promise.all([
       this.db.monitoringOutbox.findMany({
         where: {
           organizationId,
@@ -110,6 +114,12 @@ export class MonitoringJobsController {
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 50,
       }),
+      this.db.storageScan.findMany({
+        where: ownedStorageScans(organizationId, userId),
+        select: storageScanSummary,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      }),
     ]);
     const matching = rows.map(
       ({ id, createdAt, completedAt, failedAt, observation }) => ({
@@ -132,6 +142,7 @@ export class MonitoringJobsController {
       ...matching,
       ...collecting,
       ...reports.map((row) => ({ ...row, kind: "GENERATE_WORKLOAD" })),
+      ...storage.map((row) => ({ ...row, kind: "RECONCILE_STORAGE" })),
     ]
       .sort(
         (a, b) =>

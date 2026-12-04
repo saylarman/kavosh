@@ -1,8 +1,13 @@
 import { dispatchAnalysis, runAnalysis } from "../../api/src/intelligence/runs";
 import {
+  dispatchStorageScans,
+  runStorageScan,
+} from "../../api/src/files/reconciliation-runs";
+import {
   dispatchWorkloadExecutions,
   runWorkloadExecution,
 } from "../../api/src/reports/workload-execution";
+import { scheduleDueWorkloads } from "../../api/src/reports/workload-schedule";
 import { Queue, Worker } from "bullmq";
 import { readRedisConnection } from "../../../packages/config/redis";
 import { Database } from "../../api/src/identity/database";
@@ -26,6 +31,11 @@ const attempts = 5;
 const worker = new Worker(
   "kavosh",
   async (job) => {
+    if (job.name === "scan-protected-storage") {
+      const match = /^([0-9a-f-]{36})-([0-9]{1,10})$/u.exec(job.id ?? "");
+      if (!match) throw new Error("Invalid storage scan job");
+      return runStorageScan(db, match[1], Number(match[2]));
+    }
     if (job.name === "generate-workload-report") {
       const match = /^([0-9a-f-]{36})-([0-9]{1,10})$/u.exec(job.id ?? "");
       if (!match) throw new Error("Invalid report job");
@@ -79,15 +89,28 @@ let running: Promise<void> | undefined;
 function poll() {
   if (running) return;
   running = Promise.allSettled([
-    dispatchWorkloadExecutions(db, (id, generation) =>
+    dispatchStorageScans(db, (id, generation) =>
       queue.add(
-        "generate-workload-report",
+        "scan-protected-storage",
         {},
         {
           jobId: id + "-" + generation,
           removeOnComplete: true,
           removeOnFail: true,
         },
+      ),
+    ),
+    scheduleDueWorkloads(db).then(() =>
+      dispatchWorkloadExecutions(db, (id, generation) =>
+        queue.add(
+          "generate-workload-report",
+          {},
+          {
+            jobId: id + "-" + generation,
+            removeOnComplete: true,
+            removeOnFail: true,
+          },
+        ),
       ),
     ),
     dispatchAnalysis(db, (id, generation) =>

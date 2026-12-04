@@ -1,5 +1,6 @@
 import { StorageInspection } from "../inspection";
 import { StorageRetention } from "../retention";
+import { StorageReconciliationRuns } from "../reconciliation-runs";
 
 export default async function StoragePage({
   params,
@@ -15,6 +16,10 @@ export default async function StoragePage({
       />
       <StorageRetention
         key={"retention:" + organizationId}
+        organizationId={organizationId}
+      />
+      <StorageReconciliationRuns
+        key={"reconciliation:" + organizationId}
         organizationId={organizationId}
       />
     </main>

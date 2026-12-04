@@ -16,11 +16,11 @@ The explicitly reviewed entries are documentary baseline obligations with no int
 | 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 0 / 7 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
 | 08 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 0 / 12 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
 | 09 | 9 | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 1 / 8 / 0 (0.00%) |
-| 10 | 10 | 0 / 8 / 2 / 0 / 0 (0.00%) | 0 / 8 / 2 / 0 / 0 (0.00%) | 0 / 2 / 8 / 0 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
+| 10 | 10 | 1 / 8 / 1 / 0 / 0 (10.00%) | 1 / 8 / 1 / 0 / 0 (10.00%) | 0 / 3 / 7 / 0 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
 | 11 | 9 | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
 | 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
 | All | 58 | 1 / 4 / 53 / 0 / 0 (1.72%) | 1 / 3 / 54 / 0 / 0 (1.72%) | 0 / 0 / 57 / 0 / 1 (0.00%) | 0 / 0 / 57 / 0 / 1 (0.00%) |
-| Overall | 189 | 4 / 83 / 102 / 0 / 0 (2.12%) | 3 / 81 / 105 / 0 / 0 (1.59%) | 0 / 6 / 178 / 1 / 4 (0.00%) | 0 / 0 / 121 / 64 / 4 (0.00%) |
+| Overall | 189 | 5 / 83 / 101 / 0 / 0 (2.65%) | 4 / 81 / 104 / 0 / 0 (2.12%) | 0 / 7 / 177 / 1 / 4 (0.00%) | 0 / 0 / 121 / 64 / 4 (0.00%) |
 
 ## Explicit PASS evidence
 
@@ -28,12 +28,14 @@ The explicitly reviewed entries are documentary baseline obligations with no int
 - KAV-02-001 — Baseline 0da1fde and inventory in IMPLEMENTATION-STATUS.md.
 - KAV-02-004 — ARCHITECTURE.md records assumptions and unresolved infrastructure.
 - KAV-02-005 — Git ancestry from baseline 0da1fde to application checkpoints.
+- KAV-12-005 — Implementation and verification only. Original gate: recurring workload schedules, XLSX/PDF, Persian RTL, history, expiring private grants, export audit, and formula safety. Migrations 028/031/033; workload execution integration, PDF Edge download, and XLSX structure/formula tests.
 
 ## Explicit PARTIAL integration evidence
 
-- KAV-11-004 — Persisted case transitions in the authenticated Persian board.
+- KAV-11-004 — Persisted case transitions and within-column ordering in the authenticated Persian board.
 - KAV-11-005 — Case and observation access plus protected evidence grants in isolated integration.
 - KAV-12-004 — Saved workload configuration and authorized preview in isolated integration and Edge.
-- KAV-12-005 — Controlled production handler generates durable XLSX and Persian/English PDF with protected download, retry, cancellation and lease recovery.
-- KAV-13-003 — Protected evidence holds and historical retention inspection, with isolated execution and actual Windows filesystem verification of guarded manual deletion.
+- KAV-12-001 — Tenant-scoped workspace and platform dashboard routes verified with source and connection isolation.
+- KAV-12-005 — Controlled production handler and scheduler verify private XLSX and Persian/English PDF, protected download, deduplication and disabled-owner rejection.
+- KAV-13-003 — Protected evidence holds and guarded manual deletion, plus persistent scan batches, lease recovery, acknowledgment and revocation tests.
 - KAV-13-006 — Isolated regression covers workload exports and case evidence after access revocation.

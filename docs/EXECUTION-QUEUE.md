@@ -40,3 +40,6 @@ FC-01/W09-D1 now has case evidence preservation holds and historical retention w
 ### Revision 16 continuation
 
 FC-01/W09-D1 now has manual execution and history for physical deletion of eligible detached case evidence. Add durable reconciliation and authorized resolution before enabling cleanup automation. FC-02/W10-B1 adds persistent manual report executions and protected PDF alongside XLSX. Scheduling, remaining catalog and artifact cleanup remain. FC-03/W09-C1 adds drag-and-drop status transitions and keeps the existing accessible controls. Card ordering and saved views remain.
+### Revision 17 continuation
+
+FC-01/W09-D1 persists evidence scan batches, finding history and authorized acknowledgement. Quarantine, repair and other artifact categories remain. FC-02/W10-B1 schedules owner-private workload exports on the shared queue. Add delegated recipients and report notices. FC-03/W09-C1 adds atomic within-column order changes. Granular collaboration and saved views remain. FC-04/W10-A1 now has scoped workspace metrics and platform API/database checks. Queue health, AI costs, advanced filters and full drill-down remain.

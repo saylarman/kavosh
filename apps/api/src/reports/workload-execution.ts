@@ -50,11 +50,13 @@ const publicFields = {
   finishedAt: true,
   failureCode: true,
   exportId: true,
+  scheduleId: true,
+  scheduledFor: true,
 } as const;
 const leaseDuration = 120_000;
 const maxAttempts = 3;
 
-async function memberName(
+export async function workloadMemberName(
   db: Prisma.TransactionClient,
   organizationId: string,
   ownerId: string,
@@ -71,7 +73,7 @@ async function memberName(
   return member.organization.name;
 }
 
-async function audit(
+export async function auditWorkloadExecution(
   db: Prisma.TransactionClient,
   row: {
     id: string;
@@ -107,7 +109,7 @@ export class WorkloadExecutionController {
     @Req() req: Request,
   ) {
     const { userId: ownerId } = await this.access.authenticate(req);
-    await memberName(this.db, organizationId, ownerId);
+    await workloadMemberName(this.db, organizationId, ownerId);
     return this.db.workloadExecution.findMany({
       where: { organizationId, ownerId },
       select: publicFields,
@@ -126,7 +128,7 @@ export class WorkloadExecutionController {
     this.access.requireOrigin(req);
     const { userId: ownerId } = await this.access.authenticate(req);
     return this.db.$transaction(async (tx) => {
-      await memberName(tx, organizationId, ownerId);
+      await workloadMemberName(tx, organizationId, ownerId);
       const { requestKey, scope, days, locale, format } = input;
       const ownerRequest = { organizationId, ownerId, requestKey };
       const id = randomUUID();
@@ -155,7 +157,7 @@ export class WorkloadExecutionController {
       )
         throw new ConflictException();
       if (inserted.count)
-        await audit(
+        await auditWorkloadExecution(
           tx,
           { id, organizationId, ownerId, correlationId },
           "queued",
@@ -193,7 +195,7 @@ export class WorkloadExecutionController {
     this.access.requireOrigin(req);
     const { userId: ownerId } = await this.access.authenticate(req);
     return this.db.$transaction(async (tx) => {
-      await memberName(tx, organizationId, ownerId);
+      await workloadMemberName(tx, organizationId, ownerId);
       const changed = await tx.workloadExecution.updateMany({
         where: {
           id,
@@ -212,7 +214,7 @@ export class WorkloadExecutionController {
         },
       });
       if (changed.count !== 1) throw new ConflictException();
-      await audit(
+      await auditWorkloadExecution(
         tx,
         {
           id,
@@ -261,7 +263,11 @@ export async function dispatchWorkloadExecutions(
         },
       });
       if (changed.count)
-        await audit(tx, row, terminal ? "failed" : "recovered");
+        await auditWorkloadExecution(
+          tx,
+          row,
+          terminal ? "failed" : "recovered",
+        );
     });
   }
   const queued = await db.workloadExecution.findMany({
@@ -297,13 +303,13 @@ export async function runWorkloadExecution(
     const claimed = await tx.workloadExecution.findUniqueOrThrow({
       where: { id },
     });
-    await audit(tx, claimed, "started");
+    await auditWorkloadExecution(tx, claimed, "started");
     return claimed;
   });
   if (!row) return;
   try {
     const { organizationId, ownerId } = row;
-    const organization = await memberName(db, organizationId, ownerId);
+    const organization = await workloadMemberName(db, organizationId, ownerId);
     const time = new Date();
     const projection = (db: Prisma.TransactionClient) =>
       queryWorkload(db, organizationId, ownerId, row.scope, String(row.days), {
@@ -324,7 +330,11 @@ export async function runWorkloadExecution(
         : renderWorkloadXlsx(input);
     await db.$transaction(
       async (tx) => {
-        const currentName = await memberName(tx, organizationId, ownerId);
+        const currentName = await workloadMemberName(
+          tx,
+          organizationId,
+          ownerId,
+        );
         const current = await projection(tx);
         if (
           currentName !== organization ||
@@ -359,7 +369,7 @@ export async function runWorkloadExecution(
           },
         });
         if (!updated.count) throw new LostWorkloadLease();
-        await audit(tx, row, "completed");
+        await auditWorkloadExecution(tx, row, "completed");
       },
       { isolationLevel: "Serializable" },
     );
@@ -379,7 +389,8 @@ export async function runWorkloadExecution(
           finishedAt: terminal ? new Date() : null,
         },
       });
-      if (updated.count) await audit(tx, row, terminal ? "failed" : "requeued");
+      if (updated.count)
+        await auditWorkloadExecution(tx, row, terminal ? "failed" : "requeued");
     });
   }
 }

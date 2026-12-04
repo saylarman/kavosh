@@ -7,7 +7,9 @@ datasource db {
 }
 
 model Organization {
+  storageScans StorageScan[]
   workloadExecutions WorkloadExecution[]
+  workloadSchedules WorkloadSchedule[]
   retentionPolicies EvidenceRetentionPolicy[]
   workloadExports WorkloadExport[]
   savedWorkloadReports SavedWorkloadReport[]
@@ -45,7 +47,10 @@ model Team {
 }
 
 model User {
+  storageScans StorageScan[]
+  storageScanResolutions StorageScanResolution[]
   workloadExecutions WorkloadExecution[]
+  workloadSchedules WorkloadSchedule[]
   evidenceHolds EvidencePreservationHold[]
   evidenceHoldReleases EvidencePreservationRelease[]
   retentionPolicies EvidenceRetentionPolicy[]
@@ -430,6 +435,7 @@ model ReviewCase {
   observationId String? @db.Uuid
   title String @db.VarChar(180)
   status String @default("NEW")
+  boardPosition Int @unique @default(autoincrement())
   version Int @default(1)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -581,6 +587,7 @@ model ReviewObservationEvidence {
   @@unique([organizationId, caseId, observationId])
 }
 model ProtectedFile {
+  storageScanFindings StorageScanFinding[]
   deletion EvidenceDeletion?
   holds EvidencePreservationHold[]
   detachedAt DateTime? @db.Timestamptz(3)
@@ -726,10 +733,84 @@ model WorkloadExecution {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   finishedAt DateTime? @db.Timestamptz(3)
   exportId String? @unique @db.Uuid
+  scheduleId String? @db.Uuid
+  scheduledFor DateTime? @db.Timestamptz(3)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   artifact WorkloadExport? @relation(fields: [exportId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  schedule WorkloadSchedule? @relation(fields: [organizationId, ownerId, scheduleId], references: [organizationId, ownerId, id], onDelete: NoAction, onUpdate: NoAction)
   @@unique([organizationId, ownerId, requestKey])
   @@index([status, leaseUntil, createdAt])
   @@index([organizationId, ownerId, createdAt])
+  @@unique([scheduleId, scheduledFor], map: "WorkloadExecution_schedule_slot_key")
+}
+
+model WorkloadSchedule {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  name String @db.VarChar(100)
+  scope String
+  days Int
+  locale String
+  format String
+  timezone String @db.VarChar(80)
+  cadence String
+  weekday Int?
+  localTime String @db.VarChar(5)
+  state String @default("ACTIVE")
+  version Int @default(1)
+  nextRunAt DateTime? @db.Timestamptz(3)
+  lastRunAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  executions WorkloadExecution[]
+  @@unique([organizationId, ownerId, id])
+  @@index([state, nextRunAt])
+  @@index([organizationId, ownerId, createdAt])
+}
+model StorageScan {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ownerId String @db.Uuid
+  requestKey String @db.Uuid
+  status String @default("QUEUED")
+  generation Int @default(0)
+  attempts Int @default(0)
+  checkpoint String? @db.Uuid
+  leaseId String? @db.Uuid
+  leaseUntil DateTime? @db.Timestamptz(3)
+  failureCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  findings StorageScanFinding[]
+  @@unique([organizationId, id])
+  @@unique([organizationId, ownerId, requestKey])
+  @@index([status, leaseUntil, createdAt])
+}
+
+model StorageScanFinding {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  scanId String @db.Uuid
+  fileId String @db.Uuid
+  state String
+  observedAt DateTime @default(now()) @db.Timestamptz(3)
+  scan StorageScan @relation(fields: [organizationId, scanId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  file ProtectedFile @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  resolution StorageScanResolution?
+  @@unique([scanId, fileId])
+}
+
+model StorageScanResolution {
+  findingId String @id @db.Uuid
+  actorId String? @db.Uuid
+  reason String @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finding StorageScanFinding @relation(fields: [findingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 }

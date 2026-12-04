@@ -115,3 +115,10 @@ Workload history includes expired metadata for an authenticated current owning m
 Protected evidence has unique storage keys and one authoritative case evidence attachment per physical object. Detached objects can be manually submitted with reauthentication. The service uses a Postgres row lock shared with detachment and preservation holds, a durable operation lease and historical retention plus a one-day grace. An ambiguous missing object after interruption stays reconciliation-required. Confirmed metadata is retained. Automatic destructive cleanup is disabled. Wider resource associations need their own authoritative reference checks before reusing this lifecycle.
 
 The existing BullMQ queue dispatches report execution rows. An organization-and-requester request key deduplicates submissions. The configuration is immutable, expired leases can be reclaimed, and the final transaction attaches at most one protected artifact. PDF uses Playwright Core on Windows Edge with local Vazirmatn and no external content requests during rendering. XLSX and PDF use the same tenant, ownership, provenance, expiration, checksum and grant redemption rules. On Windows, the PDF worker requires an installed Microsoft Edge runtime.
+### Revision 17 scans, recurrence and dashboards
+
+Protected evidence scans save a per-run checkpoint and generation. The shared worker reads bounded pages and fences stale generations. Findings remain scoped to the requester and current object grants. Reauthenticated acknowledgement records a reason without changing the physical deletion result.
+
+Workload schedules store local time and IANA timezone. The worker claims a due slot with compare-and-swap before atomically inserting an immutable execution. A late poll coalesces missed slots. Nonexistent local times are skipped, and the earlier occurrence of a repeated local time is used. Schedules pause when their owner can no longer execute them.
+
+Workspace dashboards use case, source and connection predicates before aggregating. Platform operations requires a platform administrator and serves service health without tenant content. Unavailable instrumentation is represented as null.

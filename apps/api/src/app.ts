@@ -1,7 +1,9 @@
 import "reflect-metadata";
 import { WorkloadExportController } from "./reports/workload-export";
 import { WorkloadExecutionController } from "./reports/workload-execution";
+import { WorkloadScheduleController } from "./reports/workload-schedule";
 import { StorageReconciliationController } from "./files/reconciliation";
+import { StorageReconciliationRunsController } from "./files/reconciliation-runs";
 import { EvidenceFilesController } from "./files/evidence";
 import { EvidenceRetentionController } from "./files/retention";
 import { EvidenceHoldsController } from "./files/holds";
@@ -30,6 +32,7 @@ import { RulePreviewController } from "./matching/preview";
 import { TelegramDeliveryController } from "./monitoring/telegram-delivery";
 import { CollectionController } from "./monitoring/collection";
 import { MonitoringJobsController } from "./monitoring/jobs";
+import { DashboardController } from "./monitoring/dashboard";
 import { MonitoringRegistryController } from "./monitoring/registry";
 import { ProviderRegistry, TelegramBotAdapter } from "./monitoring/providers";
 import { TeamsController } from "./identity/teams";
@@ -78,8 +81,10 @@ class HealthController {
     EvidenceHoldsController,
     EvidenceDeletionController,
     StorageReconciliationController,
+    StorageReconciliationRunsController,
     WorkloadExportController,
     WorkloadExecutionController,
+    WorkloadScheduleController,
     SessionsController,
     TeamsController,
     OrganizationsController,
@@ -89,6 +94,7 @@ class HealthController {
     MonitoringRegistryController,
     TelegramDeliveryController,
     MonitoringJobsController,
+    DashboardController,
     CollectionController,
     RulePreviewController,
     SavedRulesController,

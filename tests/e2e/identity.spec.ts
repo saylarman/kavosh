@@ -30,6 +30,43 @@ test.afterEach(({ page }) => {
   ).toEqual([]);
 });
 
+test("a reviewer persists and pauses a report schedule across reload", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId } = await signInStorageManager(db, page);
+    await page.goto("/reports/" + organizationId);
+    const schedules = page.getByRole("region", { name: "زمان‌بندی گزارش‌ها" });
+    await schedules.getByRole("button", { name: "افزودن زمان‌بندی" }).click();
+    await schedules
+      .getByLabel("نام", { exact: true })
+      .fill("زمان‌بندی آزمایشی");
+    await schedules.getByLabel("منطقهٔ زمانی IANA").fill("Asia/Tehran");
+    await schedules.getByLabel("ساعت محلی").fill("08:00");
+    await schedules.getByRole("button", { name: "ذخیرهٔ زمان‌بندی" }).click();
+    const schedule = schedules
+      .getByRole("listitem")
+      .filter({ hasText: "زمان‌بندی آزمایشی" });
+    await expect(schedule).toBeVisible();
+    await page.reload();
+    await schedule.getByRole("button", { name: "توقف موقت" }).click();
+    await expect(
+      schedule.getByRole("button", { name: "فعال‌سازی", exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      schedule.getByRole("button", { name: "فعال‌سازی", exact: true }),
+    ).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
 test("the storage workspace displays physical deletion history after reload", async ({
   page,
 }) => {
@@ -134,6 +171,61 @@ async function signInStorageManager(
   ).toBeVisible();
   return { organizationId: organization.id, ownerId: user.id, password };
 }
+
+test("Kanban column ordering survives reload using buttons and same-column drops", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const older = await db.reviewCase.create({
+      data: { organizationId, ownerId, title: "پروندهٔ نخست" },
+    });
+    const newer = await db.reviewCase.create({
+      data: { organizationId, ownerId, title: "پروندهٔ دوم" },
+    });
+    await page.goto("/review/" + organizationId);
+    const column = page.getByRole("region", { name: "جدید", exact: true });
+    const cards = column.getByRole("listitem");
+    const card = (id: string) => column.locator("#case-" + id);
+    await expect(cards.first()).toHaveAttribute("id", "case-" + newer.id);
+    await card(older.id)
+      .getByRole("button", { name: "انتقال به بالا" })
+      .click();
+    await expect(cards.first()).toHaveAttribute("id", "case-" + older.id);
+    await expect
+      .poll(
+        async () =>
+          (await db.reviewCase.findUnique({ where: { id: older.id } }))
+            ?.version,
+      )
+      .toBe(2);
+    await page.reload();
+    await expect(cards.first()).toHaveAttribute("id", "case-" + older.id);
+
+    const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+    await card(newer.id)
+      .getByTitle("دستگیرهٔ جابه‌جایی پرونده")
+      .dispatchEvent("dragstart", { dataTransfer });
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        new URL(response.url()).pathname.endsWith("/" + newer.id + "/position"),
+    );
+    await card(older.id).dispatchEvent("dragover", { dataTransfer });
+    await card(older.id).dispatchEvent("drop", { dataTransfer });
+    expect((await saved).status()).toBe(200);
+    await dataTransfer.dispose();
+    await page.reload();
+    await expect(cards.first()).toHaveAttribute("id", "case-" + newer.id);
+  } finally {
+    await db.$disconnect();
+  }
+});
 
 test("Kanban drag-and-drop persists allowed transitions and recovers from a stale card", async ({
   page,
@@ -512,6 +604,22 @@ test("an authenticated administrator manages teams, organizations and roles in t
     const initialOrganization = await db.organization.findUniqueOrThrow({
       where: { slug: id },
     });
+    await page.goto("/dashboard/" + initialOrganization.id);
+    await expect(page.getByText("منابع فعال", { exact: true })).toBeVisible();
+    await page.getByLabel("دامنه", { exact: true }).selectOption("team");
+    await expect(page.getByText("در دسترس نیست", { exact: true })).toHaveCount(
+      2,
+    );
+    await page.getByLabel("زبان / Language").selectOption("en");
+    await expect(page.getByRole("main")).toHaveAttribute("dir", "ltr");
+    await expect(
+      page.getByText("Active sources", { exact: true }),
+    ).toBeVisible();
+    await page.goto("/operations");
+    await expect(
+      page.getByRole("heading", { name: "داشبورد عملیات سامانه" }),
+    ).toBeVisible();
+    await expect(page.getByText("سالم", { exact: true })).toHaveCount(2);
     await page.goto("/reports/" + initialOrganization.id);
     await page.getByRole("button", { name: "نمایش گزارش" }).click();
     await expect(page.getByText("سررسید گذشته", { exact: true })).toBeVisible();

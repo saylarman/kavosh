@@ -37,6 +37,7 @@ const caseDragType = "application/x-kavosh-review-case";
 const activityLabels: Record<string, string> = {
   "review.case_created": "ایجاد پرونده",
   "review.title_updated": "ویرایش عنوان",
+  "review.position_updated": "تغییر ترتیب پرونده",
   "review.case_assignment_changed": "تغییر بازبین",
   "review.team_assignment_changed": "تغییر تیم",
   ...Object.fromEntries(
@@ -266,8 +267,48 @@ export function ReviewBoard({
     }
   }
 
+  function canReorder(row: CaseRow, anchor: CaseRow) {
+    return (
+      row.id !== anchor.id &&
+      row.canManage &&
+      anchor.canManage &&
+      row.status === anchor.status
+    );
+  }
+
+  async function reorderCase(row: CaseRow, anchor: CaseRow) {
+    if (pending || !canReorder(row, anchor)) return;
+    const optimisticRow = { ...row, version: row.version + 1 };
+    const optimisticAnchor = { ...anchor, version: anchor.version + 1 };
+    setRows((current) =>
+      current?.map((item) =>
+        item === row
+          ? optimisticAnchor
+          : item === anchor
+            ? optimisticRow
+            : item,
+      ),
+    );
+    const persisted = await mutate(path + "/" + row.id + "/position", "PATCH", {
+      anchorId: anchor.id,
+      version: row.version,
+      anchorVersion: anchor.version,
+    });
+    if (!persisted) {
+      setRows((current) =>
+        current?.map((item) =>
+          item === optimisticAnchor
+            ? row
+            : item === optimisticRow
+              ? anchor
+              : item,
+        ),
+      );
+    }
+  }
+
   function startCaseDrag(event: DragEvent, row: CaseRow) {
-    if (pending || !row.canManage || !moves[row.status].length) {
+    if (pending || !row.canManage) {
       event.preventDefault();
       return;
     }
@@ -283,6 +324,21 @@ export function ReviewBoard({
       moves[draggedCase.status].includes(target) &&
       event.dataTransfer.types.includes(caseDragType)
     );
+  }
+
+  const neighbors = new Map<string, { before?: CaseRow; after?: CaseRow }>();
+  const lastOwned = new Map<Status, CaseRow>();
+  for (const row of rows ?? []) {
+    if (!row.canManage) continue;
+    const before = lastOwned.get(row.status);
+    if (before) neighbors.get(before.id)!.after = row;
+    neighbors.set(row.id, { before });
+    lastOwned.set(row.status, row);
+  }
+
+  function moveNeighbor(row: CaseRow, direction: "before" | "after") {
+    const anchor = neighbors.get(row.id)?.[direction];
+    if (anchor) void reorderCase(row, anchor);
   }
 
   return (
@@ -408,19 +464,69 @@ export function ReviewBoard({
                 {rows
                   .filter((row) => row.status === status)
                   .map((row) => (
-                    <li key={row.id} id={"case-" + row.id}>
+                    <li
+                      key={row.id}
+                      id={"case-" + row.id}
+                      onDragOver={(event) => {
+                        if (
+                          pending ||
+                          !draggedCase ||
+                          !canReorder(draggedCase, row) ||
+                          !event.dataTransfer.types.includes(caseDragType)
+                        )
+                          return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.dataTransfer.dropEffect = "move";
+                      }}
+                      onDrop={(event) => {
+                        if (
+                          pending ||
+                          !draggedCase ||
+                          !canReorder(draggedCase, row) ||
+                          event.dataTransfer.getData(caseDragType) !==
+                            draggedCase.id
+                        )
+                          return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        void reorderCase(draggedCase, row);
+                        setDraggedCase(undefined);
+                      }}
+                    >
                       <p dir="auto">{row.title}</p>
-                      {row.canManage && moves[row.status].length > 0 && (
-                        <span
-                          aria-hidden="true"
-                          title="دستگیرهٔ جابه‌جایی پرونده"
-                          draggable={!pending}
-                          onDragStart={(event) => startCaseDrag(event, row)}
-                          onDragEnd={() => setDraggedCase(undefined)}
-                          style={{ cursor: pending ? "default" : "grab" }}
+                      {row.canManage &&
+                        (moves[row.status].length > 0 ||
+                          neighbors.get(row.id)?.before ||
+                          neighbors.get(row.id)?.after) && (
+                          <span
+                            aria-hidden="true"
+                            title="دستگیرهٔ جابه‌جایی پرونده"
+                            draggable={!pending}
+                            onDragStart={(event) => startCaseDrag(event, row)}
+                            onDragEnd={() => setDraggedCase(undefined)}
+                            style={{ cursor: pending ? "default" : "grab" }}
+                          >
+                            ⠿
+                          </span>
+                        )}
+                      {neighbors.get(row.id)?.before && (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => moveNeighbor(row, "before")}
                         >
-                          ⠿
-                        </span>
+                          انتقال به بالا
+                        </button>
+                      )}
+                      {neighbors.get(row.id)?.after && (
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => moveNeighbor(row, "after")}
+                        >
+                          انتقال به پایین
+                        </button>
                       )}
                       {row.canManage && (
                         <>
@@ -489,7 +595,10 @@ export function ReviewBoard({
                             type="button"
                             disabled={pending}
                             onClick={() =>
-                              setTitleEdit({ id: row.id, version: row.version })
+                              setTitleEdit({
+                                id: row.id,
+                                version: row.version,
+                              })
                             }
                           >
                             ویرایش عنوان

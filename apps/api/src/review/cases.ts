@@ -44,6 +44,7 @@ const transitions: Record<string, string[]> = {
   CLOSED: ["IN_REVIEW", "ARCHIVED"],
   ARCHIVED: [],
 };
+const omitBoardPosition = { boardPosition: true } as const;
 class CaseTitle {
   @Transform(({ value }) => (typeof value === "string" ? value.trim() : value))
   @IsString()
@@ -55,6 +56,18 @@ class EditCaseTitle extends CaseTitle {
   @IsInt()
   @Min(1)
   version!: number;
+}
+class ReorderCase {
+  @IsUUID()
+  anchorId!: string;
+
+  @IsInt()
+  @Min(1)
+  version!: number;
+
+  @IsInt()
+  @Min(1)
+  anchorVersion!: number;
 }
 
 class NewCase extends CaseTitle {
@@ -337,7 +350,8 @@ export class ReviewCasesController {
     await verifyMembership(this.db, organizationId, userId);
     const rows = await this.db.reviewCase.findMany({
       where: boardFilter(organizationId, userId, scope, query),
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      orderBy: { boardPosition: "desc" },
+      omit: omitBoardPosition,
       take: 100,
     });
     return rows.map((row) => ({ ...row, canManage: row.ownerId === userId }));
@@ -470,6 +484,7 @@ export class ReviewCasesController {
       const [row] = await tx.reviewCase.createManyAndReturn({
         data: [{ ...scope, title: input.title }],
         skipDuplicates: true,
+        omit: omitBoardPosition,
       });
       if (!row)
         throw new ConflictException(
@@ -594,6 +609,7 @@ export class ReviewCasesController {
           status: { not: "ARCHIVED" },
         },
         data: { assignedTeamId: input.teamId, version: { increment: 1 } },
+        omit: omitBoardPosition,
       });
       if (!row) throw new ConflictException();
       await tx.reviewTeamAssignment.create({
@@ -729,6 +745,7 @@ export class ReviewCasesController {
       const [updated] = await tx.reviewCase.updateManyAndReturn({
         where: { ...where, version: input.version },
         data: { assigneeId: input.assigneeId, version: { increment: 1 } },
+        omit: omitBoardPosition,
       });
       if (!updated) throw new ConflictException();
       if (updated.assigneeId && updated.assigneeId !== userId) {
@@ -823,6 +840,7 @@ export class ReviewCasesController {
       const [next] = await tx.reviewCase.updateManyAndReturn({
         where: { ...where, version: input.version },
         data: { title: input.title, version: { increment: 1 } },
+        omit: omitBoardPosition,
       });
       if (!next) throw new ConflictException();
       await this.audit(
@@ -834,6 +852,67 @@ export class ReviewCasesController {
         "review.title_updated",
       );
       return next;
+    });
+  }
+
+  @Patch(":id/position")
+  async reorder(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() input: ReorderCase,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    if (id === input.anchorId) throw new BadRequestException();
+    return this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id FROM "ReviewCase"
+        WHERE "organizationId" = ${organizationId}::uuid
+          AND "ownerId" = ${userId}::uuid
+          AND id IN (${id}::uuid, ${input.anchorId}::uuid)
+        ORDER BY id FOR UPDATE
+      `;
+      const where = caseScope(organizationId, userId);
+      const cards = await tx.reviewCase.findMany({
+        where: { ...where, id: { in: [id, input.anchorId] } },
+        select: { id: true, boardPosition: true, status: true, version: true },
+      });
+      const card = cards.find((row) => row.id === id);
+      const anchor = cards.find((row) => row.id === input.anchorId);
+      if (!card || !anchor) throw new NotFoundException();
+      if (
+        card.status !== anchor.status ||
+        card.version !== input.version ||
+        anchor.version !== input.anchorVersion
+      )
+        throw new ConflictException();
+      // Reserve the card's slot inside this transaction using its unique negative.
+      for (const [row, boardPosition, increment] of [
+        [card, -card.boardPosition, 0],
+        [anchor, card.boardPosition, 1],
+        [card, anchor.boardPosition, 1],
+      ] as const) {
+        const result = await tx.reviewCase.updateMany({
+          where: { ...where, id: row.id, version: row.version },
+          data: { boardPosition, version: { increment } },
+        });
+        if (result.count !== 1) throw new ConflictException();
+      }
+      await this.audit(
+        tx,
+        request,
+        organizationId,
+        userId,
+        id,
+        "review.position_updated",
+      );
+      return {
+        id,
+        anchorId: anchor.id,
+        version: card.version + 1,
+        anchorVersion: anchor.version + 1,
+      };
     });
   }
 
@@ -867,6 +946,7 @@ export class ReviewCasesController {
       const [next] = await tx.reviewCase.updateManyAndReturn({
         where: { ...where, version: input.version },
         data: { status: input.status, version: { increment: 1 } },
+        omit: omitBoardPosition,
       });
       if (!next) throw new ConflictException();
       if (input.reason)

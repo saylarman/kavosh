@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { ReportSchedules } from "./schedules";
 
 type Report = { id: string; scopes: string[]; days: number[] };
 type Saved = { id: string; name: string; scope: string; days: number };
@@ -18,6 +19,7 @@ type Execution = {
   format: "xlsx" | "pdf";
   status: "QUEUED" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
   attempts: number;
+  scheduledFor?: string | null;
 };
 const executionStatus: Record<Execution["status"], string> = {
   QUEUED: "در صف",
@@ -391,6 +393,15 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
               <li key={run.id}>
                 {run.format.toUpperCase()} · {executionStatus[run.status]} ·{" "}
                 {run.attempts.toLocaleString("fa-IR")}
+                {run.scheduledFor && (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <time dateTime={run.scheduledFor}>
+                      {new Date(run.scheduledFor).toLocaleString("fa-IR")}
+                    </time>
+                  </>
+                )}
                 {(run.status === "QUEUED" || run.status === "RUNNING") && (
                   <button
                     disabled={pending}
@@ -442,6 +453,7 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
           </ul>
         </section>
       )}
+      <ReportSchedules path={path} />
     </main>
   );
 }

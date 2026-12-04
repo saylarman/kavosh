@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { createApp } from "../../dist/apps/api/src/app.js";
 import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
 import { Database } from "../../dist/apps/api/src/identity/database.js";
+import { scheduleDueWorkloads } from "../../dist/apps/api/src/reports/workload-schedule.js";
 import {
   dispatchWorkloadExecutions,
   runWorkloadExecution,
@@ -219,5 +220,68 @@ test(
       where: { id: revoked.id },
     });
     assert.equal(retried.status, "COMPLETED");
+    await suite.test(
+      "a due report schedule creates a single private execution and pauses a disabled owner",
+      async () => {
+        const config = {
+          name: "Synthetic morning schedule",
+          scope: "mine",
+          days: 7,
+          locale: "fa",
+          format: "xlsx",
+          timezone: "Asia/Tehran",
+          cadence: "daily",
+          localTime: "08:00",
+        };
+        const response = await request("/schedules", {
+          method: "POST",
+          data: config,
+        });
+        assert.equal(response.status, 201);
+        const schedule = await response.json();
+        assert.deepEqual(
+          await (await request("/schedules", { cookie: other.cookie })).json(),
+          [],
+        );
+        const scheduledFor = new Date(schedule.nextRunAt);
+        const now = new Date(+scheduledFor + 2 * 86_400_000);
+        await Promise.all([
+          scheduleDueWorkloads(db, now),
+          scheduleDueWorkloads(db, now),
+        ]);
+        const runs = await db.workloadExecution.findMany({
+          where: { scheduleId: schedule.id },
+        });
+        assert.equal(runs.length, 1);
+        assert.equal(runs[0].ownerId, owner.id);
+        assert.deepEqual(runs[0].scheduledFor, scheduledFor);
+        await runWorkloadExecution(db, runs[0].id, runs[0].generation);
+        assert.equal(
+          (await db.workloadExecution.findUnique({ where: { id: runs[0].id } }))
+            .status,
+          "COMPLETED",
+        );
+        const updated = await db.workloadSchedule.findUniqueOrThrow({
+          where: { id: schedule.id },
+        });
+        assert.ok(updated.nextRunAt > now);
+        await db.user.update({
+          where: { id: owner.id },
+          data: { disabledAt: new Date() },
+        });
+        await scheduleDueWorkloads(db, updated.nextRunAt);
+        const paused = await db.workloadSchedule.findUniqueOrThrow({
+          where: { id: schedule.id },
+        });
+        assert.equal(paused.state, "PAUSED");
+        assert.equal(paused.nextRunAt, null);
+        assert.equal(
+          await db.workloadExecution.count({
+            where: { scheduleId: schedule.id },
+          }),
+          1,
+        );
+      },
+    );
   },
 );

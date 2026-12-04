@@ -30,17 +30,24 @@ const review = {
   },
 };
 const integrationEvidence = {
-  "KAV-11-004": "Persisted case transitions in the authenticated Persian board",
+  "KAV-11-004":
+    "Persisted case transitions and within-column ordering in the authenticated Persian board",
   "KAV-11-005":
     "Case and observation access plus protected evidence grants in isolated integration",
   "KAV-12-004":
     "Saved workload configuration and authorized preview in isolated integration and Edge",
+  "KAV-12-001":
+    "Tenant-scoped workspace and platform dashboard routes verified with source and connection isolation",
   "KAV-12-005":
-    "Controlled production handler generates durable XLSX and Persian/English PDF with protected download, retry, cancellation and lease recovery",
+    "Controlled production handler and scheduler verify private XLSX and Persian/English PDF, protected download, deduplication and disabled-owner rejection",
   "KAV-13-003":
-    "Protected evidence holds and historical retention inspection, with isolated execution and actual Windows filesystem verification of guarded manual deletion",
+    "Protected evidence holds and guarded manual deletion, plus persistent scan batches, lease recovery, acknowledgment and revocation tests",
   "KAV-13-006":
     "Isolated regression covers workload exports and case evidence after access revocation",
+};
+const domainReview = {
+  "KAV-12-005":
+    "Original gate: recurring workload schedules, XLSX/PDF, Persian RTL, history, expiring private grants, export audit, and formula safety. Migrations 028/031/033; workload execution integration, PDF Edge download, and XLSX structure/formula tests.",
 };
 function dimensions(row) {
   const [, id] = row;
@@ -65,7 +72,12 @@ function dimensions(row) {
     )
       ? "BLOCKED"
       : "PENDING";
-  return [implemented, verified, integrated, runtime];
+  return [
+    domainReview[id] ? "PASS" : implemented,
+    domainReview[id] ? "PASS" : verified,
+    integrated,
+    runtime,
+  ];
 }
 const statuses = ["PASS", "PARTIAL", "PENDING", "BLOCKED", "NOT APPLICABLE"];
 const groups = [...new Set(entries.map((row) => row[2]))].sort();
@@ -99,6 +111,10 @@ for (const phase of [...groups, "Overall"]) {
 lines.push("", "## Explicit PASS evidence", "");
 for (const [id, source] of Object.entries(review))
   lines.push("- " + id + " — " + source.evidence + ".");
+for (const [id, evidence] of Object.entries(domainReview))
+  lines.push(
+    "- " + id + " — Implementation and verification only. " + evidence,
+  );
 lines.push("", "## Explicit PARTIAL integration evidence", "");
 for (const [id, source] of Object.entries(integrationEvidence))
   lines.push("- " + id + " — " + source + ".");
@@ -114,7 +130,7 @@ const evidenceRows = entries.map((row) => {
     integration,
     runtime,
     module: row[14],
-    evidence: review[row[1]]?.evidence ?? row[10],
+    evidence: review[row[1]]?.evidence ?? domainReview[row[1]] ?? row[10],
     ...(integrationEvidence[row[1]] && {
       integrationEvidence: integrationEvidence[row[1]],
     }),
