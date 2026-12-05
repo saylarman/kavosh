@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { ProviderCapabilities, type Capability } from "./provider-capabilities";
+import { EvidenceFiles, type FileRecord } from "./review/evidence-files";
 
 type Snapshot = {
   id: string;
@@ -12,6 +13,8 @@ type Snapshot = {
   memberCount: number | null;
 };
 type Profile = {
+  provider?: string;
+  currentImage?: { state: string; file: FileRecord | null } | null;
   capabilities: Capability[];
   metadataHistory: Snapshot[];
   relatedCases: { id: string; title: string }[];
@@ -34,6 +37,8 @@ const copy = {
     description: "توضیحات",
     members: "تعداد اعضا",
     compare: "مقایسه با نسخهٔ پیشین",
+    imagePending: "در انتظار دریافت تصویر فعلی.",
+    imageFailed: "دریافت تصویر فعلی ممکن نشد.",
   },
   en: {
     profile: "Source profile and history",
@@ -52,6 +57,8 @@ const copy = {
     description: "Description",
     members: "Member count",
     compare: "Compare with previous snapshot",
+    imagePending: "The current image is awaiting collection.",
+    imageFailed: "The current image could not be collected.",
   },
 };
 
@@ -144,6 +151,24 @@ export function SourceProfile({
             capabilities={profile.capabilities ?? []}
             language={language}
           />
+          {profile.provider === "TELEGRAM" && (
+            <>
+              {profile.currentImage && !profile.currentImage.file && (
+                <p role="status">
+                  {profile.currentImage.state === "FAILED"
+                    ? labels.imageFailed
+                    : labels.imagePending}
+                </p>
+              )}
+              <EvidenceFiles
+                path={endpoint + "/profile/files"}
+                galleryPath={endpoint + "/profile/images"}
+                currentFile={profile.currentImage?.file ?? undefined}
+                writable={false}
+                language={language}
+              />
+            </>
+          )}
           <h3>{labels.latest}</h3>
           {latest ? fields(latest) : <p>{labels.empty}</p>}
           {previous && (

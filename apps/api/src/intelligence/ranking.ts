@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   ForbiddenException,
   Get,
@@ -13,13 +14,41 @@ import {
   Req,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
+import { IsInt, Max, Min } from "class-validator";
 import type { Request } from "express";
+import { organizationMembership } from "../identity/organizations";
 import { Database } from "../identity/database";
 import { normalizeContent } from "../matching/rules";
 import { SessionAccess } from "../identity/session-access";
 import { readableConnection, sourceVisibility } from "../monitoring/registry";
 
 const rankingWeights = { posts: 4, rules: 2, recency: 1 };
+
+class RankingPolicyInput {
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  posts!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  rules!: number;
+
+  @IsInt()
+  @Min(0)
+  @Max(20)
+  recency!: number;
+}
+
+const policySelect = {
+  version: true,
+  posts: true,
+  rules: true,
+  recency: true,
+  effectiveAt: true,
+  publishedAt: true,
+} as const;
 
 function boundedInteger(
   value: unknown,
@@ -113,6 +142,89 @@ export class IntelligenceController {
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
 
+  @Get("ranking-policies")
+  @Header("Cache-Control", "no-store")
+  async rankingPolicies(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+    @Query("before") requestedBefore?: string,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    if (
+      !(await this.db.membership.findFirst({
+        where: {
+          organizationId,
+          ...organizationMembership(userId, "workspace.manage"),
+        },
+        select: { userId: true },
+      }))
+    )
+      throw new ForbiddenException();
+    const before =
+      requestedBefore === undefined ? undefined : Number(requestedBefore);
+    if (
+      before !== undefined &&
+      (!/^[1-9]\d{0,9}$/u.test(requestedBefore!) || before > 2147483647)
+    )
+      throw new BadRequestException("Invalid policy cursor");
+    const rows = await this.db.rankingPolicyVersion.findMany({
+      where: {
+        organizationId,
+        version: before === undefined ? undefined : { lt: before },
+      },
+      select: policySelect,
+      orderBy: { version: "desc" },
+      take: 21,
+    });
+    const versions = rows.slice(0, 20);
+    return {
+      versions,
+      nextCursor: rows.length === 21 ? versions.at(-1)?.version : null,
+    };
+  }
+
+  @Post("ranking-policies")
+  @Header("Cache-Control", "no-store")
+  async publishRankingPolicy(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+    @Body() input: RankingPolicyInput,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    if (!input.posts && !input.rules && !input.recency)
+      throw new BadRequestException(
+        "At least one ranking weight must be positive",
+      );
+    return this.db.$transaction(async (tx) => {
+      if (
+        !(await tx.membership.findFirst({
+          where: {
+            organizationId,
+            ...organizationMembership(userId, "workspace.manage"),
+          },
+          select: { userId: true },
+        }))
+      )
+        throw new ForbiddenException();
+      const policy = await tx.rankingPolicyVersion.create({
+        data: { organizationId, ...input, effectiveAt: new Date() },
+        select: policySelect,
+      });
+      await tx.auditEvent.create({
+        data: {
+          organizationId,
+          actorId: userId,
+          action: "intelligence.ranking_policy_published",
+          objectType: "rankingPolicyVersion",
+          objectId: String(policy.version),
+          correlationId: String(request.res?.getHeader("x-correlation-id")),
+        },
+      });
+      return policy;
+    });
+  }
+
   @Get("rankings")
   @Header("Cache-Control", "no-store")
   async ranking(
@@ -140,16 +252,22 @@ export class IntelligenceController {
       network !== "INSTAGRAM"
     )
       throw new BadRequestException("Unknown ranking network");
+    const now = Date.now();
+    const policy = await this.db.rankingPolicyVersion.findFirst({
+      where: { organizationId, effectiveAt: { lte: new Date(now) } },
+      orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
+      select: policySelect,
+    });
+    const defaults = policy ?? rankingWeights;
     const weights = {
-      posts: boundedInteger(postsWeight, rankingWeights.posts, 0, 20),
-      rules: boundedInteger(rulesWeight, rankingWeights.rules, 0, 20),
-      recency: boundedInteger(recencyWeight, rankingWeights.recency, 0, 20),
+      posts: boundedInteger(postsWeight, defaults.posts, 0, 20),
+      rules: boundedInteger(rulesWeight, defaults.rules, 0, 20),
+      recency: boundedInteger(recencyWeight, defaults.recency, 0, 20),
     };
     if (!weights.posts && !weights.rules && !weights.recency)
       throw new BadRequestException(
         "At least one ranking weight must be positive",
       );
-    const now = Date.now();
     const matchScope = { ruleVersion: { rule: { ownerId: userId } } };
     const rows = await this.db.contentObservation.findMany({
       where: {
@@ -186,6 +304,7 @@ export class IntelligenceController {
     });
     return {
       method: "DETERMINISTIC",
+      policyVersion: policy?.version ?? null,
       days,
       weights,
       truncated: rows.length > 1000,

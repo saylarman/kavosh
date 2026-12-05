@@ -22,9 +22,10 @@ import { accountRateLimit } from "../identity/account-rate-limit";
 import { digestToken, issueToken } from "../identity/credentials";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
-import { sealSecret } from "../security/secrets";
+import { openSecret, sealSecret } from "../security/secrets";
 
 const scope = "instagram_business_basic";
+const refreshMinimumAge = 24 * 60 * 60 * 1000;
 
 function config() {
   const {
@@ -53,6 +54,13 @@ function config() {
 
 @Injectable()
 export class InstagramOAuthTransport {
+  async refresh(credential: string) {
+    const url = new URL("https://graph.instagram.com/refresh_access_token");
+    url.searchParams.set("grant_type", "ig_refresh_token");
+    url.searchParams.set("access_token", credential);
+    return longCredential(await this.request(url));
+  }
+
   async profile(credential: string) {
     const profile = new URL(
       "https://graph.instagram.com/" + config().graphVersion + "/me",
@@ -104,6 +112,18 @@ function token(value: unknown) {
   return value;
 }
 
+function longCredential(value: unknown) {
+  const { access_token, expires_in } = object(value);
+  if (
+    typeof expires_in !== "number" ||
+    !Number.isSafeInteger(expires_in) ||
+    expires_in < 1 ||
+    expires_in > 365 * 86_400
+  )
+    throw new BadGatewayException("Invalid Instagram credential expiry");
+  return { credential: token(access_token), expiresIn: expires_in };
+}
+
 @Controller()
 export class InstagramOAuthController {
   constructor(
@@ -112,6 +132,123 @@ export class InstagramOAuthController {
     @Inject(InstagramOAuthTransport)
     private readonly provider: InstagramOAuthTransport,
   ) {}
+
+  @Post(
+    "organizations/:organizationId/instagram/connections/:connectionId/refresh",
+  )
+  @Header("Cache-Control", "no-store")
+  async refresh(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("connectionId", ParseUUIDPipe) connectionId: string,
+    @Req() req: Request,
+  ) {
+    this.access.requireOrigin(req);
+    const actor = await this.access.authenticate(req);
+    await this.verifyActor(this.db, organizationId, actor);
+    const now = new Date();
+    const lease = new Date(+now + 30_000);
+    const eligible = {
+      id: connectionId,
+      organizationId,
+      ownerId: actor.userId,
+      provider: "INSTAGRAM",
+      state: "CONNECTED",
+      credentialIssuedAt: { lte: new Date(+now - refreshMinimumAge) },
+      encryptedCredential: { not: null },
+    };
+    const [claimed] = await this.db.socialConnection.updateManyAndReturn({
+      where: {
+        ...eligible,
+        credentialExpiresAt: { gt: now },
+        OR: [
+          { credentialRefreshLeaseUntil: null },
+          { credentialRefreshLeaseUntil: { lte: now } },
+        ],
+      },
+      data: { credentialRefreshLeaseUntil: lease },
+      select: {
+        externalId: true,
+        encryptedCredential: true,
+        credentialExpiresAt: true,
+      },
+    });
+    if (!claimed?.encryptedCredential || !claimed.credentialExpiresAt)
+      throw new ConflictException("Instagram credential is not refreshable");
+    const fence = {
+      ...eligible,
+      credentialRefreshLeaseUntil: lease,
+      encryptedCredential: claimed.encryptedCredential,
+    };
+    try {
+      await this.verifyActor(this.db, organizationId, actor);
+      if (
+        !(await this.db.socialConnection.count({
+          where: { ...fence, credentialExpiresAt: { gt: new Date() } },
+        }))
+      )
+        throw new ConflictException("Instagram connection changed");
+      const context = [
+        "kavosh",
+        "connection",
+        organizationId,
+        "INSTAGRAM",
+        claimed.externalId,
+      ].join(":");
+      const result = await this.provider.refresh(
+        openSecret(claimed.encryptedCredential, context).toString(),
+      );
+      const issuedAt = new Date();
+      const expiresAt = new Date(+issuedAt + result.expiresIn * 1000);
+      if (expiresAt <= claimed.credentialExpiresAt)
+        throw new BadGatewayException(
+          "Instagram credential expiry did not advance",
+        );
+      await this.db.$transaction(
+        async (tx) => {
+          await this.verifyActor(tx, organizationId, actor);
+          const rotated = await tx.socialConnection.updateMany({
+            where: {
+              ...fence,
+              credentialRefreshLeaseUntil: { equals: lease, gt: new Date() },
+              credentialExpiresAt: { gt: new Date() },
+            },
+            data: {
+              credentialIssuedAt: issuedAt,
+              credentialExpiresAt: expiresAt,
+              credentialRefreshLeaseUntil: null,
+              encryptedCredential: sealSecret(
+                Buffer.from(result.credential),
+                context,
+              ),
+              checkedAt: issuedAt,
+            },
+          });
+          if (!rotated.count)
+            throw new ConflictException("Instagram connection changed");
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              actorId: actor.userId,
+              action: "connection.instagram_refreshed",
+              objectType: "socialConnection",
+              objectId: connectionId,
+              correlationId: String(req.res?.getHeader("x-correlation-id")),
+            },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+      return { credentialIssuedAt: issuedAt, credentialExpiresAt: expiresAt };
+    } catch (error) {
+      await this.db.socialConnection
+        .updateMany({
+          where: fence,
+          data: { credentialRefreshLeaseUntil: null },
+        })
+        .catch(() => undefined);
+      throw error;
+    }
+  }
 
   @Post("organizations/:organizationId/instagram/oauth")
   @Header("Cache-Control", "no-store")
@@ -225,15 +362,9 @@ export class InstagramOAuthController {
       client_secret: secret,
       access_token: token(short.access_token),
     }).toString();
-    const long = object(await this.provider.request(exchange));
-    const credential = token(long.access_token);
-    if (
-      typeof long.expires_in !== "number" ||
-      !Number.isSafeInteger(long.expires_in) ||
-      long.expires_in < 1 ||
-      long.expires_in > 365 * 86_400
-    )
-      throw new BadGatewayException("Invalid Instagram credential expiry");
+    const { credential, expiresIn } = longCredential(
+      await this.provider.request(exchange),
+    );
     const { externalId, label: username } =
       await this.provider.profile(credential);
     const now = new Date();
@@ -241,7 +372,9 @@ export class InstagramOAuthController {
       label: username,
       checkedAt: now,
       state: "CONNECTED",
-      credentialExpiresAt: new Date(+now + long.expires_in * 1000),
+      credentialIssuedAt: now,
+      credentialRefreshLeaseUntil: null,
+      credentialExpiresAt: new Date(+now + expiresIn * 1000),
       encryptedCredential: sealSecret(
         Buffer.from(credential),
         ["kavosh", "connection", organizationId, "INSTAGRAM", externalId].join(

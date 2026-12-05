@@ -7,6 +7,7 @@ datasource db {
 }
 
 model Organization {
+  rankingPolicyVersions RankingPolicyVersion[]
   savedArchiveSearches SavedArchiveSearch[]
   automaticAnalysisPolicy AutomaticAnalysisPolicy?
   instagramOAuthAttempts InstagramOAuthAttempt[]
@@ -235,6 +236,8 @@ model RecoveryCode {
 
 model SocialConnection {
   credentialExpiresAt DateTime? @db.Timestamptz(3)
+  credentialIssuedAt DateTime? @db.Timestamptz(3)
+  credentialRefreshLeaseUntil DateTime? @db.Timestamptz(3)
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ownerId String @db.Uuid
@@ -267,6 +270,8 @@ model InstagramOAuthAttempt {
 }
 
 model MonitoringSource {
+  protectedProfileFiles ProtectedFile[]
+  profileMediaCollections TelegramMediaCollection[]
   collectionCursor String? @db.VarChar(1024)
   collectionHighWatermark DateTime?
   collectionPendingWatermark DateTime?
@@ -625,7 +630,8 @@ model ProtectedFile {
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   caseId String? @db.Uuid
-  observationId String @db.Uuid
+  observationId String? @db.Uuid
+  sourceId String? @db.Uuid
   creatorId String? @db.Uuid
   filename String @db.VarChar(180)
   storageKey String @unique @db.Uuid
@@ -633,19 +639,22 @@ model ProtectedFile {
   bytes Int
   checksum String
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  reviewCase ReviewCase? @relation(fields: [organizationId, caseId], references: [organizationId, id], onUpdate: NoAction)
-  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onUpdate: NoAction)
+  reviewCase ReviewCase? @relation(fields: [organizationId, caseId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+  observation ContentObservation? @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: NoAction, onUpdate: NoAction)
+  source MonitoringSource? @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Restrict, onUpdate: NoAction)
   creator User? @relation(fields: [creatorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   grants ProtectedFileGrant[]
   @@unique([organizationId, id])
   @@index([organizationId, caseId])
+  @@index([organizationId, sourceId, createdAt])
 }
 model TelegramMediaCollection {
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
-  observationId String @db.Uuid
+  observationId String? @db.Uuid
+  sourceId String? @db.Uuid
   actorId String @db.Uuid
-  webhookSecretDigest String
+  webhookSecretDigest String?
   reference String
   providerUniqueId String
   mime String
@@ -656,9 +665,11 @@ model TelegramMediaCollection {
   leaseUntil DateTime? @db.Timestamptz(3)
   fileId String? @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
-  observation ContentObservation @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade)
-  file ProtectedFile? @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict)
-  @@unique([organizationId, observationId, providerUniqueId])
+  observation ContentObservation? @relation(fields: [organizationId, observationId], references: [organizationId, id], onDelete: Cascade, map: "TelegramMediaCollection_observation_fkey")
+  source MonitoringSource? @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
+  file ProtectedFile? @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict, map: "TelegramMediaCollection_file_fkey")
+  @@unique([organizationId, observationId, providerUniqueId], map: "TelegramMediaCollection_observation_provider_key")
+  @@unique([organizationId, sourceId, providerUniqueId], map: "TelegramMediaCollection_source_provider_key")
   @@unique([organizationId, fileId])
   @@index([state, createdAt])
 }
@@ -878,4 +889,18 @@ model StorageScanResolution {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   finding StorageScanFinding @relation(fields: [findingId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+}
+
+
+model RankingPolicyVersion {
+  version Int @id @default(autoincrement())
+  organizationId String @db.Uuid
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  posts Int
+  rules Int
+  recency Int
+  effectiveAt DateTime @db.Timestamptz(3)
+  publishedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId, effectiveAt, version])
 }

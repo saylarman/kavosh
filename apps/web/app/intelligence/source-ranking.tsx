@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 
 type Factors = { posts: number; rules: number; recency: number };
+type Policy = Factors & { version: number; effectiveAt: string };
+type PolicyPage = { versions: Policy[]; nextCursor: number | null };
 type Ranking = {
   source: { id: string; identifier: string };
   score: number;
@@ -26,6 +28,12 @@ const copy = {
     truncated: "محاسبه بر اساس ۱۰۰۰ مشاهدهٔ اخیر انجام شده است.",
     empty: "تطبیق مجازی برای رتبه‌بندی وجود ندارد.",
     score: "امتیاز",
+    policy: "سیاست رتبه‌بندی سازمان",
+    publish: "انتشار نسخهٔ جدید",
+    more: "نسخه‌های قدیمی‌تر",
+    policyVersion: "نسخهٔ سیاست",
+    policyError: "دریافت یا انتشار سیاست ممکن نشد.",
+    forbidden: "به رتبه‌بندی این سازمان دسترسی ندارید.",
   },
   en: {
     title: "Source relevance ranking",
@@ -43,6 +51,12 @@ const copy = {
     truncated: "The calculation uses the most recent 1,000 observations.",
     empty: "No authorized matches are available to rank.",
     score: "Score",
+    policy: "Organization ranking policy",
+    publish: "Publish a new version",
+    more: "Older versions",
+    policyVersion: "Policy version",
+    policyError: "Could not load or publish the policy.",
+    forbidden: "You cannot access rankings in this organization.",
   },
 };
 
@@ -54,31 +68,106 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
   const [request, setRequest] = useState({ query: "" });
   const [results, setResults] = useState<{
     rankings: Ranking[];
+    policyVersion: number | null;
     weights: Factors;
     truncated: boolean;
   }>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<false | "error" | "forbidden">(false);
   const words = copy[language];
   const number = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en");
+  const endpoint =
+    "/api/v1/organizations/" +
+    encodeURIComponent(organizationId) +
+    "/intelligence";
+  const [policies, setPolicies] = useState<PolicyPage>();
+  const [policyError, setPolicyError] = useState(false);
+  const [policyPending, setPolicyPending] = useState(false);
+  const policyEndpoint = endpoint + "/ranking-policies";
+
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(
-      "/api/v1/organizations/" +
-        encodeURIComponent(organizationId) +
-        "/intelligence/rankings?" +
-        request.query,
-      { signal: controller.signal, cache: "no-store" },
-    )
+    void fetch(policyEndpoint, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
+        if (response.status === 401 || response.status === 403) return;
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setPolicies(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPolicyError(true);
+      });
+    return () => controller.abort();
+  }, [policyEndpoint]);
+
+  async function publish(data: FormData) {
+    setPolicyError(false);
+    setPolicyPending(true);
+    try {
+      const weights = Object.fromEntries(
+        factors.map((key) => [key, Number(data.get(key))]),
+      );
+      const response = await fetch(policyEndpoint, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(weights),
+      });
+      if (!response.ok) throw new Error();
+      const page = await fetch(policyEndpoint, { cache: "no-store" });
+      if (!page.ok) throw new Error();
+      setPolicies(await page.json());
+      setResults(undefined);
+      setError(false);
+      setRequest({ query: request.query });
+    } catch {
+      setPolicyError(true);
+    } finally {
+      setPolicyPending(false);
+    }
+  }
+
+  async function loadOlder() {
+    if (!policies?.nextCursor) return;
+    setPolicyPending(true);
+    setPolicyError(false);
+    try {
+      const response = await fetch(
+        policyEndpoint + "?before=" + policies.nextCursor,
+        { cache: "no-store" },
+      );
+      if (!response.ok) throw new Error();
+      const page: PolicyPage = await response.json();
+      setPolicies({
+        ...page,
+        versions: [...policies.versions, ...page.versions],
+      });
+    } catch {
+      setPolicyError(true);
+    } finally {
+      setPolicyPending(false);
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(endpoint + "/rankings?" + request.query, {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          setError("forbidden");
+          return;
+        }
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (!controller.signal.aborted) setResults(data);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError(true);
+        if (!controller.signal.aborted) setError("error");
       });
     return () => controller.abort();
-  }, [organizationId, request]);
+  }, [endpoint, request]);
   return (
     <main lang={language} dir={language === "fa" ? "rtl" : "ltr"}>
       <h1>{words.title}</h1>
@@ -135,15 +224,72 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
               type="number"
               min={0}
               max={20}
-              defaultValue={defaults[factor]}
-              required
+              placeholder={String(results?.weights[factor] ?? defaults[factor])}
             />
           </label>
         ))}
         <button>{words.apply}</button>
       </form>
-      {error && <p role="alert">{words.error}</p>}
+      {error && <p role="alert">{words[error]}</p>}
       {!error && !results && <p role="status">{words.loading}</p>}
+      {results?.policyVersion && (
+        <p>
+          {words.policyVersion} {number.format(results.policyVersion)}
+        </p>
+      )}
+      {policies && (
+        <details>
+          <summary>{words.policy}</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void publish(new FormData(event.currentTarget));
+            }}
+          >
+            {factors.map((factor) => (
+              <label key={factor}>
+                {words.weight} · {words[factor]}
+                <input
+                  name={factor}
+                  type="number"
+                  min={0}
+                  max={20}
+                  required
+                  defaultValue={
+                    policies.versions[0]?.[factor] ?? defaults[factor]
+                  }
+                />
+              </label>
+            ))}
+            <button disabled={policyPending}>{words.publish}</button>
+          </form>
+          <ol>
+            {policies.versions.map((policy) => (
+              <li key={policy.version}>
+                {words.policyVersion} {number.format(policy.version)} ·{" "}
+                <time dateTime={policy.effectiveAt}>
+                  {new Date(policy.effectiveAt).toLocaleString(
+                    language === "fa" ? "fa-IR" : "en",
+                  )}
+                </time>
+                <ul>
+                  {factors.map((factor) => (
+                    <li key={factor}>
+                      {words[factor]} {number.format(policy[factor])}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ol>
+          {policies.nextCursor && (
+            <button onClick={() => void loadOlder()} disabled={policyPending}>
+              {words.more}
+            </button>
+          )}
+        </details>
+      )}
+      {policyError && <p role="alert">{words.policyError}</p>}
       {results?.truncated && <p>{words.truncated}</p>}
       {results?.rankings.length === 0 && <p>{words.empty}</p>}
       {results && (

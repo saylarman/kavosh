@@ -23,10 +23,32 @@ export function protectedResourceInspectionScope(
   const evidence = evidenceResourceScope(organizationId, userId);
   return {
     organizationId,
-    observation: evidence.observation,
     OR: [
-      { reviewCase: evidence.reviewCase },
-      { caseId: null, telegramMedia: { is: { state: "READY" } } },
+      { reviewCase: evidence.reviewCase, observation: evidence.observation },
+      {
+        caseId: null,
+        telegramMedia: { is: { state: "READY" } },
+        OR: [
+          { observation: evidence.observation },
+          { source: authorizedSource(organizationId, userId) },
+        ],
+      },
     ],
   };
+}
+
+export function sourceProfileFileScope(
+  organizationId: string,
+  userId: string,
+  sourceId: string,
+) {
+  return {
+    organizationId,
+    sourceId,
+    caseId: null,
+    observationId: null,
+    source: authorizedSource(organizationId, userId),
+    telegramMedia: { is: { state: "READY" } },
+    detachedAt: null,
+  } as const;
 }

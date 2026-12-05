@@ -18,7 +18,7 @@ const states = {
 const catalogue = {
   profileMetadata: ["S", "T", "S"],
   description: ["P", "T", "T"],
-  profileImages: ["T", "T", "T"],
+  profileImages: ["P", "T", "T"],
   historicalContent: ["N", "T", "T"],
   incrementalContent: ["P", "T", "S"],
   webhooks: ["P", "T", "T"],
@@ -29,7 +29,7 @@ const catalogue = {
   viewCounts: ["U", "U", "T"],
   engagementMetrics: ["T", "U", "P"],
   hashtagOperations: ["N", "U", "T"],
-  tokenRefresh: ["N", "N", "T"],
+  tokenRefresh: ["N", "N", "P"],
   screenshots: ["N", "U", "U"],
 } as const;
 

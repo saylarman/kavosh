@@ -10,6 +10,7 @@ type Connection = {
   visibility: string;
   state: string;
   credentialExpiresAt?: string | null;
+  credentialIssuedAt?: string | null;
   canManage: boolean;
   canConfigureDelivery: boolean;
 };
@@ -260,6 +261,27 @@ export function MonitoringRegistry({
                       فعال‌سازی دریافت پیام تلگرام
                     </button>
                   )}
+                  {item.canManage &&
+                    item.provider === "INSTAGRAM" &&
+                    item.state === "CONNECTED" &&
+                    item.credentialIssuedAt &&
+                    item.credentialExpiresAt &&
+                    Date.parse(item.credentialIssuedAt) <=
+                      Date.now() - 86_400_000 &&
+                    Date.parse(item.credentialExpiresAt) > Date.now() && (
+                      <button
+                        type="button"
+                        disabled={pending}
+                        onClick={() =>
+                          void mutate(
+                            "/instagram/connections/" + item.id + "/refresh",
+                            "POST",
+                          )
+                        }
+                      >
+                        تمدید مجوز اینستاگرام
+                      </button>
+                    )}
                   {item.canManage && (
                     <>
                       {item.state === "CONNECTED" && (

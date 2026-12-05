@@ -63,3 +63,7 @@ CORE-02/03 adds bounded Instagram page collection with shared observation, match
 - CORE-04 exposes provider capability states in the authorized source profile. CORE-07 still needs versioned ranking policies, historical comparisons and recommendations.
 
 Scheduled Instagram runs now queue the next page transactionally under the existing schedule and one-in-flight constraint, up to five pages per slot. The cursor is retained when the cap is reached. Disabling the schedule cancels pending scheduled runs. A repeated immediate cursor is classified as a stalled provider cursor. Manual runs remain one page each.
+
+- CORE-01/03/04 adds the current protected Telegram profile image and paginated observed image history. Continue provider media retention, reconciliation recovery and MTProto.
+- CORE-02 adds fenced, encrypted manual credential rotation for eligible Instagram owners. Continue scheduled rotation, credential notices and Instagram media.
+- CORE-07 adds published organization weight versions and authorized related-source recommendations. Topic policies, persisted evaluations and trend history, more recommendation kinds and private reviewer feedback remain independently executable.

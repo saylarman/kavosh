@@ -27,7 +27,11 @@ import {
 } from "../../../../packages/storage/filesystem";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
-import { evidenceResourceScope, fileProvenance } from "./policy";
+import {
+  evidenceResourceScope,
+  fileProvenance,
+  sourceProfileFileScope,
+} from "./policy";
 import { caseScope } from "../review/cases";
 import { lockEvidence } from "./coordination";
 
@@ -59,8 +63,10 @@ function readScope(
   userId: string,
   caseId?: string,
   observationId?: string,
+  sourceId?: string,
 ) {
   if (caseId) return fileScope(organizationId, caseId, userId);
+  if (sourceId) return sourceProfileFileScope(organizationId, userId, sourceId);
   if (!observationId) throw new NotFoundException();
   return {
     organizationId,
@@ -281,6 +287,7 @@ export class EvidenceFilesController {
   @Post([
     "review-cases/:caseId/files/:fileId/grants/:operation",
     "observations/:observationId/files/:fileId/grants/:operation",
+    "sources/:sourceId/profile/files/:fileId/grants/:operation",
   ])
   @Header("Cache-Control", "no-store")
   async issue(
@@ -292,6 +299,7 @@ export class EvidenceFilesController {
     @Req() req: Request,
     @Param("observationId", new ParseUUIDPipe({ optional: true }))
     observationId?: string,
+    @Param("sourceId", new ParseUUIDPipe({ optional: true })) sourceId?: string,
   ) {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
@@ -303,7 +311,7 @@ export class EvidenceFilesController {
         !(await tx.protectedFile.findFirst({
           where: {
             id: fileId,
-            ...readScope(org, userId, caseId, observationId),
+            ...readScope(org, userId, caseId, observationId, sourceId),
             ...(kind === "preview"
               ? { mime: { in: ["image/png", "image/jpeg", "video/mp4"] } }
               : {}),
@@ -339,6 +347,7 @@ export class EvidenceFilesController {
   @Post([
     "review-cases/:caseId/files/:fileId/content/:operation",
     "observations/:observationId/files/:fileId/content/:operation",
+    "sources/:sourceId/profile/files/:fileId/content/:operation",
   ])
   async redeem(
     @Param("organizationId", ParseUUIDPipe) org: string,
@@ -350,13 +359,14 @@ export class EvidenceFilesController {
     @Res() res: Response,
     @Param("observationId", new ParseUUIDPipe({ optional: true }))
     observationId?: string,
+    @Param("sourceId", new ParseUUIDPipe({ optional: true })) sourceId?: string,
   ) {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
     const kind = operation(action);
     const secret = req.headers["x-file-grant"];
     if (!validGrant(secret)) throw new NotFoundException();
-    const scope = readScope(org, userId, caseId, observationId);
+    const scope = readScope(org, userId, caseId, observationId, sourceId);
     const file = await this.db.$transaction(async (tx) => {
       const changed = await tx.protectedFileGrant.updateMany({
         where: {

@@ -10,6 +10,7 @@ import {
   planInstagramPage,
 } from "./instagram-collection";
 import { ObservationWriter } from "./observation-writer";
+import { registerTelegramProfileMedia } from "./telegram-media";
 
 const attemptLimit = 5;
 const instagramPagesPerSlot = 5;
@@ -431,6 +432,7 @@ export async function runCollection(
   await db.$transaction(
     async (tx) => {
       const finishedAt = new Date();
+      const { profilePhoto, ...metadataFields } = metadata;
       const completion = await tx.collectionRun.updateMany({
         where: fence(),
         data: {
@@ -439,7 +441,7 @@ export async function runCollection(
           leaseToken: null,
           leaseUntil: null,
           failureCode: null,
-          metadata,
+          metadata: metadataFields,
         },
       });
       if (!completion.count) return;
@@ -459,6 +461,20 @@ export async function runCollection(
             failureCode: "ACCESS_REVOKED",
             metadata: Prisma.DbNull,
           },
+        });
+        return;
+      }
+      const profileMediaId = await registerTelegramProfileMedia(
+        tx,
+        organizationId,
+        sourceId,
+        actorId,
+        profilePhoto,
+      );
+      if (profileMediaId !== undefined) {
+        await tx.collectionRun.update({
+          where: { id },
+          data: { metadata: { ...metadataFields, profileMediaId } },
         });
       }
     },

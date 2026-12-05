@@ -66,3 +66,5 @@ Saved workload configuration is available. The next reporting slice is a guarded
 - Complete automatic AI prompt administration, policy scope, budgets and controlled failure and live acceptance coverage.
 - Persist ranking policy versions and historical explanations. Implement authorized recommendations and shared rules. Continue the existing FC packages.
 - GitHub write synchronization awaits approval for publishing the unpublished history to the authorized repository.
+
+Scheduled page continuation, owner-triggered refresh, Telegram current and historical profile images, organization ranking policy versions and related-source suggestions have narrowed those gaps. Continue scheduled refresh, expiration and failure notifications, invalid cursor recovery, retention for observation and profile files, topic-level policies, ranking evaluations, suggestion types and explicit feedback. Preserve the existing scope of storage lifecycle and collaborative review obligations.

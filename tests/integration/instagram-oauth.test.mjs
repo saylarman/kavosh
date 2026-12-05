@@ -536,5 +536,114 @@ test(
       ).toString(),
       "synthetic-long-token",
     );
+    await suite.test(
+      "only one eligible owner refresh can rotate the token",
+      async () => {
+        const path =
+          base +
+          "/organizations/" +
+          org.id +
+          "/instagram/connections/" +
+          connection.id +
+          "/refresh";
+        const refresh = (cookie = actor.cookie) =>
+          fetch(path, { method: "POST", headers: { origin, cookie } });
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: { credentialExpiresAt: new Date(Date.now() + 30 * 86_400_000) },
+        });
+        assert.equal((await refresh()).status, 409);
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: { credentialIssuedAt: new Date(Date.now() - 2 * 86_400_000) },
+        });
+        assert.equal((await refresh(other.cookie)).status, 409);
+        let release;
+        let arrived;
+        const arrival = new Promise((resolve) => {
+          arrived = resolve;
+        });
+        const barrier = new Promise((resolve) => {
+          release = resolve;
+        });
+        app.get(InstagramOAuthTransport).request = async (url) => {
+          assert.equal(
+            url.origin + url.pathname,
+            "https://graph.instagram.com/refresh_access_token",
+          );
+          assert.equal(url.searchParams.get("grant_type"), "ig_refresh_token");
+          assert.equal(
+            url.searchParams.get("access_token"),
+            "synthetic-long-token",
+          );
+          arrived();
+          await barrier;
+          return {
+            access_token: "fixture-rotated-token",
+            expires_in: 60 * 86400,
+          };
+        };
+        const active = refresh();
+        await Promise.race([
+          arrival,
+          active.then(() => assert.fail("Refresh never reached the provider")),
+        ]);
+        try {
+          assert.equal((await refresh()).status, 409);
+        } finally {
+          release();
+        }
+        const response = await active;
+        assert.equal(response.status, 201);
+        assert.ok(!(await response.text()).includes("fixture-rotated-token"));
+        const rotated = await db.socialConnection.findUniqueOrThrow({
+          where: { id: connection.id },
+        });
+        assert.equal(rotated.credentialRefreshLeaseUntil, null);
+        assert.equal(
+          openSecret(
+            rotated.encryptedCredential,
+            "kavosh:connection:" +
+              org.id +
+              ":INSTAGRAM:" +
+              connection.externalId,
+          ).toString(),
+          "fixture-rotated-token",
+        );
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: {
+            credentialIssuedAt: new Date(Date.now() - 2 * 86_400_000),
+            credentialExpiresAt: new Date(Date.now() - 1),
+          },
+        });
+        app.get(InstagramOAuthTransport).request = async () => {
+          assert.fail("Expired credential reached the provider");
+        };
+        assert.equal((await refresh()).status, 409);
+
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: { credentialExpiresAt: new Date(Date.now() + 30 * 86_400_000) },
+        });
+        app.get(InstagramOAuthTransport).request = async () => {
+          const disconnected = await fetch(
+            base + "/organizations/" + org.id + "/connections/" + connection.id,
+            { method: "DELETE", headers: { origin, cookie: actor.cookie } },
+          );
+          assert.equal(disconnected.status, 200);
+          return {
+            access_token: "fixture-stale-token",
+            expires_in: 60 * 86400,
+          };
+        };
+        assert.equal((await refresh()).status, 409);
+        const revoked = await db.socialConnection.findUniqueOrThrow({
+          where: { id: connection.id },
+        });
+        assert.equal(revoked.encryptedCredential, null);
+        assert.equal(revoked.credentialRefreshLeaseUntil, null);
+      },
+    );
   },
 );

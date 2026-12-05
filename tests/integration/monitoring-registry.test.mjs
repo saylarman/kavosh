@@ -1851,6 +1851,137 @@ test(
           where: { id: source.id },
           data: { accessState: "AUTHORIZED" },
         });
+        const directory = await mkdtemp(
+          join(tmpdir(), "kavosh-profile-images-"),
+        );
+        const previousRoot = process.env.KAVOSH_STORAGE_ROOT;
+        process.env.KAVOSH_STORAGE_ROOT = directory;
+        const imagesPath = profilePath + "/images";
+        const capture = async (version) => {
+          const created = await request(0, path + "/runs", "POST", {
+            key: randomUUID(),
+            operation: "METADATA",
+          });
+          assert.equal(created.status, 201);
+          const { id } = await created.json();
+          await runCollection(
+            db,
+            {
+              async refreshMetadata() {
+                return {
+                  remoteId: "-10012345",
+                  title: "Synthetic profile",
+                  description: null,
+                  profilePhoto:
+                    version === null
+                      ? null
+                      : {
+                          big_file_id: "fixture-photo-" + version,
+                          big_file_unique_id: "fixture-unique-" + version,
+                        },
+                };
+              },
+            },
+            id,
+            0,
+          );
+          const saved = await db.collectionRun.findUniqueOrThrow({
+            where: { id },
+          });
+          assert.equal(saved.status, "COMPLETED");
+          return saved.metadata.profileMediaId;
+        };
+        try {
+          const firstImage = await capture("first");
+          const latestImage = await capture("second");
+          assert.notEqual(firstImage, latestImage);
+          assert.equal(await capture("second"), latestImage);
+          assert.equal(
+            await db.telegramMediaCollection.count({
+              where: { sourceId: source.id },
+            }),
+            2,
+          );
+          const adapter = app.get(TelegramBotAdapter);
+          for (const [image, bytes] of [
+            [firstImage, "ffd8ff00"],
+            [latestImage, "ffd8ff01"],
+          ]) {
+            await runTelegramMedia(
+              db,
+              {
+                verifySource: adapter.verifySource.bind(adapter),
+                async resolveMedia() {
+                  return { file_path: "photos/profile.jpg", file_size: 4 };
+                },
+              },
+              image,
+              0,
+              async () => Buffer.from(bytes, "hex"),
+            );
+          }
+          const historyReply = await request(0, imagesPath);
+          assert.equal(historyReply.status, 200);
+          const history = await historyReply.json();
+          assert.equal(history.items.length, 2);
+          assert.notEqual(history.items[0].checksum, history.items[1].checksum);
+          assert.ok(history.items.every((item) => item.observedAt));
+          assert.equal(
+            (await (await request(0, profilePath)).json()).currentImage.file.id,
+            history.items[0].id,
+          );
+          assert.equal(
+            (
+              await (
+                await request(0, imagesPath + "?after=" + history.items[0].id)
+              ).json()
+            ).items[0].id,
+            history.items[1].id,
+          );
+          assert.equal(await capture(null), null);
+          assert.equal(
+            (await (await request(0, profilePath)).json()).currentImage,
+            null,
+          );
+          assert.equal(
+            (await (await request(0, imagesPath)).json()).items.length,
+            2,
+          );
+          const grantPath =
+            profilePath + "/files/" + history.items[0].id + "/grants/preview";
+          assert.equal((await request(0, grantPath, "POST")).status, 201);
+          assert.equal(
+            (await request(0, grantPath, "POST", undefined, unrelated.id))
+              .status,
+            404,
+          );
+          await db.monitoringSource.update({
+            where: { id: source.id },
+            data: { accessState: "ACCESS_DENIED" },
+          });
+          assert.equal((await request(0, imagesPath)).status, 403);
+          assert.equal((await request(0, grantPath, "POST")).status, 404);
+        } finally {
+          await db.monitoringSource.update({
+            where: { id: source.id },
+            data: { accessState: "AUTHORIZED" },
+          });
+          if (previousRoot === undefined)
+            delete process.env.KAVOSH_STORAGE_ROOT;
+          else process.env.KAVOSH_STORAGE_ROOT = previousRoot;
+          await db.telegramMediaCollection.deleteMany({
+            where: { sourceId: source.id },
+          });
+          const files = await db.protectedFile.findMany({
+            where: { sourceId: source.id },
+          });
+          for (const file of files) {
+            await db.protectedFile.delete({ where: { id: file.id } });
+            await unlink(join(directory, organization.id, file.storageKey));
+          }
+          if (files.length) await rmdir(join(directory, organization.id));
+          await rmdir(directory);
+        }
       },
     );
 
@@ -2320,6 +2451,106 @@ test(
           1,
         );
         const rankingPath = "/intelligence/rankings?source=" + source.id;
+        await scopeTest.test(
+          "related sources expose only authorized rule evidence",
+          async () => {
+            const anchor = await db.monitoringSource.findUniqueOrThrow({
+              where: { id: source.id },
+            });
+            const candidate = await db.monitoringSource.create({
+              data: {
+                organizationId: anchor.organizationId,
+                ownerId: anchor.ownerId,
+                connectionId: anchor.connectionId,
+                provider: anchor.provider,
+                identifier: "related_fixture",
+                canonicalUrl: "https://t.me/related_fixture",
+                accessState: "AUTHORIZED",
+                visibility: anchor.visibility,
+                teamId: anchor.teamId,
+              },
+            });
+            try {
+              const record = await db.collectedContent.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  sourceId: candidate.id,
+                  externalId: "related-post",
+                  firstObservedAt: new Date(),
+                },
+              });
+              const version = await db.contentVersion.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  contentId: record.id,
+                  digest: "related-fixture",
+                  text: "Synthetic evidence",
+                  normalizedText: "synthetic evidence",
+                },
+              });
+              const evidence = await db.contentObservation.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  contentId: record.id,
+                  versionId: version.id,
+                  observationKey: "related-fixture",
+                  observedAt: new Date(),
+                },
+              });
+              const matched = await db.observationMatch.findFirstOrThrow({
+                where: {
+                  observationId: observation.observationId,
+                  ruleVersion: { rule: { ownerId: users[1].id } },
+                },
+                include: { ruleVersion: { include: { rule: true } } },
+              });
+              await db.observationMatch.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  observationId: evidence.id,
+                  ruleId: matched.ruleId,
+                  version: matched.version,
+                  spans: [],
+                },
+              });
+              const path = "/sources/" + source.id + "/recommendations";
+              const list = await request(1, path);
+              assert.equal(list.status, 200);
+              assert.deepEqual((await list.json()).suggestions, [
+                {
+                  source: {
+                    id: candidate.id,
+                    identifier: candidate.identifier,
+                  },
+                  sharedRuleCount: 1,
+                  evidence: [
+                    {
+                      observationId: evidence.id,
+                      rule: matched.ruleVersion.rule.name,
+                    },
+                  ],
+                },
+              ]);
+              assert.equal(
+                (await request(1, path, "GET", undefined, unrelated.id)).status,
+                403,
+              );
+              await db.monitoringSource.update({
+                where: { id: candidate.id },
+                data: { accessState: "ACCESS_DENIED" },
+              });
+              assert.deepEqual(
+                (await (await request(1, path)).json()).suggestions,
+                [],
+              );
+            } finally {
+              await db.collectedContent.deleteMany({
+                where: { sourceId: candidate.id },
+              });
+              await db.monitoringSource.delete({ where: { id: candidate.id } });
+            }
+          },
+        );
         const before = await request(1, rankingPath);
         assert.equal(before.status, 200);
         const { method, rankings } = await before.json();
@@ -2357,6 +2588,63 @@ test(
           (await request(1, rankingPath, "GET", undefined, unrelated.id))
             .status,
           403,
+        );
+        await scopeTest.test(
+          "organization ranking policy versions activate without bypassing authorization",
+          async () => {
+            const policyPath = "/intelligence/ranking-policies";
+            const historical = { posts: 7, rules: 2, recency: 1 };
+            const current = { posts: 8, rules: 0, recency: 0 };
+            assert.equal((await request(1, policyPath)).status, 403);
+            assert.equal(
+              (await request(1, policyPath, "POST", current)).status,
+              403,
+            );
+            await db.membership.update({
+              where: membershipKey,
+              data: { roleId: admin.id },
+            });
+            try {
+              const publish = async (weights) => {
+                const response = await request(0, policyPath, "POST", weights);
+                assert.equal(response.status, 201);
+                return response.json();
+              };
+              const first = await publish(historical);
+              const second = await publish(current);
+              assert.ok(second.version > first.version);
+              const read = await request(
+                0,
+                policyPath + "?before=" + second.version,
+              );
+              const history = await read.json();
+              assert.deepEqual(history.versions, [first]);
+              const effective = await (await request(1, rankingPath)).json();
+              assert.equal(effective.policyVersion, second.version);
+              assert.equal(effective.rankings[0].score, 8);
+              const custom = await (
+                await request(1, rankingPath + "&postsWeight=3")
+              ).json();
+              assert.equal(custom.rankings[0].score, 3);
+              assert.equal(
+                await db.auditEvent.count({
+                  where: {
+                    organizationId: organization.id,
+                    action: "intelligence.ranking_policy_published",
+                    objectId: {
+                      in: [String(first.version), String(second.version)],
+                    },
+                  },
+                }),
+                2,
+              );
+            } finally {
+              await db.membership.update({
+                where: membershipKey,
+                data: { roleId: beforeRole.roleId },
+              });
+            }
+          },
         );
         const sourceCase = await (
           await request(0, cases, "POST", {

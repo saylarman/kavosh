@@ -75,6 +75,7 @@ const connectionView = {
   state: true,
   checkedAt: true,
   credentialExpiresAt: true,
+  credentialIssuedAt: true,
 } as const;
 const sourceView = {
   id: true,
@@ -301,6 +302,9 @@ export class MonitoringRegistryController {
         data: {
           state: "DISCONNECTED",
           encryptedCredential: null,
+          credentialIssuedAt: null,
+          credentialExpiresAt: null,
+          credentialRefreshLeaseUntil: null,
           webhookSecretDigest: null,
         },
       });

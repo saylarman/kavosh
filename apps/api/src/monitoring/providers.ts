@@ -41,6 +41,7 @@ type TelegramResult = {
   description?: string;
   file_path?: unknown;
   file_size?: unknown;
+  photo?: unknown;
 };
 
 @Injectable()
@@ -137,6 +138,7 @@ export class TelegramBotAdapter implements ProviderAdapter {
     title: string | null;
     description: string | null;
     memberCount?: number | null;
+    profilePhoto?: unknown;
   } | null> {
     const remoteId = await this.verifySource(credential, identifier, accountId);
     if (!remoteId || (expectedRemoteId && remoteId !== expectedRemoteId))
@@ -160,6 +162,7 @@ export class TelegramBotAdapter implements ProviderAdapter {
     return {
       remoteId,
       memberCount,
+      profilePhoto: chat.photo ?? null,
       title: typeof chat.title === "string" ? chat.title.slice(0, 256) : null,
       description:
         typeof chat.description === "string"

@@ -6,6 +6,7 @@ import {
 } from "../../../../packages/storage/filesystem";
 import { fileProvenance } from "../files/policy";
 import { Database } from "../identity/database";
+import { authorizedSource } from "../intelligence/ranking";
 import { openSecret } from "../security/secrets";
 import { fetchTelegramMedia, type ProviderMediaMime } from "./provider-media";
 import type { TelegramBotAdapter } from "./providers";
@@ -43,6 +44,36 @@ export function telegramMediaReference(
   )
     return undefined;
   return { reference: file_id, providerUniqueId: file_unique_id, mime };
+}
+
+export async function registerTelegramProfileMedia(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  sourceId: string,
+  actorId: string,
+  photo: unknown,
+) {
+  if (photo === null) return null;
+  if (!photo || typeof photo !== "object") return undefined;
+  const { big_file_id, big_file_unique_id } = photo as Record<string, unknown>;
+  const media = telegramMediaReference(
+    { file_id: big_file_id, file_unique_id: big_file_unique_id },
+    "image/jpeg",
+  );
+  if (!media) return undefined;
+  const result = await tx.telegramMediaCollection.upsert({
+    where: {
+      organizationId_sourceId_providerUniqueId: {
+        organizationId,
+        sourceId,
+        providerUniqueId: media.providerUniqueId,
+      },
+    },
+    create: { ...media, organizationId, sourceId, actorId },
+    update: {},
+    select: { id: true },
+  });
+  return result.id;
 }
 
 function available(now: Date) {
@@ -122,30 +153,47 @@ export async function runTelegramMedia(
     },
   });
   if (!job) return;
-  const { organizationId, actorId, observationId, webhookSecretDigest, mime } =
-    job;
-  const scope = activeSource(
+  const {
     organizationId,
     actorId,
     observationId,
+    sourceId,
     webhookSecretDigest,
-  );
+    mime,
+  } = job;
   const current = async (tx: Prisma.TransactionClient) => {
+    const select = {
+      identifier: true,
+      externalSourceId: true,
+      connection: { select: { externalId: true, encryptedCredential: true } },
+    } as const;
+    if (sourceId) {
+      return tx.monitoringSource.findFirst({
+        where: {
+          ...authorizedSource(organizationId, actorId),
+          id: sourceId,
+          state: "ACTIVE",
+          ownerId: actorId,
+          provider: "TELEGRAM",
+        },
+        select,
+      });
+    }
+    if (!observationId || !webhookSecretDigest) return null;
     const observation = await tx.contentObservation.findFirst({
-      where: scope,
+      where: activeSource(
+        organizationId,
+        actorId,
+        observationId,
+        webhookSecretDigest,
+      ),
       select: {
         version: {
           select: {
             content: {
               select: {
                 source: {
-                  select: {
-                    identifier: true,
-                    externalSourceId: true,
-                    connection: {
-                      select: { externalId: true, encryptedCredential: true },
-                    },
-                  },
+                  select,
                 },
               },
             },
@@ -262,8 +310,11 @@ export async function runTelegramMedia(
           data: {
             organizationId,
             observationId,
+            sourceId,
             creatorId: actorId,
-            filename: "telegram-media." + extensions[mime],
+            filename:
+              (sourceId ? "telegram-profile." : "telegram-media.") +
+              extensions[mime],
             storageKey: stored.key,
             checksum: stored.checksum,
             bytes: stored.bytes,

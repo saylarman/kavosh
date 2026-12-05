@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { SourceCollection } from "./source-collection";
 import { SourceProfile } from "./source-profile";
+import { SourceRecommendations } from "./source-recommendations";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 
@@ -238,6 +239,10 @@ export function SourceDetails({
             organizationId={organizationId}
           />
           <SourceCollection endpoint={endpoint + "/collection"} />
+          <SourceRecommendations
+            endpoint={endpoint}
+            organizationId={organizationId}
+          />
           <h2>تاریخچهٔ مشاهده‌ها</h2>
           {detail.history.length === 0 ? (
             <p>مشاهدهٔ قابل نمایش وجود ندارد.</p>

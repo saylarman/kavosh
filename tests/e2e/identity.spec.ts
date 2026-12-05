@@ -121,6 +121,17 @@ test("the source profile explains provider limits in Persian and English and fen
     await expect(
       english.getByText("Historical content", { exact: true }),
     ).toBeVisible();
+    const suggestions = page.getByRole("region", { name: "منابع پیشنهادی" });
+    await suggestions
+      .getByRole("button", { name: "یافتن منابع مرتبط" })
+      .click();
+    await expect(suggestions.getByText(/منبع مجاز دیگری/)).toBeVisible();
+    await suggestions
+      .getByLabel("زبان پیشنهادها / Suggestions language")
+      .selectOption("en");
+    await expect(
+      page.getByText(/No other authorized source matched/),
+    ).toBeVisible();
     await db.socialConnection.update({
       where: { id: connection.id },
       data: { state: "DISCONNECTED", encryptedCredential: null },
@@ -1312,6 +1323,21 @@ test("an organization administrator saves a token budget in Persian and reads it
     await page.getByRole("button", { name: "English", exact: true }).click();
     await expect(page.getByLabel("Daily token limit")).toHaveValue("1000");
     await expect(page.getByLabel("Monthly token limit")).toHaveValue("20000");
+    await page.goto("/intelligence/" + organization.id);
+    await page.getByText("سیاست رتبه‌بندی سازمان", { exact: true }).click();
+    const policy = page
+      .locator("details")
+      .filter({ hasText: "سیاست رتبه‌بندی سازمان" });
+    await policy.getByLabel("وزن · مطالب یکتا").fill("11");
+    await policy.getByRole("button", { name: "انتشار نسخهٔ جدید" }).click();
+    await expect(
+      policy.getByText("مطالب یکتا ۱۱", { exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await page.getByText("سیاست رتبه‌بندی سازمان", { exact: true }).click();
+    await expect(
+      policy.getByText("مطالب یکتا ۱۱", { exact: true }),
+    ).toBeVisible();
   } finally {
     await db.$disconnect();
   }

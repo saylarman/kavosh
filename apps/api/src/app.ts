@@ -16,6 +16,7 @@ import { AiProviderController } from "./intelligence/provider-controller";
 import { ClaudeIntelligenceProvider } from "./intelligence/provider";
 import { ReviewCasesController } from "./review/cases";
 import { IntelligenceController } from "./intelligence/ranking";
+import { SourceRecommendationsController } from "./intelligence/recommendations";
 import { ApiExceptionFilter } from "./api-exception-filter";
 import { Database } from "./identity/database";
 import { SessionsController } from "./identity/sessions";
@@ -77,6 +78,7 @@ class HealthController {
   controllers: [
     HealthController,
     IntelligenceController,
+    SourceRecommendationsController,
     AnalysisRunsController,
     AiProviderController,
     AiBudgetController,

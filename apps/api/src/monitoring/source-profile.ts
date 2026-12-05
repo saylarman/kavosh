@@ -4,8 +4,10 @@ import {
   Get,
   Header,
   Inject,
+  NotFoundException,
   Param,
   ParseUUIDPipe,
+  Query,
   Req,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -15,6 +17,20 @@ import { SessionAccess } from "../identity/session-access";
 import { authorizedSource } from "../intelligence/ranking";
 import { caseScope } from "../review/cases";
 import { providerCapabilities } from "./provider-capabilities";
+import { sourceProfileFileScope } from "../files/policy";
+
+const imagePageSize = 12;
+
+function mediaId(value: Prisma.JsonValue) {
+  if (!value || Array.isArray(value) || typeof value !== "object")
+    return undefined;
+  const id = value.profileMediaId;
+  return id === null ||
+    (typeof id === "string" &&
+      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(id))
+    ? id
+    : undefined;
+}
 
 function snapshot(value: Prisma.JsonValue) {
   if (
@@ -88,8 +104,45 @@ export class SourceProfileController {
             take: 20,
           }),
         ]);
+        const latest = runs[0];
+        const latestMedia = latest ? mediaId(latest.metadata) : undefined;
+        const image =
+          typeof latestMedia === "string"
+            ? await tx.telegramMediaCollection.findFirst({
+                where: { id: latestMedia, organizationId, sourceId, source },
+                select: {
+                  state: true,
+                  file: {
+                    select: {
+                      id: true,
+                      filename: true,
+                      mime: true,
+                      detachedAt: true,
+                    },
+                  },
+                },
+              })
+            : null;
         return {
+          provider: current.provider,
           capabilities: providerCapabilities(current.provider),
+          currentImage:
+            image && latest?.finishedAt
+              ? {
+                  state: image.state,
+                  file:
+                    image.state === "READY" &&
+                    image.file &&
+                    !image.file.detachedAt
+                      ? {
+                          id: image.file.id,
+                          filename: image.file.filename,
+                          mime: image.file.mime,
+                          observedAt: latest.finishedAt,
+                        }
+                      : null,
+                }
+              : null,
           metadataHistory: runs.flatMap(({ id, finishedAt, metadata }) => {
             const fields = snapshot(metadata);
             return fields && finishedAt
@@ -97,6 +150,85 @@ export class SourceProfileController {
               : [];
           }),
           relatedCases: cases,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  @Get("images")
+  @Header("Cache-Control", "no-store")
+  async images(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Query("after", new ParseUUIDPipe({ optional: true }))
+    after: string | undefined,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const scope = sourceProfileFileScope(organizationId, userId, sourceId);
+    return this.db.$transaction(
+      async (tx) => {
+        if (
+          !(await tx.monitoringSource.findFirst({
+            where: {
+              ...authorizedSource(organizationId, userId),
+              id: sourceId,
+            },
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+        const mediaScope = {
+          organizationId,
+          sourceId,
+          state: "READY",
+          file: scope,
+        };
+        const marker = after
+          ? await tx.telegramMediaCollection.findFirst({
+              where: { ...mediaScope, fileId: after },
+              select: { id: true, createdAt: true },
+            })
+          : null;
+        if (after && !marker) throw new NotFoundException();
+        const page = await tx.telegramMediaCollection.findMany({
+          where: {
+            ...mediaScope,
+            ...(marker
+              ? {
+                  OR: [
+                    { createdAt: { lt: marker.createdAt } },
+                    { createdAt: marker.createdAt, id: { lt: marker.id } },
+                  ],
+                }
+              : {}),
+          },
+          select: {
+            createdAt: true,
+            file: {
+              select: {
+                id: true,
+                filename: true,
+                mime: true,
+                bytes: true,
+                checksum: true,
+              },
+            },
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: imagePageSize + 1,
+        });
+        return {
+          items: page
+            .slice(0, imagePageSize)
+            .flatMap(({ file, createdAt }) =>
+              file ? [{ ...file, observedAt: createdAt }] : [],
+            ),
+          next:
+            page.length > imagePageSize
+              ? (page[imagePageSize - 1].file?.id ?? null)
+              : null,
         };
       },
       { isolationLevel: "RepeatableRead" },
