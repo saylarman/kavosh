@@ -46,6 +46,8 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     encodeURIComponent(organizationId) +
     "/review-cases";
   const [catalog, setCatalog] = useState<Report[]>();
+  const [catalogRefresh, setCatalogRefresh] = useState(0);
+  const [catalogError, setCatalogError] = useState<"forbidden" | "failed">();
   const [saved, setSaved] = useState<Saved[]>([]);
   const [workbooks, setWorkbooks] = useState<Workbook[]>([]);
   const [executions, setExecutions] = useState<Execution[]>([]);
@@ -61,14 +63,18 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     let timer: number | undefined;
     const refresh = async () => {
       try {
+        const signal = AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(15_000),
+        ]);
         const [runs, files] = await Promise.all([
           fetch(path + "/reports/executions", {
             cache: "no-store",
-            signal: controller.signal,
+            signal,
           }),
           fetch(path + "/reports/exports", {
             cache: "no-store",
-            signal: controller.signal,
+            signal,
           }),
         ]);
         if (!runs.ok || !files.ok) throw new Error();
@@ -97,19 +103,23 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     const controller = new AbortController();
     void fetch(path + "/reports", {
       cache: "no-store",
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
     })
       .then(async (reply) => {
+        if (reply.status === 401 || reply.status === 403) {
+          if (!controller.signal.aborted) setCatalogError("forbidden");
+          return;
+        }
         if (!reply.ok) throw new Error();
         const items = await reply.json();
         if (!controller.signal.aborted) setCatalog(items);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setError(true);
+        if (!controller.signal.aborted) setCatalogError("failed");
       });
     void fetch(path + "/reports/saved", {
       cache: "no-store",
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
     })
       .then(async (reply) => {
         if (!reply.ok) throw new Error();
@@ -120,7 +130,7 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
         if (!controller.signal.aborted) setError(true);
       });
     return () => controller.abort();
-  }, [path]);
+  }, [path, catalogRefresh]);
   async function changeExecution(suffix: string, input?: object) {
     setPending(true);
     setError(false);
@@ -264,7 +274,26 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
     <main>
       <h1>گزارش‌ها</h1>
       {error && <p role="alert">دریافت گزارش ممکن نشد.</p>}
-      {!catalog && !error && <p role="status">در حال دریافت فهرست گزارش‌ها…</p>}
+      {!catalog && !catalogError && (
+        <p role="status">در حال دریافت فهرست گزارش‌ها…</p>
+      )}
+      {catalogError === "forbidden" && (
+        <p role="alert">دسترسی به فهرست گزارش‌ها مجاز نیست.</p>
+      )}
+      {catalogError === "failed" && (
+        <>
+          <p role="alert">دریافت فهرست گزارش‌ها ممکن نشد.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setCatalogError(undefined);
+              setCatalogRefresh((revision) => revision + 1);
+            }}
+          >
+            بارگیری دوبارهٔ فهرست گزارش‌ها
+          </button>
+        </>
+      )}
       {catalog?.map((report) => (
         <section key={report.id}>
           <h2>حجم کار بازبینی</h2>

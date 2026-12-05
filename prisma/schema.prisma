@@ -433,6 +433,7 @@ model CollectionRun {
  source MonitoringSource @relation(fields:[organizationId,sourceId], references:[organizationId,id], onDelete:Cascade)
  @@unique([organizationId,sourceId,key])
  @@index([status,availableAt])
+ @@index([organizationId, sourceId, status, finishedAt(sort: Desc), id(sort: Desc)], map: "CollectionRun_profile_history_idx")
 }
 
 model AnalysisSnapshot {

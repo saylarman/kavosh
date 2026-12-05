@@ -67,3 +67,4 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-01/03/04 adds the current protected Telegram profile image and paginated observed image history. Continue provider media retention, reconciliation recovery and MTProto.
 - CORE-02 adds fenced, encrypted manual credential rotation for eligible Instagram owners. Continue scheduled rotation, credential notices and Instagram media.
 - CORE-07 adds published organization weight versions and authorized related-source recommendations. Topic policies, persisted evaluations and trend history, more recommendation kinds and private reviewer feedback remain independently executable.
+- CORE-04 adds index-backed paging for older source metadata. FC-02 report catalog loading distinguishes forbidden access and allows retry after a transient failure.

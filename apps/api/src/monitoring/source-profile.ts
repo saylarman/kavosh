@@ -20,6 +20,7 @@ import { providerCapabilities } from "./provider-capabilities";
 import { sourceProfileFileScope } from "../files/policy";
 
 const imagePageSize = 12;
+const metadataPageSize = 30;
 
 function mediaId(value: Prisma.JsonValue) {
   if (!value || Array.isArray(value) || typeof value !== "object")
@@ -53,6 +54,53 @@ function snapshot(value: Prisma.JsonValue) {
   };
 }
 
+async function metadataPage(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  source: Prisma.MonitoringSourceWhereInput,
+  after?: string,
+) {
+  const scope = {
+    organizationId,
+    source,
+    status: "COMPLETED",
+    finishedAt: { not: null },
+    metadata: { path: ["title"], string_contains: "" },
+  } satisfies Prisma.CollectionRunWhereInput;
+  const marker = after
+    ? await tx.collectionRun.findFirst({
+        where: { ...scope, id: after },
+        select: { id: true, finishedAt: true },
+      })
+    : null;
+  if (after && !marker?.finishedAt) throw new NotFoundException();
+  const page = await tx.collectionRun.findMany({
+    where: {
+      ...scope,
+      ...(marker?.finishedAt && {
+        OR: [
+          { finishedAt: { lt: marker.finishedAt } },
+          { finishedAt: marker.finishedAt, id: { lt: marker.id } },
+        ],
+      }),
+    },
+    select: { id: true, finishedAt: true, metadata: true },
+    orderBy: [{ finishedAt: "desc" }, { id: "desc" }],
+    take: metadataPageSize + 1,
+  });
+  return {
+    items: page
+      .slice(0, metadataPageSize)
+      .flatMap(({ id, finishedAt, metadata }) => {
+        const fields = snapshot(metadata);
+        return fields && finishedAt
+          ? [{ id, observedAt: finishedAt, ...fields }]
+          : [];
+      }),
+    next: page.length > metadataPageSize ? page[metadataPageSize - 1].id : null,
+  };
+}
+
 @Controller("organizations/:organizationId/sources/:sourceId/profile")
 export class SourceProfileController {
   constructor(
@@ -79,8 +127,8 @@ export class SourceProfileController {
           select: { provider: true },
         });
         if (!current) throw new ForbiddenException();
-        const [runs, cases] = await Promise.all([
-          tx.collectionRun.findMany({
+        const [latest, history, cases] = await Promise.all([
+          tx.collectionRun.findFirst({
             where: {
               organizationId,
               source,
@@ -90,8 +138,8 @@ export class SourceProfileController {
             },
             select: { id: true, finishedAt: true, metadata: true },
             orderBy: [{ finishedAt: "desc" }, { id: "desc" }],
-            take: 30,
           }),
+          metadataPage(tx, organizationId, source),
           tx.reviewCase.findMany({
             where: {
               AND: [
@@ -104,7 +152,6 @@ export class SourceProfileController {
             take: 20,
           }),
         ]);
-        const latest = runs[0];
         const latestMedia = latest ? mediaId(latest.metadata) : undefined;
         const image =
           typeof latestMedia === "string"
@@ -143,14 +190,39 @@ export class SourceProfileController {
                       : null,
                 }
               : null,
-          metadataHistory: runs.flatMap(({ id, finishedAt, metadata }) => {
-            const fields = snapshot(metadata);
-            return fields && finishedAt
-              ? [{ id, observedAt: finishedAt, ...fields }]
-              : [];
-          }),
+          metadataHistory: history.items,
+          metadataNext: history.next,
           relatedCases: cases,
         };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  @Get("metadata")
+  @Header("Cache-Control", "no-store")
+  async history(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Query("after", new ParseUUIDPipe({ optional: true }))
+    after: string | undefined,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const source = {
+      ...authorizedSource(organizationId, userId),
+      id: sourceId,
+    };
+    return this.db.$transaction(
+      async (tx) => {
+        if (
+          !(await tx.monitoringSource.findFirst({
+            where: source,
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+        return metadataPage(tx, organizationId, source, after);
       },
       { isolationLevel: "RepeatableRead" },
     );

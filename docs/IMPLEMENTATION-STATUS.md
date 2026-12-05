@@ -131,3 +131,5 @@ Controlled fixtures exercise Instagram incremental page ingestion, automatic det
 Migrations 039–041 extend protected observation media, Instagram traversal tracking and scoped automatic Claude. The source profile shows bilingual provider capabilities. These slices are partial against their broader acceptance criteria. Release is NOT READY.
 
 Migrations 042–044 cover owner-triggered Instagram refresh, published organization ranking policies and protected Telegram source-profile images. Scheduled Instagram slots can process up to five durable pages. Related-source suggestions explain shared private rules using currently authorized observations. Provider refresh scheduling, ranking evaluation history, recommendation feedback and native/live acceptance remain open.
+
+Migration 045 adds source-scoped pagination for older metadata, including snapshots with tied timestamps. The report catalog can recover from a failed read without a full reload.

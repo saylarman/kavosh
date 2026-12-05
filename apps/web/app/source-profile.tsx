@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProviderCapabilities, type Capability } from "./provider-capabilities";
 import { EvidenceFiles, type FileRecord } from "./review/evidence-files";
 
@@ -17,6 +17,7 @@ type Profile = {
   currentImage?: { state: string; file: FileRecord | null } | null;
   capabilities: Capability[];
   metadataHistory: Snapshot[];
+  metadataNext: string | null;
   relatedCases: { id: string; title: string }[];
 };
 const copy = {
@@ -29,6 +30,8 @@ const copy = {
     latest: "آخرین فرادادهٔ ثبت‌شده",
     previous: "نسخهٔ پیشین",
     history: "تاریخچهٔ فراداده",
+    older: "فراداده‌های قدیمی‌تر",
+    historyFailed: "دریافت تاریخچهٔ قدیمی‌تر ممکن نشد.",
     cases: "پرونده‌های مرتبط مجاز",
     noCases: "پروندهٔ مرتبطی در دسترس نیست.",
     empty: "فراداده‌ای ثبت نشده است.",
@@ -49,6 +52,8 @@ const copy = {
     latest: "Latest recorded metadata",
     previous: "Previous snapshot",
     history: "Metadata history",
+    older: "Older metadata",
+    historyFailed: "Older metadata could not be loaded.",
     cases: "Authorized related cases",
     noCases: "No related cases are available.",
     empty: "No metadata has been recorded.",
@@ -73,6 +78,8 @@ export function SourceProfile({
   const [version, setVersion] = useState(0);
   const [profile, setProfile] = useState<Profile>();
   const [error, setError] = useState<"forbidden" | "failed">();
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "failed">();
+  const paging = useRef<AbortController | null>(null);
   const labels = copy[language];
   useEffect(() => {
     const request = new AbortController();
@@ -96,12 +103,63 @@ export function SourceProfile({
       .catch(() => {
         if (!request.signal.aborted) setError("failed");
       });
-    return () => request.abort();
+    return () => {
+      request.abort();
+      paging.current?.abort();
+    };
   }, [endpoint, version]);
   function refresh() {
+    paging.current?.abort();
+    setHistoryStatus(undefined);
     setError(undefined);
     setProfile(undefined);
     setVersion((value) => value + 1);
+  }
+  async function loadOlder() {
+    const cursor = profile?.metadataNext;
+    if (!cursor || historyStatus === "loading") return;
+    const request = new AbortController();
+    paging.current = request;
+    setHistoryStatus("loading");
+    try {
+      const reply = await fetch(
+        endpoint +
+          "/profile/metadata?" +
+          new URLSearchParams({ after: cursor }),
+        {
+          cache: "no-store",
+          signal: AbortSignal.any([
+            request.signal,
+            AbortSignal.timeout(15_000),
+          ]),
+        },
+      );
+      if (request.signal.aborted) return;
+      if (reply.status === 401 || reply.status === 403) {
+        setProfile(undefined);
+        setError("forbidden");
+        setHistoryStatus(undefined);
+        return;
+      }
+      if (!reply.ok) throw new Error();
+      const { items, next }: { items: Snapshot[]; next: string | null } =
+        await reply.json();
+      if (request.signal.aborted) return;
+      setProfile((current) =>
+        current?.metadataNext === cursor
+          ? {
+              ...current,
+              metadataHistory: [...current.metadataHistory, ...items],
+              metadataNext: next,
+            }
+          : current,
+      );
+      setHistoryStatus(undefined);
+    } catch {
+      if (!request.signal.aborted) setHistoryStatus("failed");
+    } finally {
+      if (paging.current === request) paging.current = null;
+    }
   }
   const date = new Intl.DateTimeFormat(language, {
     dateStyle: "medium",
@@ -191,6 +249,18 @@ export function SourceProfile({
                   </li>
                 ))}
               </ol>
+              {historyStatus === "failed" && (
+                <p role="alert">{labels.historyFailed}</p>
+              )}
+              {profile.metadataNext && (
+                <button
+                  type="button"
+                  onClick={() => void loadOlder()}
+                  disabled={historyStatus === "loading"}
+                >
+                  {historyStatus === "loading" ? labels.loading : labels.older}
+                </button>
+              )}
             </details>
           )}
           <h3>{labels.cases}</h3>

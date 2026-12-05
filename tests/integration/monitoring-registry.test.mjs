@@ -1791,6 +1791,53 @@ test(
         const profileResponse = await request(0, profilePath);
         assert.equal(profileResponse.status, 200);
         const profile = await profileResponse.json();
+        const tiedDate = new Date(Date.now() - 3 * 86_400_000);
+        const generated = await db.collectionRun.createManyAndReturn({
+          data: Array.from({ length: 31 }, (_, index) => ({
+            organizationId: organization.id,
+            sourceId: source.id,
+            actorId: users[0].id,
+            key: "profile-history-fixture-" + index,
+            trigger: "MANUAL",
+            status: "COMPLETED",
+            availableAt: tiedDate,
+            finishedAt: tiedDate,
+            metadata: { title: "Synthetic profile", memberCount: 0 },
+          })),
+          select: { id: true },
+        });
+        try {
+          const seededIds = new Set(generated.map(({ id }) => id));
+          const initial = await (await request(0, profilePath)).json();
+          assert.equal(initial.metadataHistory.length, 30);
+          assert.equal(typeof initial.metadataNext, "string");
+          const historyPath =
+            profilePath + "/metadata?after=" + initial.metadataNext;
+          const response = await request(0, historyPath);
+          assert.equal(response.status, 200);
+          const older = await response.json();
+          assert.equal(older.next, null);
+          const rows = [...initial.metadataHistory, ...older.items].filter(
+            ({ id }) => seededIds.has(id),
+          );
+          assert.equal(rows.length, 31);
+          assert.equal(new Set(rows.map(({ id }) => id)).size, 31);
+          assert.ok(rows.every(({ memberCount }) => memberCount === 0));
+          assert.equal(
+            (await request(0, historyPath, "GET", undefined, unrelated.id))
+              .status,
+            403,
+          );
+          assert.equal(
+            (await request(0, profilePath + "/metadata?after=" + randomUUID()))
+              .status,
+            404,
+          );
+        } finally {
+          await db.collectionRun.deleteMany({
+            where: { id: { in: generated.map(({ id }) => id) } },
+          });
+        }
         const capabilities = Object.fromEntries(
           profile.capabilities.map(({ feature, state }) => [feature, state]),
         );

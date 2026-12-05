@@ -106,6 +106,20 @@ test("the source profile explains provider limits in Persian and English and fen
         accessState: "AUTHORIZED",
       },
     });
+    const observed = new Date();
+    await db.collectionRun.createMany({
+      data: Array.from({ length: 31 }, (_, index) => ({
+        organizationId,
+        sourceId: source.id,
+        actorId: ownerId,
+        key: "history-fixture-" + index,
+        trigger: "MANUAL",
+        status: "COMPLETED",
+        availableAt: observed,
+        finishedAt: new Date(observed.getTime() - index),
+        metadata: { title: "Synthetic metadata " + index },
+      })),
+    });
     await page.goto("/sources/" + organizationId + "/" + source.id);
     const profile = page.getByRole("region", { name: "نمایه و تاریخچهٔ منبع" });
     await profile.getByText("قابلیت‌های ارائه‌دهنده", { exact: true }).click();
@@ -120,6 +134,16 @@ test("the source profile explains provider limits in Persian and English and fen
     });
     await expect(
       english.getByText("Historical content", { exact: true }),
+    ).toBeVisible();
+    await english.getByText("Metadata history", { exact: true }).click();
+    await expect(
+      english.getByText("Synthetic metadata 30", { exact: true }),
+    ).toHaveCount(0);
+    await english
+      .getByRole("button", { name: "Older metadata", exact: true })
+      .click();
+    await expect(
+      english.getByText("Synthetic metadata 30", { exact: true }),
     ).toBeVisible();
     const suggestions = page.getByRole("region", { name: "منابع پیشنهادی" });
     await suggestions
@@ -607,7 +631,18 @@ test("expired workload exports remain visible after reload without a download ac
     await expect(
       page.getByRole("button", { name: "خروج", exact: true }),
     ).toBeVisible();
+    const catalogPath = "**/review-cases/reports";
+    await page.route(catalogPath, (route) =>
+      route.fulfill({ status: 503, body: "" }),
+    );
     await page.goto("/reports/" + org.id);
+    await expect(
+      page.getByText("دریافت فهرست گزارش‌ها ممکن نشد."),
+    ).toBeVisible();
+    await page.unroute(catalogPath);
+    await page
+      .getByRole("button", { name: "بارگیری دوبارهٔ فهرست گزارش‌ها" })
+      .click();
     await page.getByRole("button", { name: "ساخت فایل اکسل" }).click();
     const download = page.getByRole("button", { name: "دریافت فایل اکسل" });
     await expect(download).toBeVisible();
