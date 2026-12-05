@@ -11,6 +11,20 @@ type Ranking = {
   contributions: Factors;
 };
 
+type RankingResult = {
+  rankings: Ranking[];
+  policyVersion: number | null;
+  weights: Factors;
+  truncated: boolean;
+  calculatedAt: string;
+  periodStart: string;
+};
+type Evaluation = { id: string; result: RankingResult };
+type EvaluationPage = {
+  evaluations: { id: string; calculatedAt: string }[];
+  nextCursor: string | null;
+};
+
 const copy = {
   fa: {
     title: "رتبه‌بندی ارتباط منابع",
@@ -34,6 +48,11 @@ const copy = {
     policyVersion: "نسخهٔ سیاست",
     policyError: "دریافت یا انتشار سیاست ممکن نشد.",
     forbidden: "به رتبه‌بندی این سازمان دسترسی ندارید.",
+    history: "تاریخچهٔ رتبه‌بندی من",
+    saveEvaluation: "محاسبه و ذخیرهٔ رتبه‌بندی",
+    olderEvaluations: "محاسبه‌های قدیمی‌تر",
+    evaluationError: "دریافت یا ذخیرهٔ سابقه ممکن نشد.",
+    evaluationEmpty: "سابقهٔ قابل مشاهده‌ای وجود ندارد.",
   },
   en: {
     title: "Source relevance ranking",
@@ -57,6 +76,11 @@ const copy = {
     policyVersion: "Policy version",
     policyError: "Could not load or publish the policy.",
     forbidden: "You cannot access rankings in this organization.",
+    history: "My ranking history",
+    saveEvaluation: "Calculate and save ranking",
+    olderEvaluations: "Older calculations",
+    evaluationError: "Could not load or save ranking history.",
+    evaluationEmpty: "No ranking evaluations are available.",
   },
 };
 
@@ -66,12 +90,7 @@ const defaults = { posts: 4, rules: 2, recency: 1 };
 export function SourceRanking({ organizationId }: { organizationId: string }) {
   const [language, setLanguage] = useState<"fa" | "en">("fa");
   const [request, setRequest] = useState({ query: "" });
-  const [results, setResults] = useState<{
-    rankings: Ranking[];
-    policyVersion: number | null;
-    weights: Factors;
-    truncated: boolean;
-  }>();
+  const [results, setResults] = useState<RankingResult>();
   const [error, setError] = useState<false | "error" | "forbidden">(false);
   const words = copy[language];
   const number = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en");
@@ -82,6 +101,93 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
   const [policies, setPolicies] = useState<PolicyPage>();
   const [policyError, setPolicyError] = useState(false);
   const [policyPending, setPolicyPending] = useState(false);
+  const [history, setHistory] = useState<EvaluationPage>();
+  const [selected, setSelected] = useState<Evaluation>();
+  const [historyPending, setHistoryPending] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const evaluationEndpoint = endpoint + "/ranking-evaluations";
+  const displayed = selected?.result ?? results;
+  const evaluationDate = new Intl.DateTimeFormat(
+    language === "fa" ? "fa-IR" : "en",
+    { dateStyle: "medium", timeStyle: "short" },
+  );
+
+  async function loadEvaluations(older = false) {
+    if (historyPending) return;
+    if (older && !history?.nextCursor) return;
+    setHistoryError(false);
+    setHistoryPending(true);
+    try {
+      const cursor = older
+        ? "?before=" + encodeURIComponent(history?.nextCursor ?? "")
+        : "";
+      const response = await fetch(evaluationEndpoint + cursor, {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      const page: EvaluationPage = await response.json();
+      setHistory(
+        older && history
+          ? {
+              ...page,
+              evaluations: [...history.evaluations, ...page.evaluations],
+            }
+          : page,
+      );
+    } catch {
+      setHistoryError(true);
+    } finally {
+      setHistoryPending(false);
+    }
+  }
+
+  async function selectEvaluation(id: string) {
+    setHistoryError(false);
+    setHistoryPending(true);
+    setSelected(undefined);
+    try {
+      const response = await fetch(
+        evaluationEndpoint + "/" + encodeURIComponent(id),
+        { cache: "no-store" },
+      );
+      if (!response.ok) throw new Error();
+      setSelected(await response.json());
+    } catch {
+      setHistoryError(true);
+    } finally {
+      setHistoryPending(false);
+    }
+  }
+
+  async function saveEvaluation() {
+    setHistoryError(false);
+    setHistoryPending(true);
+    try {
+      const response = await fetch(evaluationEndpoint + "?" + request.query, {
+        method: "POST",
+      });
+      if (!response.ok) throw new Error();
+      const evaluation: Evaluation = await response.json();
+      setSelected(evaluation);
+      setHistory(
+        (previous) =>
+          previous && {
+            ...previous,
+            evaluations: [
+              {
+                id: evaluation.id,
+                calculatedAt: evaluation.result.calculatedAt,
+              },
+              ...previous.evaluations,
+            ],
+          },
+      );
+    } catch {
+      setHistoryError(true);
+    } finally {
+      setHistoryPending(false);
+    }
+  }
   const policyEndpoint = endpoint + "/ranking-policies";
 
   useEffect(() => {
@@ -192,6 +298,7 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
             if (typeof value === "string" && value !== "")
               query.set(key, value);
           }
+          setSelected(undefined);
           setResults(undefined);
           setError(false);
           setRequest({ query: query.toString() });
@@ -232,9 +339,55 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
       </form>
       {error && <p role="alert">{words[error]}</p>}
       {!error && !results && <p role="status">{words.loading}</p>}
-      {results?.policyVersion && (
+      <details
+        onToggle={(event) => {
+          if (event.currentTarget.open) void loadEvaluations();
+        }}
+      >
+        <summary>{words.history}</summary>
+        {historyPending && <p role="status">{words.loading}</p>}
+        {history?.evaluations.length === 0 && <p>{words.evaluationEmpty}</p>}
+        <ol>
+          {history?.evaluations.map((evaluation) => (
+            <li key={evaluation.id}>
+              <button
+                onClick={() => void selectEvaluation(evaluation.id)}
+                disabled={historyPending}
+              >
+                {evaluationDate.format(new Date(evaluation.calculatedAt))}
+              </button>
+            </li>
+          ))}
+        </ol>
+        {history?.nextCursor && (
+          <button
+            onClick={() => void loadEvaluations(true)}
+            disabled={historyPending}
+          >
+            {words.olderEvaluations}
+          </button>
+        )}
+      </details>
+      {!error && results && (
+        <button onClick={() => void saveEvaluation()} disabled={historyPending}>
+          {words.saveEvaluation}
+        </button>
+      )}
+      {historyError && <p role="alert">{words.evaluationError}</p>}
+      {selected && (
         <p>
-          {words.policyVersion} {number.format(results.policyVersion)}
+          <time dateTime={selected.result.periodStart}>
+            {evaluationDate.format(new Date(selected.result.periodStart))}
+          </time>
+          {" – "}
+          <time dateTime={selected.result.calculatedAt}>
+            {evaluationDate.format(new Date(selected.result.calculatedAt))}
+          </time>
+        </p>
+      )}
+      {displayed?.policyVersion && (
+        <p>
+          {words.policyVersion} {number.format(displayed.policyVersion)}
         </p>
       )}
       {policies && (
@@ -290,11 +443,11 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
         </details>
       )}
       {policyError && <p role="alert">{words.policyError}</p>}
-      {results?.truncated && <p>{words.truncated}</p>}
-      {results?.rankings.length === 0 && <p>{words.empty}</p>}
-      {results && (
+      {displayed?.truncated && <p>{words.truncated}</p>}
+      {displayed?.rankings.length === 0 && <p>{words.empty}</p>}
+      {displayed && (
         <ol>
-          {results.rankings.map(
+          {displayed.rankings.map(
             ({ source, score, factors: counts, contributions }) => (
               <li key={source.id}>
                 <a
@@ -312,7 +465,7 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
                   {factors.map((factor) => (
                     <li key={factor}>
                       {words[factor]} · {number.format(counts[factor])} ×{" "}
-                      {number.format(results.weights[factor])} ={" "}
+                      {number.format(displayed.weights[factor])} ={" "}
                       {number.format(contributions[factor])}
                     </li>
                   ))}

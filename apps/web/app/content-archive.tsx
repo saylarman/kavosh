@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { EvidenceFiles } from "./review/evidence-files";
 
+type MediaType = "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM" | "DOCUMENT" | "UNKNOWN";
 type Entry = {
   id: string;
   observedAt: string;
@@ -9,6 +10,8 @@ type Entry = {
   views: string | null;
   engagement: string | null;
   content: {
+    id: string;
+    mediaType: MediaType | null;
     originalUrl: string | null;
     publishedAt: string | null;
     source: { identifier: string; canonicalUrl: string; provider: string };
@@ -45,6 +48,20 @@ const copy = {
     empty: "مشاهدهٔ قابل نمایش وجود ندارد.",
     analyze: "تحلیل مشاهده",
     media: "رسانه",
+    mediaType: "نوع رسانه",
+    allMedia: "همهٔ انواع رسانه",
+    IMAGE: "تصویر",
+    VIDEO: "ویدئو",
+    CAROUSEL_ALBUM: "آلبوم",
+    DOCUMENT: "سند",
+    UNKNOWN: "رسانه ثبت نشده",
+    versions: "تاریخچهٔ نسخه‌های محتوا",
+    noVersions: "نسخه‌ای برای نمایش وجود ندارد.",
+    versionAccess: "دسترسی به تاریخچهٔ این محتوا مجاز نیست.",
+    versionError: "دریافت تاریخچهٔ محتوا ممکن نشد.",
+    firstSeen: "نخستین مشاهدهٔ نسخه · UTC",
+    lastSeen: "آخرین مشاهدهٔ نسخه · UTC",
+    observationCount: "تعداد مشاهده‌های نسخه",
     published: "انتشار",
     unavailable: "ناموجود",
     observed: "مشاهده · UTC",
@@ -82,6 +99,20 @@ const copy = {
     empty: "No authorized observations match.",
     analyze: "Analyze observation",
     media: "Media",
+    mediaType: "Media type",
+    allMedia: "All media types",
+    IMAGE: "Image",
+    VIDEO: "Video",
+    CAROUSEL_ALBUM: "Carousel",
+    DOCUMENT: "Document",
+    UNKNOWN: "No recorded media type",
+    versions: "Content version history",
+    noVersions: "No content versions to display.",
+    versionAccess: "You do not have access to this content history.",
+    versionError: "Could not load content history.",
+    firstSeen: "Version first observed · UTC",
+    lastSeen: "Version last observed · UTC",
+    observationCount: "Observations of this version",
     published: "Published",
     unavailable: "Unavailable",
     observed: "Observed · UTC",
@@ -103,6 +134,141 @@ function dateFormatter(locale: string) {
   });
 }
 
+type ContentVersion = {
+  id: string;
+  observationId: string;
+  text: string;
+  firstObservedAt: string;
+  lastObservedAt: string;
+  observationCount: string;
+};
+
+function ArchiveVersionHistory({
+  path,
+  organizationId,
+  language,
+  media,
+}: {
+  path: string;
+  organizationId: string;
+  language: "fa" | "en";
+  media: boolean;
+}) {
+  const words = copy[language];
+  const locale = language === "fa" ? "fa-IR" : "en-GB";
+  const format = dateFormatter(locale);
+  const numbers = new Intl.NumberFormat(locale);
+  const [versions, setVersions] = useState<ContentVersion[]>();
+  const [cursor, setCursor] = useState<string>();
+  const [next, setNext] = useState<string>();
+  const [problem, setProblem] = useState<"versionError" | "versionAccess">();
+  const [revision, setRevision] = useState(0);
+  const [view, setView] = useState<string>();
+  useEffect(() => {
+    const request = new AbortController();
+    void fetch(path + (cursor ? "?after=" + encodeURIComponent(cursor) : ""), {
+      cache: "no-store",
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]),
+    })
+      .then(async (reply) => {
+        if (!reply.ok) {
+          if (!request.signal.aborted)
+            setProblem(
+              [401, 403, 404].includes(reply.status)
+                ? "versionAccess"
+                : "versionError",
+            );
+          return;
+        }
+        const page: { versions: ContentVersion[]; next: string | null } =
+          await reply.json();
+        if (!request.signal.aborted) {
+          setVersions(page.versions);
+          setNext(page.next ?? undefined);
+        }
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setProblem("versionError");
+      });
+    return () => request.abort();
+  }, [path, cursor, revision]);
+  function showPage(after?: string) {
+    setVersions(undefined);
+    setNext(undefined);
+    setProblem(undefined);
+    setView(undefined);
+    setCursor(after);
+    setRevision((value) => value + 1);
+  }
+  return (
+    <section aria-label={words.versions}>
+      <h3>{words.versions}</h3>
+      {problem ? (
+        <p role="alert">{words[problem]}</p>
+      ) : !versions ? (
+        <p role="status">{words.loading}</p>
+      ) : !versions.length ? (
+        <p>{words.noVersions}</p>
+      ) : (
+        <ol>
+          {versions.map((version) => (
+            <li key={version.id}>
+              {version.text && <p dir="auto">{version.text}</p>}
+              <dl>
+                <dt>{words.firstSeen}</dt>
+                <dd>
+                  <time dateTime={version.firstObservedAt}>
+                    {format.format(new Date(version.firstObservedAt))}
+                  </time>
+                </dd>
+                <dt>{words.lastSeen}</dt>
+                <dd>
+                  <time dateTime={version.lastObservedAt}>
+                    {format.format(new Date(version.lastObservedAt))}
+                  </time>
+                </dd>
+                <dt>{words.observationCount}</dt>
+                <dd>{numbers.format(BigInt(version.observationCount))}</dd>
+              </dl>
+              {media && (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={view === version.id}
+                    onClick={() =>
+                      setView(view === version.id ? undefined : version.id)
+                    }
+                  >
+                    {words.media}
+                  </button>
+                  {view === version.id && (
+                    <EvidenceFiles
+                      path={`/api/v1/organizations/${organizationId}/observations/${version.observationId}/files`}
+                      statusPath={`/api/v1/organizations/${organizationId}/observations/${version.observationId}/media-status`}
+                      language={language}
+                      writable={false}
+                    />
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      {next && (
+        <button type="button" onClick={() => showPage(next)}>
+          {words.next}
+        </button>
+      )}
+      {problem === "versionError" && (
+        <button type="button" onClick={() => showPage(cursor)}>
+          {words.refresh}
+        </button>
+      )}
+    </section>
+  );
+}
+
 export function ContentArchive({ organizationId }: { organizationId: string }) {
   const [language, setLanguage] = useState<"fa" | "en">("fa");
   const words = copy[language];
@@ -111,6 +277,7 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   const numbers = new Intl.NumberFormat(locale);
   const [entries, setEntries] = useState<Entry[]>();
   const [openMedia, setOpenMedia] = useState<string>();
+  const [openHistory, setOpenHistory] = useState<string>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
@@ -131,6 +298,8 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   function applySearch(text: string, submitted: URLSearchParams) {
     setEntries(undefined);
     setError(false);
+    setOpenHistory(undefined);
+    setOpenMedia(undefined);
     setAfter(undefined);
     setNext(null);
     setQuery(text);
@@ -270,6 +439,28 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
               <option value="">{words.allNetworks}</option>
               <option value="TELEGRAM">{words.telegram}</option>
               <option value="INSTAGRAM">{words.instagram}</option>
+            </select>
+          </label>
+          <label>
+            {words.mediaType}{" "}
+            <select
+              name="mediaType"
+              defaultValue={currentFilters.get("mediaType") ?? ""}
+            >
+              <option value="">{words.allMedia}</option>
+              {(
+                [
+                  "IMAGE",
+                  "VIDEO",
+                  "CAROUSEL_ALBUM",
+                  "DOCUMENT",
+                  "UNKNOWN",
+                ] as const
+              ).map((type) => (
+                <option key={type} value={type}>
+                  {words[type]}
+                </option>
+              ))}
             </select>
           </label>
           <label>
@@ -448,6 +639,23 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
               >
                 {words.analyze}
               </a>
+              <button
+                type="button"
+                aria-expanded={openHistory === item.id}
+                onClick={() =>
+                  setOpenHistory(openHistory === item.id ? undefined : item.id)
+                }
+              >
+                {words.versions}
+              </button>
+              {openHistory === item.id && (
+                <ArchiveVersionHistory
+                  path={`/api/v1/organizations/${organizationId}/content/${item.content.id}/versions`}
+                  organizationId={organizationId}
+                  language={language}
+                  media={item.content.source.provider === "TELEGRAM"}
+                />
+              )}
               {item.content.source.provider === "TELEGRAM" && (
                 <>
                   <button
@@ -470,6 +678,8 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
                 </>
               )}
               <dl>
+                <dt>{words.mediaType}</dt>
+                <dd>{words[item.content.mediaType ?? "UNKNOWN"]}</dd>
                 <dt>{words.published}</dt>
                 <dd>
                   {item.content.publishedAt

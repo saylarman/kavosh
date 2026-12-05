@@ -18,6 +18,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import type { Request, Response } from "express";
+import { randomUUID } from "node:crypto";
 import { accountRateLimit } from "../identity/account-rate-limit";
 import { digestToken, issueToken } from "../identity/credentials";
 import { Database } from "../identity/database";
@@ -124,6 +125,202 @@ function longCredential(value: unknown) {
   return { credential: token(access_token), expiresIn: expires_in };
 }
 
+const refreshWindow = 7 * 24 * 60 * 60_000;
+
+function refreshDueAt(issuedAt: Date, expiresAt: Date) {
+  return new Date(
+    Math.max(+issuedAt + refreshMinimumAge, +expiresAt - refreshWindow),
+  );
+}
+
+async function rotateInstagramCredential(
+  db: Database,
+  provider: Pick<InstagramOAuthTransport, "refresh">,
+  organizationId: string,
+  connectionId: string,
+  actor: { id?: string; userId: string },
+  correlationId: string,
+  scheduled = false,
+) {
+  const now = new Date();
+  const lease = new Date(+now + 30_000);
+  const eligible = {
+    id: connectionId,
+    organizationId,
+    ownerId: actor.userId,
+    provider: "INSTAGRAM",
+    state: "CONNECTED",
+    credentialIssuedAt: { lte: new Date(+now - refreshMinimumAge) },
+    encryptedCredential: { not: null },
+  };
+  const [claimed] = await db.socialConnection.updateManyAndReturn({
+    where: {
+      ...eligible,
+      credentialExpiresAt: {
+        gt: now,
+        ...(scheduled ? { lte: new Date(+now + refreshWindow) } : {}),
+      },
+      ...(scheduled
+        ? {
+            AND: [
+              {
+                OR: [
+                  { credentialRefreshNextAt: null },
+                  { credentialRefreshNextAt: { lte: now } },
+                ],
+              },
+            ],
+          }
+        : {}),
+      OR: [
+        { credentialRefreshLeaseUntil: null },
+        { credentialRefreshLeaseUntil: { lte: now } },
+      ],
+    },
+    data: { credentialRefreshLeaseUntil: lease },
+    select: {
+      externalId: true,
+      encryptedCredential: true,
+      credentialExpiresAt: true,
+    },
+  });
+  if (!claimed?.encryptedCredential || !claimed.credentialExpiresAt)
+    throw new ConflictException("Instagram credential is not refreshable");
+  const fence = {
+    ...eligible,
+    credentialRefreshLeaseUntil: lease,
+    encryptedCredential: claimed.encryptedCredential,
+  };
+  try {
+    await verifyActor(db, organizationId, actor);
+    if (
+      !(await db.socialConnection.count({
+        where: { ...fence, credentialExpiresAt: { gt: new Date() } },
+      }))
+    )
+      throw new ConflictException("Instagram connection changed");
+    const context = [
+      "kavosh",
+      "connection",
+      organizationId,
+      "INSTAGRAM",
+      claimed.externalId,
+    ].join(":");
+    const result = await provider.refresh(
+      openSecret(claimed.encryptedCredential, context).toString(),
+    );
+    const issuedAt = new Date();
+    const expiresAt = new Date(+issuedAt + result.expiresIn * 1000);
+    if (expiresAt <= claimed.credentialExpiresAt)
+      throw new BadGatewayException(
+        "Instagram credential expiry did not advance",
+      );
+    await db.$transaction(
+      async (tx) => {
+        await verifyActor(tx, organizationId, actor);
+        const rotated = await tx.socialConnection.updateMany({
+          where: {
+            ...fence,
+            credentialRefreshLeaseUntil: { equals: lease, gt: new Date() },
+            credentialExpiresAt: { gt: new Date() },
+          },
+          data: {
+            credentialIssuedAt: issuedAt,
+            credentialExpiresAt: expiresAt,
+            credentialRefreshLeaseUntil: null,
+            credentialRefreshNextAt: refreshDueAt(issuedAt, expiresAt),
+            credentialRefreshFailure: null,
+            encryptedCredential: sealSecret(
+              Buffer.from(result.credential),
+              context,
+            ),
+            checkedAt: issuedAt,
+          },
+        });
+        if (!rotated.count)
+          throw new ConflictException("Instagram connection changed");
+        await tx.auditEvent.create({
+          data: {
+            organizationId,
+            actorId: actor.userId,
+            action: scheduled
+              ? "connection.instagram_refreshed_scheduled"
+              : "connection.instagram_refreshed",
+            objectType: "socialConnection",
+            objectId: connectionId,
+            correlationId,
+          },
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
+    return { credentialIssuedAt: issuedAt, credentialExpiresAt: expiresAt };
+  } catch (error) {
+    await db.socialConnection
+      .updateMany({
+        where: fence,
+        data: {
+          credentialRefreshLeaseUntil: null,
+          credentialRefreshNextAt: new Date(Date.now() + 60 * 60_000),
+          credentialRefreshFailure:
+            error instanceof BadGatewayException
+              ? "PROVIDER_UNAVAILABLE_OR_REJECTED"
+              : error instanceof ForbiddenException
+                ? "AUTHORIZATION_CHANGED"
+                : "ROTATION_INCOMPLETE",
+        },
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function maintainInstagramCredentials(
+  db: Database,
+  provider: Pick<InstagramOAuthTransport, "refresh">,
+) {
+  const now = new Date();
+  const candidates = await db.socialConnection.findMany({
+    where: {
+      provider: "INSTAGRAM",
+      state: "CONNECTED",
+      credentialIssuedAt: { lte: new Date(+now - refreshMinimumAge) },
+      credentialExpiresAt: { gt: now, lte: new Date(+now + refreshWindow) },
+      encryptedCredential: { not: null },
+      AND: [
+        {
+          OR: [
+            { credentialRefreshNextAt: null },
+            { credentialRefreshNextAt: { lte: now } },
+          ],
+        },
+        {
+          OR: [
+            { credentialRefreshLeaseUntil: null },
+            { credentialRefreshLeaseUntil: { lte: now } },
+          ],
+        },
+      ],
+    },
+    orderBy: [{ credentialExpiresAt: "asc" }, { id: "asc" }],
+    take: 2,
+    select: { id: true, ownerId: true, organizationId: true },
+  });
+  return Promise.allSettled(
+    candidates.map((candidate) =>
+      rotateInstagramCredential(
+        db,
+        provider,
+        candidate.organizationId,
+        candidate.id,
+        { userId: candidate.ownerId },
+        randomUUID(),
+        true,
+      ),
+    ),
+  );
+}
+
 @Controller()
 export class InstagramOAuthController {
   constructor(
@@ -144,110 +341,15 @@ export class InstagramOAuthController {
   ) {
     this.access.requireOrigin(req);
     const actor = await this.access.authenticate(req);
-    await this.verifyActor(this.db, organizationId, actor);
-    const now = new Date();
-    const lease = new Date(+now + 30_000);
-    const eligible = {
-      id: connectionId,
+    await verifyActor(this.db, organizationId, actor);
+    return rotateInstagramCredential(
+      this.db,
+      this.provider,
       organizationId,
-      ownerId: actor.userId,
-      provider: "INSTAGRAM",
-      state: "CONNECTED",
-      credentialIssuedAt: { lte: new Date(+now - refreshMinimumAge) },
-      encryptedCredential: { not: null },
-    };
-    const [claimed] = await this.db.socialConnection.updateManyAndReturn({
-      where: {
-        ...eligible,
-        credentialExpiresAt: { gt: now },
-        OR: [
-          { credentialRefreshLeaseUntil: null },
-          { credentialRefreshLeaseUntil: { lte: now } },
-        ],
-      },
-      data: { credentialRefreshLeaseUntil: lease },
-      select: {
-        externalId: true,
-        encryptedCredential: true,
-        credentialExpiresAt: true,
-      },
-    });
-    if (!claimed?.encryptedCredential || !claimed.credentialExpiresAt)
-      throw new ConflictException("Instagram credential is not refreshable");
-    const fence = {
-      ...eligible,
-      credentialRefreshLeaseUntil: lease,
-      encryptedCredential: claimed.encryptedCredential,
-    };
-    try {
-      await this.verifyActor(this.db, organizationId, actor);
-      if (
-        !(await this.db.socialConnection.count({
-          where: { ...fence, credentialExpiresAt: { gt: new Date() } },
-        }))
-      )
-        throw new ConflictException("Instagram connection changed");
-      const context = [
-        "kavosh",
-        "connection",
-        organizationId,
-        "INSTAGRAM",
-        claimed.externalId,
-      ].join(":");
-      const result = await this.provider.refresh(
-        openSecret(claimed.encryptedCredential, context).toString(),
-      );
-      const issuedAt = new Date();
-      const expiresAt = new Date(+issuedAt + result.expiresIn * 1000);
-      if (expiresAt <= claimed.credentialExpiresAt)
-        throw new BadGatewayException(
-          "Instagram credential expiry did not advance",
-        );
-      await this.db.$transaction(
-        async (tx) => {
-          await this.verifyActor(tx, organizationId, actor);
-          const rotated = await tx.socialConnection.updateMany({
-            where: {
-              ...fence,
-              credentialRefreshLeaseUntil: { equals: lease, gt: new Date() },
-              credentialExpiresAt: { gt: new Date() },
-            },
-            data: {
-              credentialIssuedAt: issuedAt,
-              credentialExpiresAt: expiresAt,
-              credentialRefreshLeaseUntil: null,
-              encryptedCredential: sealSecret(
-                Buffer.from(result.credential),
-                context,
-              ),
-              checkedAt: issuedAt,
-            },
-          });
-          if (!rotated.count)
-            throw new ConflictException("Instagram connection changed");
-          await tx.auditEvent.create({
-            data: {
-              organizationId,
-              actorId: actor.userId,
-              action: "connection.instagram_refreshed",
-              objectType: "socialConnection",
-              objectId: connectionId,
-              correlationId: String(req.res?.getHeader("x-correlation-id")),
-            },
-          });
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-      );
-      return { credentialIssuedAt: issuedAt, credentialExpiresAt: expiresAt };
-    } catch (error) {
-      await this.db.socialConnection
-        .updateMany({
-          where: fence,
-          data: { credentialRefreshLeaseUntil: null },
-        })
-        .catch(() => undefined);
-      throw error;
-    }
+      connectionId,
+      actor,
+      String(req.res?.getHeader("x-correlation-id")),
+    );
   }
 
   @Post("organizations/:organizationId/instagram/oauth")
@@ -258,7 +360,7 @@ export class InstagramOAuthController {
   ) {
     this.access.requireOrigin(req);
     const actor = await this.access.authenticate(req);
-    await this.verifyActor(this.db, organizationId, actor);
+    await verifyActor(this.db, organizationId, actor);
     const { client, callback } = config();
     await accountRateLimit(this.db, req, "instagram-oauth", actor.userId);
     const state = issueToken();
@@ -321,7 +423,7 @@ export class InstagramOAuthController {
         !(await tx.instagramOAuthAttempt.deleteMany({ where })).count
       )
         throw new ForbiddenException();
-      await this.verifyActor(tx, attempt.organizationId, actor);
+      await verifyActor(tx, attempt.organizationId, actor);
       return attempt.organizationId;
     });
     const { client, secret, callback } = config();
@@ -368,13 +470,16 @@ export class InstagramOAuthController {
     const { externalId, label: username } =
       await this.provider.profile(credential);
     const now = new Date();
+    const expiresAt = new Date(+now + expiresIn * 1000);
     const settings = {
       label: username,
       checkedAt: now,
       state: "CONNECTED",
       credentialIssuedAt: now,
       credentialRefreshLeaseUntil: null,
-      credentialExpiresAt: new Date(+now + expiresIn * 1000),
+      credentialRefreshNextAt: refreshDueAt(now, expiresAt),
+      credentialRefreshFailure: null,
+      credentialExpiresAt: expiresAt,
       encryptedCredential: sealSecret(
         Buffer.from(credential),
         ["kavosh", "connection", organizationId, "INSTAGRAM", externalId].join(
@@ -384,7 +489,7 @@ export class InstagramOAuthController {
     };
     await this.db
       .$transaction(async (tx) => {
-        await this.verifyActor(tx, organizationId, actor);
+        await verifyActor(tx, organizationId, actor);
         const existing = await tx.socialConnection.findUnique({
           where: {
             organizationId_provider_externalId: {
@@ -437,32 +542,36 @@ export class InstagramOAuthController {
       });
     res.redirect(303, "/management");
   }
+}
 
-  private async verifyActor(
-    tx: Prisma.TransactionClient,
-    organizationId: string,
-    actor: { id: string; userId: string },
-  ) {
-    if (
-      !(await tx.membership.findFirst({
-        where: {
-          organizationId,
-          userId: actor.userId,
-          user: {
-            disabledAt: null,
-            verifiedAt: { not: null },
-            sessions: {
-              some: {
-                id: actor.id,
-                revokedAt: null,
-                expiresAt: { gt: new Date() },
-              },
-            },
-          },
+async function verifyActor(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  actor: { id?: string; userId: string },
+) {
+  if (
+    !(await tx.membership.findFirst({
+      where: {
+        organizationId,
+        userId: actor.userId,
+        user: {
+          disabledAt: null,
+          verifiedAt: { not: null },
+          ...(actor.id
+            ? {
+                sessions: {
+                  some: {
+                    id: actor.id,
+                    revokedAt: null,
+                    expiresAt: { gt: new Date() },
+                  },
+                },
+              }
+            : {}),
         },
-        select: { userId: true },
-      }))
-    )
-      throw new ForbiddenException();
-  }
+      },
+      select: { userId: true },
+    }))
+  )
+    throw new ForbiddenException();
 }

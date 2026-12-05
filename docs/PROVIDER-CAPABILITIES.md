@@ -4,9 +4,9 @@ The matrix distinguishes documented API surfaces, local adapter implementation, 
 
 | Provider | Documented capabilities | Permissions and limitations | Adapter | Live verification |
 |---|---|---|---|---|
-| Telegram Bot API | Channel posts and edits through webhook or polling, supported group message updates, chat metadata and permitted files | An eligible bot and chat configuration are required. Webhook and polling are mutually exclusive. Telegram documents a 24-hour ceiling on queued updates. Reactions have separate administrator and subscription requirements. Arbitrary history and screenshots have no documented collection method in this API. | Pending | BLOCKED |
+| Telegram Bot API | Channel posts and edits through webhook or polling, supported group message updates, chat metadata and permitted files | An eligible bot and chat configuration are required. Webhook and polling are mutually exclusive. Telegram documents a 24-hour ceiling on queued updates. Reactions have separate administrator and subscription requirements. Arbitrary history and screenshots have no documented collection method in this API. | Webhook, metadata and member counts, protected supported observation attachments and eligible profile photos | BLOCKED |
 | Telegram MTProto | User-authorized API client surface | Own API credentials, explicit user and source authorization, and platform review before enabling collection. No automatic joining. History, media, metrics and deletion behavior still require adapter-specific qualification. | Pending | BLOCKED |
-| Instagram API with Instagram Login | Official login and permission-scoped professional-account operations | Meta app, authorized professional account and applicable scopes and review. Qualify media, insights, historical windows, quotas and refresh before enabling collection. | OAuth, identity probe and connected-account source authorization | BLOCKED |
+| Instagram API with Instagram Login | Official login and permission-scoped professional-account operations | Meta app, authorized professional account and applicable scopes and review. Qualify media files, insights and historical access separately. | OAuth, account authorization, manual/scheduled credential refresh and bounded professional-account post traversal | BLOCKED |
 
 Evaluate setup, source resolution, metadata, text, media, metrics, screenshots, history, quotas, revocation and diagnostics independently. Expose unavailable, unsupported and access-denied outcomes explicitly.
 
@@ -32,7 +32,7 @@ The Telegram connection probe uses the official `getMe` endpoint. A source acces
 | Channel access | CONDITIONAL, bot membership and product administrator gate | UNVERIFIED | UNAVAILABLE as a Telegram capability |
 | Group access | CONDITIONAL, only authorized eligible bot access | UNVERIFIED | UNAVAILABLE as a Telegram capability |
 
-Conditional entries describe documented interface possibilities. The current implementation qualifies account identity and source membership only. The automated test adapter uses synthetic fixtures. Live production capability and permission behavior remain unverified.
+This table records interface qualification at the start of collection work. The current adapter status appears in the provider summary and dated checkpoints below. Controlled test transports use synthetic fixtures. Live production capability and permission behavior remain unverified.
 
 
 ## Telegram metadata refresh
@@ -57,4 +57,4 @@ The shared collection worker can fetch one bounded page of the connected profess
 
 The source profile displays the application registry in Persian and English. Its states describe Kavosh availability and permission boundaries. Live qualification remains tracked separately. Telegram Bot API can collect supported observation attachments and eligible profile photos. The worker permits JPEG, PNG, MP4 and downloadable PDF within the configured maximum of 5 MiB. MTProto remains unavailable in Kavosh. Instagram tracks publication watermarks and follows up to five bounded pages per scheduled slot. Automatic Claude requires explicit selection of an owned, authorized Instagram source and the existing external-analysis gates.
 
-Instagram owners can refresh known-age, unexpired credentials exchanged under the supported Business Login flow. The provider requires a long-lived token at least 24 hours old and the basic permission. Unknown-age credentials require reauthorization before the application can safely qualify them for refresh. Scheduling, notification and live acceptance remain open. [Meta Business Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login#refresh-a-long-lived-token)
+Instagram owners can refresh known-age, unexpired credentials exchanged under the supported Business Login flow. The provider requires a long-lived token at least 24 hours old and the basic permission. The native worker attempts bounded rotation near expiry using the same lease and encrypted writeback. Unknown-age credentials require reauthorization before the application can safely qualify them for refresh. Expiration notices and live acceptance remain open. [Meta Business Login](https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login#refresh-a-long-lived-token)

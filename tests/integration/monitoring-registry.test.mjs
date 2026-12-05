@@ -1273,6 +1273,34 @@ test(
         });
         assert.equal(original.views, 0n);
         assert.equal(original.version.normalizedText, "کتاب 12");
+        const historyPath = "/content/" + first.contentId + "/versions";
+        const historyResponse = await request(1, historyPath);
+        assert.equal(historyResponse.status, 200);
+        const history = await historyResponse.json();
+        assert.deepEqual(
+          new Set(history.versions.map(({ text }) => text)),
+          new Set([data.text, "نسخهٔ دوم #كاوش و #کاوشگر"]),
+        );
+        assert.ok(
+          history.versions.every(
+            ({ observationCount }) => observationCount === "1",
+          ),
+        );
+        assert.equal(history.next, null);
+        const remaining = await (
+          await request(1, historyPath + "?after=" + history.versions[0].id)
+        ).json();
+        assert.deepEqual(remaining.versions, history.versions.slice(1));
+        assert.equal(
+          (await request(1, historyPath + "?after=" + randomUUID())).status,
+          404,
+        );
+        assert.equal((await request(2, historyPath)).status, 404);
+        assert.equal(
+          (await request(0, historyPath, "GET", undefined, unrelated.id))
+            .status,
+          403,
+        );
         const permitted = await (await request(1, "/content")).json();
         assert.equal(permitted.length, 2);
         assert.ok(permitted.some(({ views }) => views === "0"));
@@ -1324,6 +1352,16 @@ test(
           assert.equal(typeof page.next, "string");
           const restPath = pagePath + "&after=" + page.next;
           const rest = await (await request(1, restPath)).json();
+          assert.equal(
+            (await request(1, restPath + "&mediaType=UNKNOWN")).status,
+            400,
+          );
+          const counted = await (await request(1, historyPath)).json();
+          assert.equal(
+            counted.versions.find(({ id }) => id === original.versionId)
+              .observationCount,
+            "52",
+          );
           assert.equal(
             (await request(1, restPath + "&sort=newest")).status,
             400,
@@ -1526,6 +1564,43 @@ test(
             await request(0, observationPath + "/files")
           ).json();
           assert.equal(files.length, 1);
+          const images = await (
+            await request(0, "/content?provider=TELEGRAM&mediaType=IMAGE")
+          ).json();
+          assert.ok(
+            images.some(
+              ({ id, content }) =>
+                id === receipt[0].id && content.mediaType === "IMAGE",
+            ),
+          );
+          const videos = await (
+            await request(0, "/content?provider=TELEGRAM&mediaType=VIDEO")
+          ).json();
+          assert.ok(videos.every(({ id }) => id !== receipt[0].id));
+          assert.equal(
+            (await request(0, "/content?mediaType=image")).status,
+            400,
+          );
+          const saved = await request(0, "/content/saved-searches", "POST", {
+            name: "Synthetic image search",
+            filters: { provider: "TELEGRAM", mediaType: "IMAGE" },
+          });
+          assert.equal(saved.status, 201);
+          const savedImage = await saved.json();
+          assert.deepEqual(savedImage.filters, {
+            provider: "TELEGRAM",
+            mediaType: "IMAGE",
+          });
+          assert.equal(
+            (
+              await request(
+                0,
+                "/content/saved-searches/" + savedImage.id,
+                "DELETE",
+              )
+            ).status,
+            200,
+          );
           const path = observationPath + "/files/" + files[0].id;
           assert.equal(
             (
@@ -2570,6 +2645,7 @@ test(
                     identifier: candidate.identifier,
                   },
                   sharedRuleCount: 1,
+                  feedback: null,
                   evidence: [
                     {
                       observationId: evidence.id,
@@ -2582,6 +2658,34 @@ test(
                 (await request(1, path, "GET", undefined, unrelated.id)).status,
                 403,
               );
+              const feedbackPath = path + "/" + candidate.id + "/feedback";
+              const dismissed = await request(1, feedbackPath, "PUT", {
+                decision: "DISMISSED",
+              });
+              assert.equal(dismissed.status, 200);
+              assert.deepEqual(await dismissed.json(), {
+                decision: "DISMISSED",
+              });
+              assert.equal(
+                (await (await request(1, path)).json()).suggestions[0].feedback,
+                "DISMISSED",
+              );
+              assert.equal(
+                (
+                  await request(0, feedbackPath, "PUT", {
+                    decision: "ACCEPTED",
+                  })
+                ).status,
+                404,
+              );
+              const accepted = await request(1, feedbackPath, "PUT", {
+                decision: "ACCEPTED",
+              });
+              assert.deepEqual(await accepted.json(), { decision: "ACCEPTED" });
+              const cleared = await request(1, feedbackPath, "PUT", {
+                decision: "CLEAR",
+              });
+              assert.deepEqual(await cleared.json(), { decision: null });
               await db.monitoringSource.update({
                 where: { id: candidate.id },
                 data: { accessState: "ACCESS_DENIED" },
@@ -2589,6 +2693,14 @@ test(
               assert.deepEqual(
                 (await (await request(1, path)).json()).suggestions,
                 [],
+              );
+              assert.equal(
+                (
+                  await request(1, feedbackPath, "PUT", {
+                    decision: "ACCEPTED",
+                  })
+                ).status,
+                404,
               );
             } finally {
               await db.collectedContent.deleteMany({
@@ -2692,6 +2804,36 @@ test(
               });
             }
           },
+        );
+        const evaluationHistory = "/intelligence/ranking-evaluations";
+        const savedRanking = await request(
+          1,
+          evaluationHistory + "?source=" + source.id + "&days=7",
+          "POST",
+        );
+        assert.equal(savedRanking.status, 201);
+        const evaluation = await savedRanking.json();
+        const evaluationDetail = evaluationHistory + "/" + evaluation.id;
+        assert.equal(evaluation.result.rankings[0].position, 1);
+        assert.equal(evaluation.result.algorithmVersion, 1);
+        assert.ok(evaluation.result.policyVersion > 0);
+        assert.ok(
+          Date.parse(evaluation.result.periodStart) <
+            Date.parse(evaluation.result.calculatedAt),
+        );
+        assert.deepEqual(
+          (await (await request(1, evaluationHistory)).json()).evaluations,
+          [{ id: evaluation.id, calculatedAt: evaluation.result.calculatedAt }],
+        );
+        assert.deepEqual(
+          await (await request(1, evaluationDetail)).json(),
+          evaluation,
+        );
+        assert.equal((await request(0, evaluationDetail)).status, 404);
+        assert.equal(
+          (await request(0, evaluationHistory + "?before=" + evaluation.id))
+            .status,
+          404,
         );
         const sourceCase = await (
           await request(0, cases, "POST", {
@@ -3320,6 +3462,17 @@ test(
           (await (await request(1, rankingPath)).json()).rankings,
           [],
         );
+        assert.equal((await request(1, evaluationDetail)).status, 404);
+        assert.deepEqual(
+          (await (await request(1, evaluationHistory)).json()).evaluations,
+          [],
+        );
+        assert.equal(
+          (await request(1, evaluationHistory + "?source=" + source.id, "POST"))
+            .status,
+          404,
+        );
+
         assert.deepEqual(
           await (
             await request(1, "/content?query=" + encodeURIComponent("کتاب"))

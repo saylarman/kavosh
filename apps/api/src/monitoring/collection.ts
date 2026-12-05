@@ -13,6 +13,7 @@ import {
   Req,
   UnprocessableEntityException,
 } from "@nestjs/common";
+import { Prisma } from "@prisma/client";
 import { IsBoolean, IsIn, IsInt, IsUUID, Max, Min } from "class-validator";
 import type { Request } from "express";
 import { Database } from "../identity/database";
@@ -45,6 +46,7 @@ const runView = {
   failureCode: true,
   metadata: true,
 } as const;
+const traversalFailures = ["PROVIDER_CURSOR_STALLED", "PROVIDER_REJECTED"];
 
 @Controller("organizations/:organizationId/sources/:sourceId/collection")
 export class CollectionController {
@@ -73,7 +75,8 @@ export class CollectionController {
         ownerId: true,
         state: true,
         accessState: true,
-        connection: { select: { state: true } },
+        collectionCursor: true,
+        connection: { select: { state: true, credentialExpiresAt: true } },
         collectionSchedule: {
           select: {
             intervalMinutes: true,
@@ -103,6 +106,19 @@ export class CollectionController {
         incremental: source.provider === "INSTAGRAM",
         history: false,
       },
+      recoveryRunId:
+        source.provider === "INSTAGRAM" &&
+        source.ownerId === userId &&
+        source.state === "ACTIVE" &&
+        source.accessState === "AUTHORIZED" &&
+        source.connection.state === "CONNECTED" &&
+        source.connection.credentialExpiresAt &&
+        source.connection.credentialExpiresAt > new Date() &&
+        source.collectionCursor &&
+        source.collectionRuns[0]?.status === "FAILED" &&
+        traversalFailures.includes(source.collectionRuns[0].failureCode ?? "")
+          ? source.collectionRuns[0].id
+          : null,
       schedule: source.collectionSchedule,
       runs:
         source.accessState === "AUTHORIZED" &&
@@ -345,5 +361,98 @@ export class CollectionController {
       }
       return run;
     });
+  }
+
+  @Post("runs/:id/restart-traversal")
+  @Header("Cache-Control", "no-store")
+  async restartTraversal(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    const sourceScope = {
+      ...eligibleCollection(organizationId, userId),
+      id: sourceId,
+      provider: "INSTAGRAM",
+    };
+    const runScope = { organizationId, sourceId, key: "restart-" + id };
+    const runKey = { organizationId_sourceId_key: runScope };
+    try {
+      return await this.db.$transaction(
+        async (tx) => {
+          const source = await tx.monitoringSource.findFirst({
+            where: sourceScope,
+            select: { collectionCursor: true },
+          });
+          if (!source) throw new ForbiddenException();
+          const replay = await tx.collectionRun.findUnique({
+            where: runKey,
+            select: runView,
+          });
+          if (replay) return replay;
+          const previous = await tx.collectionRun.findFirst({
+            where: { organizationId, sourceId },
+            select: { id: true, status: true, failureCode: true },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          });
+          if (
+            !source.collectionCursor ||
+            previous?.id !== id ||
+            previous.status !== "FAILED" ||
+            !traversalFailures.includes(previous.failureCode ?? "")
+          )
+            throw new ConflictException(
+              "The current Instagram traversal cannot be restarted",
+            );
+          const created = await tx.collectionRun.createMany({
+            data: {
+              ...runScope,
+              actorId: userId,
+              trigger: "MANUAL",
+              availableAt: new Date(),
+            },
+            skipDuplicates: true,
+          });
+          if (!created.count)
+            throw new ConflictException(
+              "A collection request is already in progress",
+            );
+          const reset = await tx.monitoringSource.updateMany({
+            where: {
+              ...sourceScope,
+              collectionCursor: source.collectionCursor,
+            },
+            data: { collectionCursor: null, collectionPendingWatermark: null },
+          });
+          if (!reset.count)
+            throw new ConflictException("The collection checkpoint changed");
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              actorId: userId,
+              action: "collection.traversal_restarted",
+              objectType: "collectionRun",
+              objectId: id,
+              correlationId: String(request.res?.getHeader("x-correlation-id")),
+            },
+          });
+          return tx.collectionRun.findUniqueOrThrow({
+            where: runKey,
+            select: runView,
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2034"
+      )
+        throw new ConflictException("The collection checkpoint changed");
+      throw error;
+    }
   }
 }

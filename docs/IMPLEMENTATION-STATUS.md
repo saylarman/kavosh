@@ -133,3 +133,5 @@ Migrations 039–041 extend protected observation media, Instagram traversal tra
 Migrations 042–044 cover owner-triggered Instagram refresh, published organization ranking policies and protected Telegram source-profile images. Scheduled Instagram slots can process up to five durable pages. Related-source suggestions explain shared private rules using currently authorized observations. Provider refresh scheduling, ranking evaluation history, recommendation feedback and native/live acceptance remain open.
 
 Migration 045 adds source-scoped pagination for older metadata, including snapshots with tied timestamps. The report catalog can recover from a failed read without a full reload.
+
+Migrations 046–048 add scheduled Instagram rotation, saved actor-private ranking evaluations and private feedback on authorized related-source recommendations. The source archive filters recognized media types and can page through content versions and their protected files. Instagram traversal recovery preserves durable observations and the completed watermark.

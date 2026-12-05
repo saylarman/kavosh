@@ -11,6 +11,7 @@ type Connection = {
   state: string;
   credentialExpiresAt?: string | null;
   credentialIssuedAt?: string | null;
+  credentialRefreshFailure?: string | null;
   canManage: boolean;
   canConfigureDelivery: boolean;
 };
@@ -242,6 +243,9 @@ export function MonitoringRegistry({
                         : "متصل"
                       : "قطع‌شده"}
                   </span>
+                  {item.credentialRefreshFailure && (
+                    <span> · تمدید اخیر مجوز اینستاگرام انجام نشد.</span>
+                  )}
                   {item.canConfigureDelivery && (
                     <button
                       type="button"

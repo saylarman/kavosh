@@ -20,6 +20,7 @@ type Run = {
 type Collection = {
   capabilities: { incremental?: boolean };
   canManage: boolean;
+  recoveryRunId?: string | null;
   schedule: {
     intervalMinutes: number;
     enabled: boolean;
@@ -75,7 +76,9 @@ export function SourceCollection({ endpoint }: { endpoint: string }) {
       });
       if (!response.ok) throw new Error();
       setMessage(
-        path === "/runs" ? "درخواست در صف پایدار ثبت شد." : "تغییر ثبت شد.",
+        path === "/runs" || path.endsWith("/restart-traversal")
+          ? "درخواست در صف پایدار ثبت شد."
+          : "تغییر ثبت شد.",
       );
       setRevision((value) => value + 1);
     } catch {
@@ -202,6 +205,23 @@ export function SourceCollection({ endpoint }: { endpoint: string }) {
                     }
                   >
                     اجرای دوباره
+                  </button>
+                )}
+                {data.recoveryRunId === run.id && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() =>
+                      void mutate(
+                        "/runs/" + run.id + "/restart-traversal",
+                        "POST",
+                      )
+                    }
+                  >
+                    آغاز دوبارهٔ گردآوری از صفحهٔ اول{" "}
+                    <span lang="en" dir="ltr">
+                      Restart from the first page
+                    </span>
                   </button>
                 )}
                 {data.canManage &&

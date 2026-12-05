@@ -7,6 +7,7 @@ datasource db {
 }
 
 model Organization {
+  rankingEvaluations RankingEvaluation[]
   rankingPolicyVersions RankingPolicyVersion[]
   savedArchiveSearches SavedArchiveSearch[]
   automaticAnalysisPolicy AutomaticAnalysisPolicy?
@@ -51,6 +52,8 @@ model Team {
 }
 
 model User {
+  rankingEvaluations RankingEvaluation[]
+  recommendationFeedback SourceRecommendationFeedback[]
   savedArchiveSearches SavedArchiveSearch[]
   storageScans StorageScan[]
   storageScanResolutions StorageScanResolution[]
@@ -238,6 +241,8 @@ model SocialConnection {
   credentialExpiresAt DateTime? @db.Timestamptz(3)
   credentialIssuedAt DateTime? @db.Timestamptz(3)
   credentialRefreshLeaseUntil DateTime? @db.Timestamptz(3)
+  credentialRefreshNextAt DateTime? @db.Timestamptz(3)
+  credentialRefreshFailure String?
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ownerId String @db.Uuid
@@ -270,6 +275,8 @@ model InstagramOAuthAttempt {
 }
 
 model MonitoringSource {
+  recommendationAnchors SourceRecommendationFeedback[] @relation("RecommendationAnchor")
+  recommendationCandidates SourceRecommendationFeedback[] @relation("RecommendationCandidate")
   protectedProfileFiles ProtectedFile[]
   profileMediaCollections TelegramMediaCollection[]
   collectionCursor String? @db.VarChar(1024)
@@ -299,6 +306,20 @@ model MonitoringSource {
   @@index([organizationId, connectionId])
   collectionSchedule CollectionSchedule?
   collectionRuns CollectionRun[]
+}
+
+model SourceRecommendationFeedback {
+  organizationId String @db.Uuid
+  actorId String @db.Uuid
+  anchorSourceId String @db.Uuid
+  suggestedSourceId String @db.Uuid
+  decision String
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  anchor MonitoringSource @relation("RecommendationAnchor", fields: [organizationId, anchorSourceId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "RecommendationFeedback_anchor_fkey")
+  candidate MonitoringSource @relation("RecommendationCandidate", fields: [organizationId, suggestedSourceId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "RecommendationFeedback_candidate_fkey")
+  @@id([organizationId, actorId, anchorSourceId, suggestedSourceId], map: "RecommendationFeedback_pkey")
+  @@index([organizationId, suggestedSourceId], map: "RecommendationFeedback_candidate_idx")
 }
 
 model CollectedContent {
@@ -904,4 +925,18 @@ model RankingPolicyVersion {
   publishedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([organizationId, effectiveAt, version])
+}
+
+
+model RankingEvaluation {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  actorId String @db.Uuid
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  calculatedAt DateTime @db.Timestamptz(3)
+  sourceIds String[] @db.Uuid
+  result Json
+
+  @@index([organizationId, actorId, calculatedAt, id])
 }

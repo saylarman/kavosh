@@ -23,11 +23,16 @@ import {
 } from "../../api/src/monitoring/collection-engine";
 import { TelegramBotAdapter } from "../../api/src/monitoring/providers";
 import {
+  InstagramOAuthTransport,
+  maintainInstagramCredentials,
+} from "../../api/src/monitoring/instagram-oauth";
+import {
   dispatchTelegramMedia,
   runTelegramMedia,
 } from "../../api/src/monitoring/telegram-media";
 
 const provider = new TelegramBotAdapter();
+const instagram = new InstagramOAuthTransport();
 const connection = readRedisConnection(process.env.REDIS_URL);
 const db = new Database();
 const queue = new Queue("kavosh", { connection });
@@ -95,9 +100,17 @@ queue.on("error", () => log("dispatch.queue_error"));
 worker.on("ready", () => log("queue.ready"));
 
 let running: Promise<void> | undefined;
+let nextCredentialMaintenance = 0;
+async function pollInstagramCredentials() {
+  const now = Date.now();
+  if (now < nextCredentialMaintenance) return;
+  nextCredentialMaintenance = now + 60_000;
+  await maintainInstagramCredentials(db, instagram);
+}
 function poll() {
   if (running) return;
   running = Promise.allSettled([
+    pollInstagramCredentials(),
     dispatchStorageScans(db, (id, generation) =>
       queue.add(
         "scan-protected-storage",

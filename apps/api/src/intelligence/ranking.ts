@@ -13,6 +13,7 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { IsInt, Max, Min } from "class-validator";
 import type { Request } from "express";
@@ -225,6 +226,140 @@ export class IntelligenceController {
     });
   }
 
+  @Post("ranking-evaluations")
+  @Header("Cache-Control", "no-store")
+  async saveRanking(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+    @Query("source", new ParseUUIDPipe({ optional: true })) source?: string,
+    @Query("days") days?: string,
+    @Query("network") network?: string,
+    @Query("postsWeight") postsWeight?: string,
+    @Query("rulesWeight") rulesWeight?: string,
+    @Query("recencyWeight") recencyWeight?: string,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(async (tx) => {
+      const result = await this.calculateRanking(tx, organizationId, userId, {
+        source,
+        days,
+        network,
+        postsWeight,
+        rulesWeight,
+        recencyWeight,
+      });
+      const sourceIds = [
+        ...new Set([
+          ...(source ? [source] : []),
+          ...result.rankings.map((row) => row.source.id),
+        ]),
+      ];
+      const visible = await tx.monitoringSource.count({
+        where: {
+          ...authorizedSource(organizationId, userId),
+          id: { in: sourceIds },
+        },
+      });
+      if (visible !== sourceIds.length) throw new NotFoundException();
+      await this.requireRankingMembership(tx, organizationId, userId);
+      const id = randomUUID();
+      await tx.rankingEvaluation.create({
+        data: {
+          id,
+          organizationId,
+          actorId: userId,
+          calculatedAt: new Date(result.calculatedAt),
+          sourceIds,
+          result,
+        },
+      });
+      await tx.auditEvent.create({
+        data: {
+          organizationId,
+          actorId: userId,
+          action: "intelligence.ranking_evaluation_saved",
+          objectType: "rankingEvaluation",
+          objectId: id,
+          correlationId: String(request.res?.getHeader("x-correlation-id")),
+        },
+      });
+      return { id, result };
+    });
+  }
+
+  @Get("ranking-evaluations")
+  @Header("Cache-Control", "no-store")
+  async rankingHistory(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+    @Query("before", new ParseUUIDPipe({ optional: true })) before?: string,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.requireRankingMembership(this.db, organizationId, userId);
+    const scope = { organizationId, actorId: userId };
+    const cursor = before
+      ? await this.db.rankingEvaluation.findFirst({
+          where: { ...scope, id: before },
+          select: { id: true },
+        })
+      : null;
+    if (before && !cursor) throw new NotFoundException();
+    const rows = await this.db.rankingEvaluation.findMany({
+      where: scope,
+      cursor: cursor ?? undefined,
+      skip: cursor ? 1 : 0,
+      take: 11,
+      orderBy: [{ calculatedAt: "desc" }, { id: "desc" }],
+      select: { id: true, sourceIds: true, calculatedAt: true },
+    });
+    const page = rows.slice(0, 10);
+    const sourceIds = [...new Set(page.flatMap((row) => row.sourceIds))];
+    const visible = new Set(
+      (
+        await this.db.monitoringSource.findMany({
+          where: {
+            ...authorizedSource(organizationId, userId),
+            id: { in: sourceIds },
+          },
+          select: { id: true },
+        })
+      ).map((row) => row.id),
+    );
+    await this.requireRankingMembership(this.db, organizationId, userId);
+    return {
+      evaluations: page
+        .filter((row) => row.sourceIds.every((id) => visible.has(id)))
+        .map(({ id, calculatedAt }) => ({ id, calculatedAt })),
+      nextCursor: rows.length === 11 ? page.at(-1)?.id : null,
+    };
+  }
+
+  @Get("ranking-evaluations/:evaluationId")
+  @Header("Cache-Control", "no-store")
+  async rankingEvaluation(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("evaluationId", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.requireRankingMembership(this.db, organizationId, userId);
+    const evaluation = await this.db.rankingEvaluation.findFirst({
+      where: { organizationId, actorId: userId, id },
+      select: { id: true, sourceIds: true, result: true },
+    });
+    if (!evaluation) throw new NotFoundException();
+    const visible = await this.db.monitoringSource.count({
+      where: {
+        ...authorizedSource(organizationId, userId),
+        id: { in: evaluation.sourceIds },
+      },
+    });
+    if (visible !== evaluation.sourceIds.length) throw new NotFoundException();
+    await this.requireRankingMembership(this.db, organizationId, userId);
+    return { id, result: evaluation.result };
+  }
+
   @Get("rankings")
   @Header("Cache-Control", "no-store")
   async ranking(
@@ -238,13 +373,56 @@ export class IntelligenceController {
     @Query("recencyWeight") recencyWeight?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
+    return this.calculateRanking(this.db, organizationId, userId, {
+      source,
+      days: requestedDays,
+      network,
+      postsWeight,
+      rulesWeight,
+      recencyWeight,
+    });
+  }
+
+  private async requireRankingMembership(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+  ) {
     if (
-      !(await this.db.membership.findFirst({
-        where: { userId, organizationId },
+      !(await tx.membership.findFirst({
+        where: {
+          userId,
+          organizationId,
+          user: { disabledAt: null, verifiedAt: { not: null } },
+        },
         select: { userId: true },
       }))
     )
       throw new ForbiddenException();
+  }
+
+  private async calculateRanking(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+    options: {
+      source?: string;
+      days?: string;
+      network?: string;
+      postsWeight?: string;
+      rulesWeight?: string;
+      recencyWeight?: string;
+    },
+  ) {
+    const {
+      source,
+      days: requestedDays,
+      network,
+      postsWeight,
+      rulesWeight,
+      recencyWeight,
+    } = options;
+    await this.requireRankingMembership(tx, organizationId, userId);
     const days = boundedInteger(requestedDays, 30, 1, 90);
     if (
       network !== undefined &&
@@ -253,7 +431,7 @@ export class IntelligenceController {
     )
       throw new BadRequestException("Unknown ranking network");
     const now = Date.now();
-    const policy = await this.db.rankingPolicyVersion.findFirst({
+    const policy = await tx.rankingPolicyVersion.findFirst({
       where: { organizationId, effectiveAt: { lte: new Date(now) } },
       orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
       select: policySelect,
@@ -269,7 +447,7 @@ export class IntelligenceController {
         "At least one ranking weight must be positive",
       );
     const matchScope = { ruleVersion: { rule: { ownerId: userId } } };
-    const rows = await this.db.contentObservation.findMany({
+    const rows = await tx.contentObservation.findMany({
       where: {
         organizationId,
         observedAt: {
@@ -304,6 +482,11 @@ export class IntelligenceController {
     });
     return {
       method: "DETERMINISTIC",
+      algorithmVersion: 1,
+      calculatedAt: new Date(now).toISOString(),
+      periodStart: new Date(now - days * 86400000).toISOString(),
+      sourceId: source ?? null,
+      network: network ?? null,
       policyVersion: policy?.version ?? null,
       days,
       weights,
@@ -315,7 +498,7 @@ export class IntelligenceController {
         })),
         now,
         weights,
-      ),
+      ).map((row, index) => ({ ...row, position: index + 1 })),
     };
   }
 

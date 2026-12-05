@@ -31,7 +31,7 @@ const review = {
 };
 const integrationEvidence = {
   "KAV-04-004":
-    "Controlled Instagram OAuth, connected-account authorization, concurrent manual refresh fencing and encrypted token rotation",
+    "Controlled Instagram OAuth, connected-account authorization, concurrent manual refresh fencing, scheduled maintenance and encrypted token rotation",
   "KAV-05-005":
     "Telegram source refresh, protected profile image persistence, scoped history and grant authorization in controlled integration",
   "KAV-06-001":
@@ -40,10 +40,14 @@ const integrationEvidence = {
     "Controlled Telegram receipt, worker collection, protected storage and observation file grants, including post-issuance revocation",
   "KAV-08-001":
     "Source profile projects persisted authorized metadata and bilingual capability states and returns denial after revocation",
+  "KAV-08-003":
+    "Controlled archive version history with current source grants, protected file references and media filters",
   "KAV-09-002":
     "Controlled operational archive tests cover combined filters, filter-bound pagination and current source/connection access",
   "KAV-10-004":
     "Isolated ranking API verifies ACL, weighted score explanations, policy version publication and request overrides",
+  "KAV-10-006":
+    "Persisted ranking evaluations retain score explanations and are withheld when a recorded source is revoked",
   "KAV-10-001":
     "Controlled observation-to-analysis flow executes an opted-in deterministic run and a selected-source Claude run with deduplication and budget settlement",
   "KAV-11-004":

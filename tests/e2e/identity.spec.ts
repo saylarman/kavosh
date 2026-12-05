@@ -156,6 +156,90 @@ test("the source profile explains provider limits in Persian and English and fen
     await expect(
       page.getByText(/No other authorized source matched/),
     ).toBeVisible();
+    const candidate = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "TELEGRAM",
+        identifier: "related_channel",
+        canonicalUrl: "https://t.me/related_channel",
+        accessState: "AUTHORIZED",
+      },
+    });
+    const rule = await db.matchingRule.create({
+      data: { organizationId, ownerId, name: "Synthetic common rule" },
+    });
+    await db.matchingRuleVersion.create({
+      data: { organizationId, ruleId: rule.id, version: 1, definition: {} },
+    });
+    for (const sourceId of [source.id, candidate.id]) {
+      const content = await db.collectedContent.create({
+        data: {
+          organizationId,
+          sourceId,
+          externalId: "synthetic-message",
+          firstObservedAt: observed,
+        },
+      });
+      const version = await db.contentVersion.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          digest: "synthetic-repeat",
+          text: "Synthetic common text",
+          normalizedText: "synthetic common text",
+        },
+      });
+      const hit = await db.contentObservation.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          versionId: version.id,
+          observationKey: "synthetic-observation",
+          observedAt: observed,
+        },
+      });
+      await db.observationMatch.create({
+        data: {
+          organizationId,
+          observationId: hit.id,
+          ruleId: rule.id,
+          version: 1,
+          spans: [],
+        },
+      });
+    }
+    const englishSuggestions = page.getByRole("region", {
+      name: "Suggested sources",
+    });
+    await englishSuggestions
+      .getByRole("button", { name: "Find related sources" })
+      .click();
+    await expect(
+      englishSuggestions.getByRole("link", { name: "related_channel" }),
+    ).toBeVisible();
+    await englishSuggestions
+      .getByRole("button", { name: "Dismiss suggestion" })
+      .click();
+    await expect(
+      englishSuggestions.getByText("All current suggestions are dismissed."),
+    ).toBeVisible();
+    await englishSuggestions
+      .getByRole("button", { name: "Find related sources" })
+      .click();
+    await englishSuggestions
+      .getByRole("checkbox", { name: "Show dismissed suggestions" })
+      .check();
+    await expect(
+      englishSuggestions.getByText("Dismissed", { exact: true }),
+    ).toBeVisible();
+    await englishSuggestions
+      .getByRole("button", { name: "Mark as useful" })
+      .click();
+    await expect(
+      englishSuggestions.getByText("Useful", { exact: true }),
+    ).toBeVisible();
     await db.socialConnection.update({
       where: { id: connection.id },
       data: { state: "DISCONNECTED", encryptedCredential: null },
@@ -167,6 +251,77 @@ test("the source profile explains provider limits in Persian and English and fen
     await expect(
       english.getByText("Historical content", { exact: true }),
     ).toHaveCount(0);
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("the Instagram source owner can restart a stalled page traversal", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        externalId: "123456",
+        label: "Controlled Instagram connection",
+        provider: "INSTAGRAM",
+        visibility: "PERSONAL",
+        encryptedCredential: "synthetic-envelope-for-cursor-test",
+        credentialExpiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "INSTAGRAM",
+        identifier: "controlled_profile",
+        canonicalUrl: "https://www.instagram.com/controlled_profile/",
+        accessState: "AUTHORIZED",
+        collectionCursor: "fixture-stalled-cursor",
+      },
+    });
+    const failed = await db.collectionRun.create({
+      data: {
+        organizationId,
+        sourceId: source.id,
+        actorId: ownerId,
+        key: "cursor-test-attempt",
+        trigger: "MANUAL",
+        status: "FAILED",
+        failureCode: "PROVIDER_CURSOR_STALLED",
+        availableAt: new Date(),
+        finishedAt: new Date(),
+      },
+    });
+    await page.goto("/sources/" + organizationId + "/" + source.id);
+    const restart = page.getByRole("button", {
+      name: /Restart from the first page/,
+    });
+    await restart.click();
+    await expect(restart).toHaveCount(0);
+    const stored = await db.collectionRun.findFirstOrThrow({
+      where: {
+        organizationId,
+        sourceId: source.id,
+        key: "restart-" + failed.id,
+      },
+    });
+    expect(stored.status).toBe("QUEUED");
+    await page.reload();
+    await expect(
+      page.getByText("PROVIDER_CURSOR_STALLED", { exact: true }),
+    ).toBeVisible();
+    await expect(restart).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }
@@ -276,6 +431,105 @@ async function signInStorageManager(
   ).toBeVisible();
   return { organizationId: organization.id, ownerId: user.id, password };
 }
+
+test("the archive filters recorded media and removes version access after revocation", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        externalId: randomUUID(),
+        label: "Synthetic Meta archive",
+        provider: "INSTAGRAM",
+        visibility: "PERSONAL",
+        encryptedCredential: "synthetic-envelope-for-archive-test",
+        credentialExpiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "INSTAGRAM",
+        identifier: "archive_fixture",
+        canonicalUrl: "https://www.instagram.com/archive_fixture/",
+        accessState: "AUTHORIZED",
+      },
+    });
+    const content = await db.collectedContent.create({
+      data: {
+        organizationId,
+        sourceId: source.id,
+        externalId: "fixture-archive",
+        mediaType: "IMAGE",
+        firstObservedAt: new Date(),
+      },
+    });
+    const texts = ["نسخهٔ نخست تصویر", "نسخهٔ تازهٔ تصویر"];
+    for (const [index, text] of texts.entries()) {
+      const version = await db.contentVersion.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          digest: randomUUID(),
+          text,
+          normalizedText: text,
+        },
+      });
+      await db.contentObservation.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          versionId: version.id,
+          observationKey: "archive-ui-" + index,
+          observedAt: new Date(),
+        },
+      });
+    }
+    await page.goto("/review");
+    const archive = page.getByRole("region", { name: "مشاهده‌های اخیر" });
+    await archive
+      .getByLabel("نوع رسانه", { exact: true })
+      .selectOption("VIDEO");
+    await archive.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+    await expect(
+      archive.getByText("مشاهدهٔ قابل نمایش وجود ندارد."),
+    ).toBeVisible();
+    await archive
+      .getByLabel("نوع رسانه", { exact: true })
+      .selectOption("IMAGE");
+    await archive.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+    const item = archive.getByRole("listitem").filter({ hasText: texts[1] });
+    const open = item.getByRole("button", {
+      name: "تاریخچهٔ نسخه‌های محتوا",
+      exact: true,
+    });
+    await open.click();
+    const history = item.getByRole("region", {
+      name: "تاریخچهٔ نسخه‌های محتوا",
+    });
+    await expect(history.getByText(texts[0], { exact: true })).toBeVisible();
+    await open.click();
+    await db.monitoringSource.update({
+      where: { id: source.id },
+      data: { accessState: "ACCESS_DENIED" },
+    });
+    await open.click();
+    await expect(history.getByRole("alert")).toContainText("دسترسی به تاریخچه");
+    await expect(history.getByText(texts[0], { exact: true })).toHaveCount(0);
+  } finally {
+    await db.$disconnect();
+  }
+});
 
 test("Kanban column ordering survives reload using buttons and same-column drops", async ({
   page,

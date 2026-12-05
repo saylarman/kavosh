@@ -76,6 +76,8 @@ const connectionView = {
   checkedAt: true,
   credentialExpiresAt: true,
   credentialIssuedAt: true,
+  credentialRefreshNextAt: true,
+  credentialRefreshFailure: true,
 } as const;
 const sourceView = {
   id: true,
@@ -143,15 +145,25 @@ export class MonitoringRegistryController {
       orderBy: [{ label: "asc" }, { id: "asc" }],
       take: 100,
     });
-    return rows.map(({ ownerId, ...row }) => ({
-      ...row,
-      canManage: ownerId === userId,
-      canConfigureDelivery:
-        ownerId === userId &&
-        row.state === "CONNECTED" &&
-        row.provider === "TELEGRAM" &&
-        !!deliveryOrigin(),
-    }));
+    return rows.map(
+      ({
+        ownerId,
+        credentialRefreshNextAt,
+        credentialRefreshFailure,
+        ...row
+      }) => ({
+        ...row,
+        ...(ownerId === userId
+          ? { credentialRefreshNextAt, credentialRefreshFailure }
+          : {}),
+        canManage: ownerId === userId,
+        canConfigureDelivery:
+          ownerId === userId &&
+          row.state === "CONNECTED" &&
+          row.provider === "TELEGRAM" &&
+          !!deliveryOrigin(),
+      }),
+    );
   }
 
   @Post("connections")
@@ -305,6 +317,8 @@ export class MonitoringRegistryController {
           credentialIssuedAt: null,
           credentialExpiresAt: null,
           credentialRefreshLeaseUntil: null,
+          credentialRefreshNextAt: null,
+          credentialRefreshFailure: null,
           webhookSecretDigest: null,
         },
       });

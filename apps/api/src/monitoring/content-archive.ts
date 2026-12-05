@@ -21,7 +21,7 @@ import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { normalizeContent } from "../matching/rules";
-import { readableConnection, sourceVisibility } from "./registry";
+import { authorizedSource } from "../intelligence/ranking";
 
 type ArchiveEntry = {
   id: string;
@@ -36,7 +36,18 @@ type ArchiveEntry = {
   identifier: string;
   canonicalUrl: string;
   provider: string;
+  mediaType: MediaType | null;
 };
+
+const mediaTypes = [
+  "IMAGE",
+  "VIDEO",
+  "CAROUSEL_ALBUM",
+  "DOCUMENT",
+  "UNKNOWN",
+] as const;
+type MediaType = (typeof mediaTypes)[number];
+const versionPageSize = 12;
 
 function archiveDate(value: unknown) {
   if (value === undefined) return null;
@@ -56,6 +67,7 @@ const archiveFilterKeys = [
   "query",
   "source",
   "provider",
+  "mediaType",
   "sort",
   "hashtag",
   "observedFrom",
@@ -71,6 +83,7 @@ function validateArchiveFilters({
   query,
   source,
   provider,
+  mediaType,
   sort,
   hashtag,
   observedFrom,
@@ -98,6 +111,8 @@ function validateArchiveFilters({
     provider !== "INSTAGRAM"
   )
     throw new BadRequestException("Invalid archive provider");
+  if (mediaType !== undefined && !mediaTypes.some((kind) => kind === mediaType))
+    throw new BadRequestException("Invalid archive media type");
   if (sort !== undefined && sort !== "relevance" && sort !== "newest")
     throw new BadRequestException("Invalid archive sorting");
   if (
@@ -188,15 +203,8 @@ export class ContentArchiveController {
         search.filters.source &&
         !(await tx.monitoringSource.findFirst({
           where: {
+            ...authorizedSource(organizationId, userId),
             id: search.filters.source,
-            organizationId,
-            ...sourceVisibility(userId),
-            state: { not: "ARCHIVED" },
-            accessState: "AUTHORIZED",
-            connection: {
-              ...readableConnection(organizationId, userId),
-              state: "CONNECTED",
-            },
           },
           select: { id: true },
         }))
@@ -213,6 +221,85 @@ export class ContentArchiveController {
         select: savedSearchView,
       });
     });
+  }
+
+  @Get(":contentId/versions")
+  @Header("Cache-Control", "no-store")
+  async versions(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("contentId", ParseUUIDPipe) contentId: string,
+    @Query("after", new ParseUUIDPipe({ optional: true }))
+    after: string | undefined,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        await this.requireMembership(organizationId, userId, tx);
+        if (
+          !(await tx.collectedContent.findFirst({
+            where: {
+              id: contentId,
+              organizationId,
+              source: authorizedSource(organizationId, userId),
+            },
+            select: { id: true },
+          }))
+        )
+          throw new NotFoundException();
+        const marker = after
+          ? await tx.contentObservation.findFirst({
+              where: { organizationId, contentId, versionId: after },
+              orderBy: [{ observedAt: "asc" }, { id: "asc" }],
+              select: { observedAt: true },
+            })
+          : null;
+        if (after && !marker) throw new NotFoundException();
+        const boundary = marker
+          ? Prisma.sql`AND (MIN(o."observedAt"), v.id) < (${marker.observedAt}, ${after}::uuid)`
+          : Prisma.empty;
+        const page = await tx.$queryRaw<
+          {
+            id: string;
+            text: string;
+            firstObservedAt: Date;
+            lastObservedAt: Date;
+            observationCount: bigint;
+            observationId: string;
+          }[]
+        >`
+        WITH page AS (
+          SELECT v.id, v.text, MIN(o."observedAt") AS "firstObservedAt",
+                 MAX(o."observedAt") AS "lastObservedAt", COUNT(*) AS "observationCount"
+          FROM "ContentVersion" v
+          JOIN "ContentObservation" o ON o."organizationId" = v."organizationId"
+            AND o."contentId" = v."contentId" AND o."versionId" = v.id
+          WHERE v."organizationId" = ${organizationId}::uuid AND v."contentId" = ${contentId}::uuid
+          GROUP BY v.id, v.text
+          HAVING COUNT(*) > 0 ${boundary}
+          ORDER BY "firstObservedAt" DESC, v.id DESC
+          LIMIT ${versionPageSize + 1}
+        )
+        SELECT page.*, recent.id AS "observationId"
+        FROM page
+        JOIN LATERAL (
+          SELECT o.id FROM "ContentObservation" o
+          WHERE o."organizationId" = ${organizationId}::uuid AND o."contentId" = ${contentId}::uuid AND o."versionId" = page.id
+          ORDER BY o."observedAt" DESC, o.id DESC
+          LIMIT 1
+        ) recent ON TRUE
+        ORDER BY page."firstObservedAt" DESC, page.id DESC`;
+        return {
+          versions: page.slice(0, versionPageSize).map((version) => ({
+            ...version,
+            observationCount: version.observationCount.toString(),
+          })),
+          next:
+            page.length > versionPageSize ? page[versionPageSize - 1].id : null,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
   }
 
   @Delete("saved-searches/:id")
@@ -258,6 +345,7 @@ export class ContentArchiveController {
     @Query("after") after?: string,
     @Query("source", new ParseUUIDPipe({ optional: true })) source?: string,
     @Query("provider") provider?: string,
+    @Query("mediaType") mediaType?: string,
     @Query("observedFrom") observedFrom?: string,
     @Query("observedThrough") observedThrough?: string,
     @Query("publishedFrom") publishedFrom?: string,
@@ -270,6 +358,7 @@ export class ContentArchiveController {
       validateArchiveFilters({
         query,
         provider,
+        mediaType,
         source,
         sort,
         hashtag,
@@ -283,6 +372,11 @@ export class ContentArchiveController {
         Prisma.sql`TRUE`,
         ...(source ? [Prisma.sql`s.id = ${source}::uuid`] : []),
         ...(provider ? [Prisma.sql`s.provider = ${provider}`] : []),
+        ...(mediaType === "UNKNOWN"
+          ? [Prisma.sql`media.kind IS NULL`]
+          : mediaType
+            ? [Prisma.sql`media.kind = ${mediaType}`]
+            : []),
         ...(from ? [Prisma.sql`o."observedAt" >= ${from}`] : []),
         ...(through
           ? [
@@ -313,6 +407,7 @@ export class ContentArchiveController {
           normalized,
           source,
           provider,
+          mediaType,
           from,
           through,
           publishedStart,
@@ -361,7 +456,7 @@ export class ContentArchiveController {
       WITH entries AS (
       SELECT ${rank} AS rank, o."id", o."observedAt", o."views", o."engagement", v."text",
              c."id" AS "contentId", c."originalUrl", c."publishedAt",
-             s."identifier", s."canonicalUrl", s."provider"
+             s."identifier", s."canonicalUrl", s."provider", media.kind AS "mediaType"
       FROM "ContentObservation" o
       JOIN "ContentVersion" v ON v."organizationId" = o."organizationId" AND v."contentId" = o."contentId" AND v."id" = o."versionId"
       JOIN "CollectedContent" c ON c."organizationId" = v."organizationId" AND c."id" = v."contentId"
@@ -369,6 +464,21 @@ export class ContentArchiveController {
       JOIN "SocialConnection" sc ON sc."organizationId" = s."organizationId" AND sc."id" = s."connectionId"
       JOIN "Membership" m ON m."organizationId" = sc."organizationId" AND m."userId" = ${userId}::uuid
       JOIN "User" u ON u."id" = m."userId" AND u."disabledAt" IS NULL AND u."verifiedAt" IS NOT NULL
+      LEFT JOIN LATERAL (
+        SELECT CASE WHEN s.provider = 'TELEGRAM' THEN (
+          SELECT CASE
+            WHEN attachment.mime IN ('image/png', 'image/jpeg') THEN 'IMAGE'
+            WHEN attachment.mime = 'video/mp4' THEN 'VIDEO'
+            WHEN attachment.mime = 'application/pdf' THEN 'DOCUMENT'
+            ELSE NULL
+          END
+          FROM "TelegramMediaCollection" attachment
+          WHERE attachment."organizationId" = o."organizationId" AND attachment."observationId" = o.id
+          ORDER BY attachment."createdAt" DESC, attachment.id DESC
+          LIMIT 1
+        ) WHEN c."mediaType" IN ('IMAGE', 'VIDEO', 'CAROUSEL_ALBUM', 'DOCUMENT') THEN c."mediaType"
+        ELSE NULL END AS kind
+      ) media ON TRUE
       WHERE o."organizationId" = ${organizationId}::uuid AND s."state" <> 'ARCHIVED' AND s."accessState" = 'AUTHORIZED'
         AND sc."state" = 'CONNECTED'
         AND (
@@ -408,6 +518,7 @@ export class ContentArchiveController {
           identifier,
           canonicalUrl,
           provider,
+          mediaType,
         }) => ({
           id,
           observedAt,
@@ -418,6 +529,7 @@ export class ContentArchiveController {
             id: contentId,
             originalUrl,
             publishedAt,
+            mediaType,
             source: { identifier, canonicalUrl, provider },
           },
         }),

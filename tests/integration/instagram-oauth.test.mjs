@@ -497,7 +497,10 @@ test(
                     cursor,
                     page === 1 ? null : "scheduled-" + (page - 1),
                   );
-                  return { posts: [], nextCursor: "scheduled-" + page };
+                  return {
+                    posts: page === 5 ? [postRecord] : [],
+                    nextCursor: "scheduled-" + page,
+                  };
                 },
               };
               await runCollection(db, transport, current.id, 0);
@@ -515,13 +518,83 @@ test(
               where: { ...scope, key: { startsWith: slotKey } },
             });
             assert.equal(slots, 5);
+            const checkpoint = async () =>
+              db.monitoringSource.findUniqueOrThrow({
+                where: { id: authorized.id },
+              });
+            const beforeRecovery = await checkpoint();
+            assert.equal(beforeRecovery.collectionCursor, "scheduled-5");
+            assert.deepEqual(
+              beforeRecovery.collectionPendingWatermark,
+              postRecord.publishedAt,
+            );
+            const stalled = await queue();
+            const traversal = "/sources/" + authorized.id + "/collection";
+            await runCollection(
+              db,
+              {
+                collectInstagram: async (_credential, _account, cursor) => ({
+                  posts: [],
+                  nextCursor: cursor,
+                }),
+              },
+              stalled.id,
+              0,
+            );
+            const sourceApi = base + "/organizations/" + org.id + traversal;
+            const status = await fetch(sourceApi, {
+              headers: { cookie: actor.cookie },
+            });
+            assert.equal((await status.json()).recoveryRunId, stalled.id);
+            const recovery = path + "/" + stalled.id + "/restart-traversal";
             assert.equal(
               (
-                await db.monitoringSource.findUniqueOrThrow({
-                  where: { id: authorized.id },
+                await fetch(recovery, {
+                  method: "POST",
+                  headers: { origin, cookie: other.cookie },
                 })
-              ).collectionCursor,
-              "scheduled-5",
+              ).status,
+              403,
+            );
+            const restarted = await post(recovery);
+            assert.equal(restarted.status, 201);
+            const replacement = await restarted.json();
+            assert.equal(
+              (await (await post(recovery)).json()).id,
+              replacement.id,
+            );
+            const afterRecovery = await checkpoint();
+            assert.equal(afterRecovery.collectionCursor, null);
+            assert.equal(afterRecovery.collectionPendingWatermark, null);
+            assert.deepEqual(
+              afterRecovery.collectionHighWatermark,
+              beforeRecovery.collectionHighWatermark,
+            );
+            await runCollection(
+              db,
+              {
+                collectInstagram: async (_credential, _account, cursor) => {
+                  assert.equal(cursor, null);
+                  return { posts: [postRecord], nextCursor: null };
+                },
+              },
+              replacement.id,
+              0,
+            );
+            assert.equal(
+              await db.collectedContent.count({
+                where: { sourceId: authorized.id },
+              }),
+              1,
+            );
+            assert.equal(
+              await db.auditEvent.count({
+                where: {
+                  objectId: stalled.id,
+                  action: "collection.traversal_restarted",
+                },
+              }),
+              1,
             );
           },
         );

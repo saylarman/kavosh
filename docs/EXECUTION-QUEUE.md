@@ -68,3 +68,7 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-02 adds fenced, encrypted manual credential rotation for eligible Instagram owners. Continue scheduled rotation, credential notices and Instagram media.
 - CORE-07 adds published organization weight versions and authorized related-source recommendations. Topic policies, persisted evaluations and trend history, more recommendation kinds and private reviewer feedback remain independently executable.
 - CORE-04 adds index-backed paging for older source metadata. FC-02 report catalog loading distinguishes forbidden access and allows retry after a transient failure.
+- CORE-02 adds an audited owner-only restart from the first Instagram page after an eligible failure. Continue automatic provider-specific invalidation recovery where the official response permits reliable identification.
+- CORE-02 adds bounded scheduled credential rotation with persistent retry information. Expiration and provider failure notifications remain.
+- CORE-07 adds scoped ranking evaluation history and current actor recommendation feedback. Continue ranking comparisons, trend views, topic policies and more recommendation types.
+- CORE-08 includes media-type faceting in saved filters and protected paginated content-version history. Full topic/match facets, suggestions and export remain.
