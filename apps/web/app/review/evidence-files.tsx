@@ -24,6 +24,7 @@ const mediaWords = {
     pending: "در انتظار دریافت",
     running: "در حال دریافت",
     failed: "دریافت ناموفق بود.",
+    unavailable: "ارائه‌دهنده این رسانه را در دسترس قرار نداد.",
     imageHistory: "تاریخچهٔ تصاویر نمایه",
     current: "تصویر فعلی",
     next: "تصاویر قدیمی‌تر",
@@ -42,6 +43,7 @@ const mediaWords = {
     pending: "Awaiting collection",
     running: "Collecting media",
     failed: "Media collection failed.",
+    unavailable: "The provider did not make this file available.",
     imageHistory: "Profile image history",
     current: "Current image",
     next: "Older images",
@@ -68,7 +70,9 @@ export function EvidenceFiles({
   const [error, setError] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [statuses, setStatuses] = useState<{ id: string; state: string }[]>([]);
+  const [statuses, setStatuses] = useState<
+    { id: string; state: string; failure?: string | null }[]
+  >([]);
   const [pending, setPending] = useState(false);
   const [revision, setRevision] = useState(0);
   const [after, setAfter] = useState<string>();
@@ -247,14 +251,16 @@ export function EvidenceFiles({
         !statuses.length &&
         !currentFile && <p>{words.empty}</p>}
       {statuses.map(
-        ({ id, state }) =>
+        ({ id, state, failure }) =>
           state !== "READY" && (
             <p key={id} role="status">
               {state === "PENDING"
                 ? words.pending
                 : state === "RUNNING"
                   ? words.running
-                  : words.failed}
+                  : failure === "PROVIDER_REFERENCE_UNAVAILABLE"
+                    ? words.unavailable
+                    : words.failed}
             </p>
           ),
       )}

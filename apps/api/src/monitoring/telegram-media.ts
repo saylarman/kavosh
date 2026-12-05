@@ -9,11 +9,11 @@ import { Database } from "../identity/database";
 import { authorizedSource } from "../intelligence/ranking";
 import { openSecret } from "../security/secrets";
 import {
-  fetchInstagramPhoto,
+  fetchInstagramMedia,
   fetchTelegramMedia,
   type ProviderMediaMime,
 } from "./provider-media";
-import { resolveInstagramImage } from "./instagram-media";
+import { resolveInstagramMedia } from "./instagram-media";
 import type { TelegramBotAdapter } from "./providers";
 
 const maximum = 5 * 1024 * 1024;
@@ -138,7 +138,7 @@ export async function runProviderMedia(
   id: string,
   generation: number,
   download: typeof fetchTelegramMedia = fetchTelegramMedia,
-  instagram = { resolve: resolveInstagramImage, download: fetchInstagramPhoto },
+  instagram = { resolve: resolveInstagramMedia, download: fetchInstagramMedia },
 ) {
   const leaseId = randomUUID();
   const now = new Date();
@@ -273,8 +273,14 @@ export async function runProviderMedia(
       throw new Error();
 
     failure = "PROVIDER_MEDIA_UNAVAILABLE";
+    const instagramMime = mime === "video/mp4" ? "video/mp4" : "image/jpeg";
     const resolveInstagram = () =>
-      instagram.resolve(credential, connection.externalId, job.reference);
+      instagram.resolve(
+        credential,
+        connection.externalId,
+        job.reference,
+        instagramMime,
+      );
     const beforeDownload = async () => {
       failure = "ACCESS_CHANGED";
       if (!(await sameCredentials())) throw new Error();
@@ -284,9 +290,15 @@ export async function runProviderMedia(
     if (providerName === "INSTAGRAM") {
       const reference = await resolveInstagram();
       if (reference.state === "DENIED") failure = "ACCESS_CHANGED";
+      if (reference.state === "UNAVAILABLE")
+        failure = "PROVIDER_REFERENCE_UNAVAILABLE";
       if (reference.state !== "AVAILABLE") throw new Error();
       await beforeDownload();
-      content = await instagram.download(reference.mediaUrl, maxBytes);
+      content = await instagram.download(
+        reference.mediaUrl,
+        maxBytes,
+        instagramMime,
+      );
     } else {
       const reference = await provider.resolveMedia(credential, job.reference);
       if (
@@ -390,7 +402,9 @@ export async function runProviderMedia(
         where: { ...owned, leaseUntil: { gt: new Date() } },
         data: {
           state:
-            generation + 1 >= maximumAttempts || failure === "ACCESS_CHANGED"
+            generation + 1 >= maximumAttempts ||
+            failure === "ACCESS_CHANGED" ||
+            failure === "PROVIDER_REFERENCE_UNAVAILABLE"
               ? "FAILED"
               : "PENDING",
           failure,

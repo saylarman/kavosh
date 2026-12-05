@@ -1720,6 +1720,76 @@ test("an organization administrator saves a token budget in Persian and reads it
   }
 });
 
+test("the Instagram expiry notice opens the authorized organization connection", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        externalId: "110201",
+        provider: "INSTAGRAM",
+        label: "Synthetic account due for renewal",
+        visibility: "PERSONAL",
+        encryptedCredential: "synthetic-envelope-for-inbox-test",
+        credentialExpiresAt: new Date(Date.now() - 3_600_000),
+      },
+    });
+    await db.notification.create({
+      data: {
+        organizationId,
+        connectionId: connection.id,
+        recipientId: ownerId,
+        kind: "INSTAGRAM_CREDENTIAL_EXPIRY",
+        eventKey: "expiry-fixture-" + connection.id,
+      },
+    });
+    const inbox = "/notifications/" + organizationId;
+    await page.goto(inbox);
+    await expect(
+      page.getByRole("link", {
+        name: "تاریخ انقضای مجوز اینستاگرام را بررسی کنید",
+      }),
+    ).toBeVisible();
+    await page
+      .getByRole("combobox", { name: "زبان", exact: true })
+      .selectOption("en");
+    const notice = page.getByRole("link", {
+      name: "Check when your Instagram authorization expires",
+    });
+    await notice.click();
+    await expect(page).toHaveURL(
+      new RegExp(
+        "/management\\?organization=" +
+          organizationId +
+          "#connection-" +
+          connection.id +
+          "$",
+      ),
+    );
+    const record = page.locator("#connection-" + connection.id);
+    await expect(record).toContainText("Synthetic account due for renewal");
+    await expect(record).toContainText("مجوز منقضی");
+    await db.socialConnection.update({
+      where: { id: connection.id },
+      data: { state: "DISCONNECTED", encryptedCredential: null },
+    });
+    await page.goto(inbox);
+    await expect(
+      page.getByText("اعلانی وجود ندارد.", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
 test("a reviewer receives and archives a case assignment notification", async ({
   page,
 }) => {

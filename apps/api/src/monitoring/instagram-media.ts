@@ -1,15 +1,24 @@
 import type { Prisma } from "@prisma/client";
 
-type InstagramImage =
+const instagramMediaMimes = {
+  IMAGE: "image/jpeg",
+  VIDEO: "video/mp4",
+} as const;
+type InstagramMediaType = keyof typeof instagramMediaMimes;
+export type InstagramMediaMime =
+  (typeof instagramMediaMimes)[InstagramMediaType];
+
+type InstagramMedia =
   | { state: "AVAILABLE"; mediaUrl: string }
   | { state: "DENIED" | "UNAVAILABLE" };
 
-export async function registerInstagramImage(
+export async function registerInstagramMedia(
   tx: Prisma.TransactionClient,
   organizationId: string,
   actorId: string,
   observationId: string,
   mediaId: string,
+  mediaType: InstagramMediaType,
 ) {
   await tx.telegramMediaCollection.createMany({
     data: {
@@ -19,7 +28,7 @@ export async function registerInstagramImage(
       provider: "INSTAGRAM",
       providerUniqueId: mediaId,
       reference: mediaId,
-      mime: "image/jpeg",
+      mime: instagramMediaMimes[mediaType],
     },
     skipDuplicates: true,
   });
@@ -51,18 +60,19 @@ async function boundedResponse(response: Response) {
 }
 
 /** Re-resolve the signed URL from the official API for the same owned media ID. */
-export async function resolveInstagramImage(
+export async function resolveInstagramMedia(
   credential: string,
   accountId: string,
   mediaId: string,
-): Promise<InstagramImage> {
+  expectedMime: InstagramMediaMime,
+): Promise<InstagramMedia> {
   const version = process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION ?? "";
   if (
     !/^v\d{1,3}\.0$/u.test(version) ||
     !/^\d{1,32}$/u.test(accountId) ||
     !/^\d{1,32}$/u.test(mediaId)
   ) {
-    throw new Error("Instagram image collection unavailable");
+    throw new Error("Instagram media collection unavailable");
   }
   const endpoint = new URL(
     "https://graph.instagram.com/" + version + "/" + mediaId,
@@ -90,7 +100,7 @@ export async function resolveInstagramImage(
     if (raw?.id !== mediaId || raw?.owner?.id !== accountId)
       return { state: "DENIED" };
     if (
-      raw.media_type !== "IMAGE" ||
+      raw.media_type !== (expectedMime === "video/mp4" ? "VIDEO" : "IMAGE") ||
       typeof raw.media_url !== "string" ||
       !raw.media_url.length ||
       raw.media_url.length > 4096 ||

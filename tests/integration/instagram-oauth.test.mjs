@@ -406,6 +406,132 @@ test(
             }
           },
         );
+        await workspace.test(
+          "authorized Instagram MP4 is stored and served through the observation grant",
+          async () => {
+            const videoId = "123459";
+            const run = await queue();
+            await runCollection(
+              db,
+              {
+                async collectInstagram() {
+                  return {
+                    posts: [{ ...postRecord, id: videoId, mediaType: "VIDEO" }],
+                    nextCursor: null,
+                  };
+                },
+              },
+              run.id,
+              0,
+            );
+            const videoContent = await db.collectedContent.findFirstOrThrow({
+              where: { sourceId: authorized.id, externalId: videoId },
+            });
+            const job = await db.telegramMediaCollection.findFirstOrThrow({
+              where: { observation: { contentId: videoContent.id } },
+            });
+            assert.equal(job.provider, "INSTAGRAM");
+            assert.equal(job.mime, "video/mp4");
+            const root = await mkdtemp(
+              join(tmpdir(), "kavosh-instagram-video-"),
+            );
+            const priorRoot = process.env.KAVOSH_STORAGE_ROOT;
+            process.env.KAVOSH_STORAGE_ROOT = root;
+            try {
+              const mp4 = Buffer.from(
+                "000000186674797069736f6d0000020069736f6d6d703431000000086d646174",
+                "hex",
+              );
+              let content = Buffer.from(
+                "000001006674797069736f6d00000200",
+                "hex",
+              );
+              const instagram = {
+                async resolve(_credential, accountId, mediaId, mime) {
+                  assert.equal(accountId, connection.externalId);
+                  assert.equal(mediaId, videoId);
+                  assert.equal(mime, "video/mp4");
+                  return {
+                    state: "AVAILABLE",
+                    mediaUrl:
+                      "https://scontent-fixture.cdninstagram.com/video.mp4",
+                  };
+                },
+                async download(_url, _limit, mime) {
+                  assert.equal(mime, "video/mp4");
+                  return content;
+                },
+              };
+              await runProviderMedia(db, {}, job.id, 0, undefined, instagram);
+              const rejected =
+                await db.telegramMediaCollection.findUniqueOrThrow({
+                  where: { id: job.id },
+                });
+              assert.equal(rejected.failure, "STORAGE_REJECTED");
+              assert.equal(rejected.fileId, null);
+              content = mp4;
+              await runProviderMedia(db, {}, job.id, 1, undefined, instagram);
+              const ready = await db.telegramMediaCollection.findUniqueOrThrow({
+                where: { id: job.id },
+              });
+              assert.equal(ready.state, "READY");
+              const path =
+                base +
+                "/organizations/" +
+                org.id +
+                "/observations/" +
+                job.observationId +
+                "/files/" +
+                ready.fileId;
+              for (const action of ["preview", "download"]) {
+                const grant = await post(path + "/grants/" + action);
+                assert.equal(grant.status, 201);
+                const { secret } = await grant.json();
+                const response = await fetch(path + "/content/" + action, {
+                  method: "POST",
+                  headers: {
+                    origin,
+                    cookie: actor.cookie,
+                    "x-file-grant": secret,
+                  },
+                });
+                assert.equal(response.status, 200);
+                assert.equal(response.headers.get("content-type"), "video/mp4");
+                assert.match(
+                  response.headers.get("content-disposition"),
+                  action === "preview" ? /^inline/u : /^attachment/u,
+                );
+                assert.deepEqual(
+                  Buffer.from(await response.arrayBuffer()),
+                  mp4,
+                );
+              }
+            } finally {
+              if (priorRoot === undefined)
+                delete process.env.KAVOSH_STORAGE_ROOT;
+              else process.env.KAVOSH_STORAGE_ROOT = priorRoot;
+              const collected =
+                await db.telegramMediaCollection.findUniqueOrThrow({
+                  where: { id: job.id },
+                  select: { file: { select: { id: true, storageKey: true } } },
+                });
+              await db.telegramMediaCollection.delete({
+                where: { id: job.id },
+              });
+              if (collected.file) {
+                await db.protectedFile.delete({
+                  where: { id: collected.file.id },
+                });
+                await unlink(join(root, org.id, collected.file.storageKey));
+                await rmdir(join(root, org.id));
+              }
+              await db.collectedContent.delete({
+                where: { id: videoContent.id },
+              });
+              await rmdir(root);
+            }
+          },
+        );
         await processObservation(db, event.id);
         await processObservation(db, event.id);
         const runs = await db.analysisRun.findMany({

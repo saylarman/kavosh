@@ -22,6 +22,17 @@ export function isStoredMediaType(value: string): value is MediaType {
   return Object.hasOwn(signatures, value);
 }
 
+function validMp4FileTypeBox(input: Buffer) {
+  if (input.length < 16) return false;
+  const size = input.readUInt32BE();
+  if (size === 1) {
+    if (input.length < 24) return false;
+    const extendedSize = input.readBigUInt64BE(8);
+    return extendedSize >= 24n && extendedSize <= BigInt(input.length);
+  }
+  return size >= 16 && size <= input.length;
+}
+
 async function statIfPresent(path: string) {
   try {
     return await lstat(path);
@@ -110,7 +121,8 @@ export class FilesystemStorage implements ObjectStorage {
       !signature ||
       !input
         .subarray(signatureOffset, signatureOffset + signature.length)
-        .equals(signature)
+        .equals(signature) ||
+      (mime === "video/mp4" && !validMp4FileTypeBox(input))
     ) {
       throw new Error("File does not match an allowed media type");
     }

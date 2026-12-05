@@ -3,10 +3,10 @@ import { test } from "node:test";
 import dns from "node:dns/promises";
 import https from "node:https";
 import { EventEmitter } from "node:events";
-import { fetchInstagramPhoto } from "../../dist/apps/api/src/monitoring/provider-media.js";
-import { resolveInstagramImage } from "../../dist/apps/api/src/monitoring/instagram-media.js";
+import { fetchInstagramMedia } from "../../dist/apps/api/src/monitoring/provider-media.js";
+import { resolveInstagramMedia } from "../../dist/apps/api/src/monitoring/instagram-media.js";
 
-test("Instagram only resolves owned images through the official media endpoint", async (suite) => {
+test("Instagram only resolves matching owned media through the official endpoint", async (suite) => {
   const previous = process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION;
   process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION = "v26.0";
   suite.after(() => {
@@ -33,19 +33,29 @@ test("Instagram only resolves owned images through the official media endpoint",
     assert.equal(options.redirect, "error");
     return Response.json(value);
   });
-  const resolve = () => resolveInstagramImage("synthetic", "456", "123");
+  const resolve = (mime = "image/jpeg") =>
+    resolveInstagramMedia("synthetic", "456", "123", mime);
   assert.deepEqual(await resolve(), { state: "AVAILABLE", mediaUrl: url });
-  value = { ...value, media_url: undefined };
+  assert.deepEqual(await resolve("video/mp4"), { state: "UNAVAILABLE" });
+  value = { ...value, media_type: "VIDEO" };
+  assert.deepEqual(await resolve("video/mp4"), {
+    state: "AVAILABLE",
+    mediaUrl: url,
+  });
   assert.deepEqual(await resolve(), { state: "UNAVAILABLE" });
+  value = { ...value, media_url: undefined };
+  assert.deepEqual(await resolve("video/mp4"), { state: "UNAVAILABLE" });
   value = { ...value, owner: { id: "999" } };
-  assert.deepEqual(await resolve(), { state: "DENIED" });
+  assert.deepEqual(await resolve("video/mp4"), { state: "DENIED" });
   value = { ...value, unknown: "a".repeat(66_000) };
   await assert.rejects(resolve(), /Instagram media lookup failed/);
 });
 
-test("Instagram image transfers validate the signed CDN host, DNS, headers and streaming bound", async (suite) => {
+test("Instagram media transfers validate the signed CDN host, DNS, headers and streaming bound", async (suite) => {
   let destination = "127.0.0.1";
   let mode = "redirect";
+  let contentType = "image/jpeg";
+  let bytes = Buffer.from("ffd8ff00", "hex");
   let requests = 0;
   let lookups = 0;
   suite.mock.method(dns, "lookup", async () => {
@@ -64,12 +74,11 @@ test("Instagram image transfers validate the signed CDN host, DNS, headers and s
       response.destroy = () => {};
       response.statusCode = mode === "redirect" ? 302 : 200;
       response.headers = {
-        "content-type": mode === "html" ? "text/html" : "image/jpeg",
+        "content-type": mode === "html" ? "text/html" : contentType,
       };
       receive(response);
       if (mode === "oversized") response.emit("data", Buffer.alloc(33));
-      if (mode === "complete")
-        response.emit("data", Buffer.from("ffd8ff00", "hex"));
+      if (mode === "complete") response.emit("data", bytes);
       response.emit("end");
     };
     return request;
@@ -82,14 +91,15 @@ test("Instagram image transfers validate the signed CDN host, DNS, headers and s
     "https://other.cdninstagram.com/image.jpg",
   ])
     await assert.rejects(
-      fetchInstagramPhoto(unsafe, 32),
+      fetchInstagramMedia(unsafe, 32, "image/jpeg"),
       /Invalid Instagram media destination/,
     );
   assert.equal(lookups, 0);
-  const download = () =>
-    fetchInstagramPhoto(
+  const download = (mime = "image/jpeg") =>
+    fetchInstagramMedia(
       "https://scontent-fixture.cdninstagram.com/image.jpg?test=signature",
       32,
+      mime,
     );
   await assert.rejects(download(), /Invalid provider media destination/);
   assert.equal(requests, 0);
@@ -101,4 +111,17 @@ test("Instagram image transfers validate the signed CDN host, DNS, headers and s
   await assert.rejects(download(), /exceeds the byte limit/);
   mode = "complete";
   assert.deepEqual(await download(), Buffer.from("ffd8ff00", "hex"));
+  await assert.rejects(
+    download("video/mp4"),
+    /Rejected provider media response/,
+  );
+  contentType = "video/mp4";
+  bytes = Buffer.from(
+    "000000186674797069736f6d0000020069736f6d6d703431",
+    "hex",
+  );
+  mode = "oversized";
+  await assert.rejects(download("video/mp4"), /exceeds the byte limit/);
+  mode = "complete";
+  assert.deepEqual(await download("video/mp4"), bytes);
 });

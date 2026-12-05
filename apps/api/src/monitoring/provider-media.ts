@@ -1,6 +1,7 @@
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
 import { BlockList, isIPv4 } from "node:net";
+import type { InstagramMediaMime } from "./instagram-media";
 
 const blocked = new BlockList();
 for (const [address, bits] of [
@@ -58,7 +59,11 @@ export async function fetchTelegramMedia(
   );
 }
 
-export async function fetchInstagramPhoto(mediaUrl: string, maxBytes: number) {
+export async function fetchInstagramMedia(
+  mediaUrl: string,
+  maxBytes: number,
+  expectedMime: InstagramMediaMime,
+) {
   const target = new URL(mediaUrl);
   if (
     target.protocol !== "https:" ||
@@ -75,7 +80,7 @@ export async function fetchInstagramPhoto(mediaUrl: string, maxBytes: number) {
   return fetchPinnedMedia(
     target.hostname,
     target.pathname + target.search,
-    "image/jpeg",
+    expectedMime,
     maxBytes,
     false,
   );

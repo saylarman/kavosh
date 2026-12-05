@@ -75,3 +75,4 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-02/03 adds protected JPEG attachments from owned Instagram IMAGE posts. Next cover supported album/video/profile-image variants, provider-specific retention and broader live media acceptance.
 - CORE-02 and W10 notification work add deduplicated Instagram expiry notices through the existing inbox. Rotation archives the previous notice. Additional notification kinds, preferences and authorized delivery channels remain.
 - CORE-07 compares two saved evaluations after reading both under current authorization. Continue trend history, topic policy scope and keyword rankings.
+- CORE-02/03 adds bounded MP4 on official owned Instagram VIDEO posts. Carousel children, profile photos and wider provider acceptance remain.

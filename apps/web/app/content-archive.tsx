@@ -3,6 +3,15 @@ import { useEffect, useState } from "react";
 import { EvidenceFiles } from "./review/evidence-files";
 
 type MediaType = "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM" | "DOCUMENT" | "UNKNOWN";
+
+function showsProtectedMedia(entry: Entry) {
+  const { mediaType, source } = entry.content;
+  return (
+    source.provider === "TELEGRAM" ||
+    (source.provider === "INSTAGRAM" &&
+      (mediaType === "IMAGE" || mediaType === "VIDEO"))
+  );
+}
 type Entry = {
   id: string;
   observedAt: string;
@@ -653,14 +662,10 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
                   path={`/api/v1/organizations/${organizationId}/content/${item.content.id}/versions`}
                   organizationId={organizationId}
                   language={language}
-                  media={
-                    item.content.source.provider === "TELEGRAM" ||
-                    item.content.mediaType === "IMAGE"
-                  }
+                  media={showsProtectedMedia(item)}
                 />
               )}
-              {(item.content.source.provider === "TELEGRAM" ||
-                item.content.mediaType === "IMAGE") && (
+              {showsProtectedMedia(item) && (
                 <>
                   <button
                     type="button"

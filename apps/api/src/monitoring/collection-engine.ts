@@ -10,7 +10,7 @@ import {
   planInstagramPage,
 } from "./instagram-collection";
 import { ObservationWriter } from "./observation-writer";
-import { registerInstagramImage } from "./instagram-media";
+import { registerInstagramMedia } from "./instagram-media";
 import { registerTelegramProfileMedia } from "./telegram-media";
 
 const attemptLimit = 5;
@@ -341,13 +341,14 @@ export async function runCollection(
               },
               tx,
             );
-            if (post.mediaType === "IMAGE") {
-              await registerInstagramImage(
+            if (post.mediaType === "IMAGE" || post.mediaType === "VIDEO") {
+              await registerInstagramMedia(
                 tx,
                 organizationId,
                 actorId,
                 observation.observationId,
                 post.id,
+                post.mediaType,
               );
             }
           }

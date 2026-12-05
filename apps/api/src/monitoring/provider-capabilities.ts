@@ -24,7 +24,7 @@ const catalogue = {
   webhooks: ["P", "T", "T"],
   text: ["P", "T", "P"],
   images: ["P", "T", "P"],
-  video: ["P", "T", "T"],
+  video: ["P", "T", "P"],
   memberCounts: ["P", "U", "N"],
   viewCounts: ["U", "U", "T"],
   engagementMetrics: ["T", "U", "P"],
