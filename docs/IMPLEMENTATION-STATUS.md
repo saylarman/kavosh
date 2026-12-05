@@ -141,3 +141,5 @@ Migration 049 extends the shared protected media queue to JPEG attachments from 
 Migration 050 adds owner-scoped in-app Instagram expiration notices with a connection provenance constraint. Successful credential renewal archives notices for the superseded credential. The ranking workspace can compare two authorized published evaluations in Persian and English.
 
 Migration 051 allows protected MP4 for owned Instagram VIDEO posts under the same bounded provider transfer and storage authorization. The current size ceiling remains 5 MiB. Album and profile media, broader video delivery and live qualification remain open.
+
+Migration 052 adds an internal workload completion notice for the owner. Its inbox reads and mutations recompute the current artifact authorization, including expiry and provenance. Migration 053 adds ordered, bounded child retrieval for an authorized Instagram album. The worker stores eligible JPEG and MP4 children with parent observation provenance and flags incomplete listings.

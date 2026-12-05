@@ -88,6 +88,30 @@ test("queued Persian and English PDF reports survive reload and download through
           .toString(),
       ).toBe("%PDF-");
     }
+    const inbox = "/notifications/" + org.id;
+    await page.goto(inbox);
+    await expect(
+      page.getByRole("link", { name: "گزارش حجم کار شما آماده است" }),
+    ).toHaveCount(2);
+    await page
+      .getByRole("combobox", { name: "زبان", exact: true })
+      .selectOption("en");
+    const completion = page.getByRole("link", {
+      name: "Your workload report is ready",
+    });
+    await expect(completion).toHaveCount(2);
+    await completion.first().click();
+    await expect(
+      page.getByRole("heading", { name: "گزارش‌ها", exact: true }),
+    ).toBeVisible();
+    await prisma.workloadExport.updateMany({
+      where: { organizationId: org.id, ownerId: user.id },
+      data: { createdAt: new Date(Date.now() - 2 * 86_400_000) },
+    });
+    await page.goto(inbox);
+    await expect(
+      page.getByText("اعلانی وجود ندارد.", { exact: true }),
+    ).toBeVisible();
     expect(browserErrors).toEqual([]);
   } finally {
     await prisma.$disconnect();

@@ -12,17 +12,34 @@ import {
   Req,
 } from "@nestjs/common";
 import type { Request } from "express";
+import { Prisma } from "@prisma/client";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { caseScope } from "../review/cases";
 import { readableConnection } from "../monitoring/registry";
+import { visibleWorkloadNoticeIds } from "./workload-notice-access";
 
-function inbox(organizationId: string, userId: string) {
+async function inbox(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+  reportFilter?: Prisma.NotificationWhereInput,
+): Promise<Prisma.NotificationWhereInput> {
   return {
     organizationId,
     recipientId: userId,
     archivedAt: null,
     OR: [
+      {
+        id: {
+          in: await visibleWorkloadNoticeIds(
+            tx,
+            organizationId,
+            userId,
+            reportFilter,
+          ),
+        },
+      },
       { reviewCase: caseScope(organizationId, userId, true) },
       {
         kind: "INSTAGRAM_CREDENTIAL_EXPIRY",
@@ -54,48 +71,63 @@ export class NotificationController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    const where = inbox(organizationId, userId);
     if (filter !== undefined && filter !== "unread" && filter !== "all")
       throw new BadRequestException();
-    const filtered = filter === "unread" ? { ...where, readAt: null } : where;
-    const cursor = after
-      ? await this.db.notification.findFirst({
-          where: { ...filtered, id: after },
-          select: { id: true, createdAt: true },
-        })
-      : null;
-    if (after && !cursor) throw new NotFoundException();
-    const [items, unread] = await this.db.$transaction([
-      this.db.notification.findMany({
-        where: cursor
-          ? {
-              ...filtered,
-              AND: [
-                {
-                  OR: [
-                    { createdAt: { lt: cursor.createdAt } },
-                    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-                  ],
-                },
-              ],
-            }
-          : filtered,
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-        take: 51,
-        select: {
-          id: true,
-          caseId: true,
-          connectionId: true,
-          kind: true,
-          readAt: true,
-          createdAt: true,
-        },
-      }),
-      this.db.notification.count({ where: { ...where, readAt: null } }),
-    ]);
-    return items.length > 50
-      ? { items: items.slice(0, 50), unread, next: items[49].id }
-      : { items, unread };
+    return this.db.$transaction(
+      async (tx) => {
+        const where = await inbox(
+          tx,
+          organizationId,
+          userId,
+          filter === "unread" ? { readAt: null } : undefined,
+        );
+        const filtered =
+          filter === "unread" ? { ...where, readAt: null } : where;
+        const cursor = after
+          ? await tx.notification.findFirst({
+              where: { ...filtered, id: after },
+              select: { id: true, createdAt: true },
+            })
+          : null;
+        if (after && !cursor) throw new NotFoundException();
+        const items = await tx.notification.findMany({
+          where: cursor
+            ? {
+                ...filtered,
+                AND: [
+                  {
+                    OR: [
+                      { createdAt: { lt: cursor.createdAt } },
+                      { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                    ],
+                  },
+                ],
+              }
+            : filtered,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 51,
+          select: {
+            id: true,
+            caseId: true,
+            connectionId: true,
+            workloadExecutionId: true,
+            kind: true,
+            readAt: true,
+            createdAt: true,
+          },
+        });
+        const unread = await tx.notification.count({
+          where: { ...where, readAt: null },
+        });
+        return items.length > 50
+          ? { items: items.slice(0, 50), unread, next: items[49].id }
+          : { items, unread };
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: 15_000,
+      },
+    );
   }
 
   @Post("read-all")
@@ -105,10 +137,19 @@ export class NotificationController {
   ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
-    return this.db.notification.updateMany({
-      where: { ...inbox(organizationId, userId), readAt: null },
-      data: { readAt: new Date() },
-    });
+    return this.db.$transaction(
+      async (tx) => {
+        const where = await inbox(tx, organizationId, userId, { readAt: null });
+        return tx.notification.updateMany({
+          where: { ...where, readAt: null },
+          data: { readAt: new Date() },
+        });
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: 15_000,
+      },
+    );
   }
 
   @Post(":id/:action")
@@ -122,21 +163,28 @@ export class NotificationController {
     const { userId } = await this.access.authenticate(request);
     if (action !== "read" && action !== "archive")
       throw new NotFoundException();
-    const where = { id, ...inbox(organizationId, userId) };
-    const changed = await this.db.notification.updateMany({
-      where: action === "read" ? { ...where, readAt: null } : where,
-      data:
-        action === "read" ? { readAt: new Date() } : { archivedAt: new Date() },
-    });
-    if (
-      !changed.count &&
-      (action !== "read" ||
-        !(await this.db.notification.findFirst({
-          where,
-          select: { id: true },
-        })))
-    )
-      throw new NotFoundException();
-    return { updated: true };
+    return this.db.$transaction(
+      async (tx) => {
+        const where = {
+          ...(await inbox(tx, organizationId, userId, { id })),
+          id,
+        };
+        const changed = await tx.notification.updateMany({
+          where: action === "read" ? { ...where, readAt: null } : where,
+          data:
+            action === "read"
+              ? { readAt: new Date() }
+              : { archivedAt: new Date() },
+        });
+        if (
+          !changed.count &&
+          (action !== "read" ||
+            !(await tx.notification.findFirst({ where, select: { id: true } })))
+        )
+          throw new NotFoundException();
+        return { updated: true };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
   }
 }

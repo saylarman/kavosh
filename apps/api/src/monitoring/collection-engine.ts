@@ -341,7 +341,11 @@ export async function runCollection(
               },
               tx,
             );
-            if (post.mediaType === "IMAGE" || post.mediaType === "VIDEO") {
+            if (
+              post.mediaType === "IMAGE" ||
+              post.mediaType === "VIDEO" ||
+              post.mediaType === "CAROUSEL_ALBUM"
+            ) {
               await registerInstagramMedia(
                 tx,
                 organizationId,

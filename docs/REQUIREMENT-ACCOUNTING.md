@@ -35,7 +35,7 @@ The explicitly reviewed entries are documentary baseline obligations with no int
 - KAV-04-004 — Controlled Instagram OAuth, connected-account authorization, concurrent manual refresh fencing, scheduled maintenance and encrypted token rotation.
 - KAV-05-005 — Telegram source refresh, protected profile image persistence, scoped history and grant authorization in controlled integration.
 - KAV-06-001 — Controlled Instagram collection commits bounded pages, watermarks and shared observation outbox, including revocation and expiry denial.
-- KAV-06-011 — Controlled Telegram and owned Instagram attachment collection, destination validation, protected storage and observation file grants including revocation.
+- KAV-06-011 — Controlled Telegram and owned Instagram attachment collection, carousel provenance, destination validation and revocation of protected grants.
 - KAV-08-001 — Source profile projects persisted authorized metadata and bilingual capability states and returns denial after revocation.
 - KAV-08-003 — Controlled archive version history with current source grants, protected file references and media filters.
 - KAV-09-002 — Controlled operational archive tests cover combined filters, filter-bound pagination and current source/connection access.
@@ -47,6 +47,6 @@ The explicitly reviewed entries are documentary baseline obligations with no int
 - KAV-12-004 — Saved workload configuration and authorized preview in isolated integration and Edge.
 - KAV-12-001 — Tenant-scoped workspace and platform dashboard routes verified with source and connection isolation.
 - KAV-12-005 — Controlled production handler and scheduler verify private XLSX and Persian/English PDF, protected download, deduplication and disabled-owner rejection.
-- KAV-12-006 — Current-recipient case and expiry notices verified with deduplication, ownership changes and automatic archival after rotation.
+- KAV-12-006 — Case, expiry and workload completion notices retain recipient, ownership and current artifact provenance guards.
 - KAV-13-003 — Protected evidence holds and guarded manual deletion, plus persistent scan batches, lease recovery, acknowledgment and revocation tests.
 - KAV-13-006 — Isolated regression covers workload exports and case evidence after access revocation.

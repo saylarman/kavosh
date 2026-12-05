@@ -37,7 +37,7 @@ const integrationEvidence = {
   "KAV-06-001":
     "Controlled Instagram collection commits bounded pages, watermarks and shared observation outbox, including revocation and expiry denial",
   "KAV-06-011":
-    "Controlled Telegram and owned Instagram attachment collection, destination validation, protected storage and observation file grants including revocation",
+    "Controlled Telegram and owned Instagram attachment collection, carousel provenance, destination validation and revocation of protected grants",
   "KAV-08-001":
     "Source profile projects persisted authorized metadata and bilingual capability states and returns denial after revocation",
   "KAV-08-003":
@@ -61,7 +61,7 @@ const integrationEvidence = {
   "KAV-12-005":
     "Controlled production handler and scheduler verify private XLSX and Persian/English PDF, protected download, deduplication and disabled-owner rejection",
   "KAV-12-006":
-    "Current-recipient case and expiry notices verified with deduplication, ownership changes and automatic archival after rotation",
+    "Case, expiry and workload completion notices retain recipient, ownership and current artifact provenance guards",
   "KAV-13-003":
     "Protected evidence holds and guarded manual deletion, plus persistent scan batches, lease recovery, acknowledgment and revocation tests",
   "KAV-13-006":

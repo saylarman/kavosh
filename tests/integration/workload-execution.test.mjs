@@ -141,6 +141,93 @@ test(
       await db.workloadExport.count({ where: { ownerId: owner.id } }),
       1,
     );
+    await suite.test(
+      "completion notices share live artifact access and hide revoked reports",
+      async () => {
+        const path =
+          (await app.getUrl()) +
+          "/api/v1/organizations/" +
+          organization.id +
+          "/notifications";
+        const inbox = (suffix = "", method = "GET", cookie = owner.cookie) =>
+          fetch(path + suffix, { method, headers: { origin, cookie } });
+        const result = await (await inbox()).json();
+        assert.equal(result.unread, 1);
+        assert.equal(result.items.length, 1);
+        const notice = result.items[0];
+        assert.equal(notice.kind, "WORKLOAD_REPORT_COMPLETED");
+        assert.equal(notice.workloadExecutionId, finished.id);
+        assert.equal(notice.caseId, null);
+        assert.equal(notice.connectionId, null);
+        assert.deepEqual(await (await inbox("", "GET", other.cookie)).json(), {
+          items: [],
+          unread: 0,
+        });
+        assert.equal(
+          (await inbox("/" + notice.id + "/read", "POST", other.cookie)).status,
+          404,
+        );
+        const artifact = await db.workloadExport.findUniqueOrThrow({
+          where: { id: finished.exportId },
+        });
+        async function assertDenied() {
+          assert.deepEqual(await (await inbox()).json(), {
+            items: [],
+            unread: 0,
+          });
+          assert.equal((await inbox("?after=" + notice.id)).status, 404);
+          assert.equal(
+            (await inbox("/" + notice.id + "/read", "POST")).status,
+            404,
+          );
+          assert.equal(
+            (await inbox("/" + notice.id + "/archive", "POST")).status,
+            404,
+          );
+          assert.deepEqual(await (await inbox("/read-all", "POST")).json(), {
+            count: 0,
+          });
+        }
+        await db.workloadExport.update({
+          where: { id: artifact.id },
+          data: {
+            snapshot: {
+              ...artifact.snapshot,
+              provenance: "synthetic-changed-provenance",
+            },
+          },
+        });
+        await assertDenied();
+        await db.workloadExport.update({
+          where: { id: artifact.id },
+          data: { snapshot: artifact.snapshot, createdAt: new Date(0) },
+        });
+        await assertDenied();
+        await db.workloadExport.update({
+          where: { id: artifact.id },
+          data: { createdAt: artifact.createdAt },
+        });
+        await db.membership.deleteMany({
+          where: { organizationId: organization.id, userId: owner.id },
+        });
+        await assertDenied();
+        await db.membership.create({
+          data: {
+            organizationId: organization.id,
+            userId: owner.id,
+            roleId: role.id,
+          },
+        });
+        assert.equal(
+          (await inbox("/" + notice.id + "/read", "POST")).status,
+          201,
+        );
+        assert.deepEqual(await (await inbox("?filter=unread")).json(), {
+          items: [],
+          unread: 0,
+        });
+      },
+    );
     async function download(id) {
       const issued = await request("/exports/" + id + "/grant", {
         method: "POST",

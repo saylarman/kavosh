@@ -4,7 +4,66 @@ import dns from "node:dns/promises";
 import https from "node:https";
 import { EventEmitter } from "node:events";
 import { fetchInstagramMedia } from "../../dist/apps/api/src/monitoring/provider-media.js";
-import { resolveInstagramMedia } from "../../dist/apps/api/src/monitoring/instagram-media.js";
+import {
+  listInstagramCarousel,
+  resolveInstagramMedia,
+} from "../../dist/apps/api/src/monitoring/instagram-media.js";
+
+test("Instagram children traversal is owned, ordered and bounded to the official parent route", async (suite) => {
+  const previous = process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION;
+  process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION = "v26.0";
+  suite.after(() => {
+    if (previous === undefined)
+      delete process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION;
+    else process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION = previous;
+  });
+  let owner = "456";
+  const visits = [];
+  suite.mock.method(globalThis, "fetch", async (target, options) => {
+    assert.equal(target.origin, "https://graph.instagram.com");
+    assert.equal(options.redirect, "error");
+    if (target.pathname === "/v26.0/123")
+      return Response.json({
+        id: "123",
+        owner: { id: owner },
+        media_type: "CAROUSEL_ALBUM",
+      });
+    assert.equal(target.pathname, "/v26.0/123/children");
+    assert.equal(target.searchParams.get("limit"), "10");
+    const cursor = target.searchParams.get("after");
+    visits.push(cursor);
+    return Response.json({
+      data: cursor
+        ? [
+            { id: "321", media_type: "IMAGE" },
+            { id: "654", media_type: "VIDEO" },
+          ]
+        : [
+            { id: "321", media_type: "IMAGE" },
+            { id: "500" },
+            { id: "123", media_type: "VIDEO" },
+          ],
+      paging: {
+        next: "https://arbitrary.example/ignored",
+        cursors: { after: cursor ? "third" : "second" },
+      },
+    });
+  });
+  assert.deepEqual(await listInstagramCarousel("synthetic", "456", "123"), {
+    state: "AVAILABLE",
+    incomplete: true,
+    children: [
+      { id: "321", mediaType: "IMAGE", position: 1 },
+      { id: "654", mediaType: "VIDEO", position: 5 },
+    ],
+  });
+  assert.deepEqual(visits, [null, "second"]);
+  owner = "999";
+  assert.deepEqual(await listInstagramCarousel("synthetic", "456", "123"), {
+    state: "DENIED",
+  });
+  assert.deepEqual(visits, [null, "second"]);
+});
 
 test("Instagram only resolves matching owned media through the official endpoint", async (suite) => {
   const previous = process.env.KAVOSH_INSTAGRAM_GRAPH_VERSION;

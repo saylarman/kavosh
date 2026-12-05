@@ -13,6 +13,7 @@ import {
 } from "@nestjs/common";
 import { IsIn, IsUUID } from "class-validator";
 import { createHash, randomUUID } from "node:crypto";
+import { publishWorkloadCompletionNotice } from "../notifications/events";
 import type { Request } from "express";
 import type { Prisma } from "@prisma/client";
 import { Database } from "../identity/database";
@@ -370,6 +371,11 @@ export async function runWorkloadExecution(
         });
         if (!updated.count) throw new LostWorkloadLease();
         await auditWorkloadExecution(tx, row, "completed");
+        await publishWorkloadCompletionNotice(tx, {
+          organizationId,
+          workloadExecutionId: id,
+          recipientId: ownerId,
+        });
       },
       { isolationLevel: "Serializable" },
     );

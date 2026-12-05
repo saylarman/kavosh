@@ -25,6 +25,7 @@ const mediaWords = {
     running: "در حال دریافت",
     failed: "دریافت ناموفق بود.",
     unavailable: "ارائه‌دهنده این رسانه را در دسترس قرار نداد.",
+    carouselIncomplete: "فهرست رسانه‌های آلبوم کامل نیست.",
     imageHistory: "تاریخچهٔ تصاویر نمایه",
     current: "تصویر فعلی",
     next: "تصاویر قدیمی‌تر",
@@ -44,6 +45,7 @@ const mediaWords = {
     running: "Collecting media",
     failed: "Media collection failed.",
     unavailable: "The provider did not make this file available.",
+    carouselIncomplete: "The album media list is incomplete.",
     imageHistory: "Profile image history",
     current: "Current image",
     next: "Older images",
@@ -250,8 +252,12 @@ export function EvidenceFiles({
         !files.length &&
         !statuses.length &&
         !currentFile && <p>{words.empty}</p>}
-      {statuses.map(
-        ({ id, state, failure }) =>
+      {statuses.map(({ id, state, failure }) =>
+        failure === "PROVIDER_CHILDREN_INCOMPLETE" ? (
+          <p key={id} role="status">
+            {words.carouselIncomplete}
+          </p>
+        ) : (
           state !== "READY" && (
             <p key={id} role="status">
               {state === "PENDING"
@@ -262,7 +268,8 @@ export function EvidenceFiles({
                     ? words.unavailable
                     : words.failed}
             </p>
-          ),
+          )
+        ),
       )}
       <ul>
         {!forbidden &&

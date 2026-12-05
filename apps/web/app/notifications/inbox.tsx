@@ -8,6 +8,7 @@ type Inbox = {
     id: string;
     caseId: string | null;
     connectionId: string | null;
+    workloadExecutionId: string | null;
     kind: string;
     readAt: string | null;
   }[];
@@ -27,6 +28,7 @@ const copy = {
     assigned: "پرونده‌ای به شما تخصیص یافت",
     decision: "تصمیم تازه‌ای برای پرونده ثبت شد",
     expiry: "تاریخ انقضای مجوز اینستاگرام را بررسی کنید",
+    workloadComplete: "گزارش حجم کار شما آماده است",
     read: "علامت خوانده‌شده",
     archive: "بایگانی",
     next: "صفحهٔ بعد",
@@ -45,6 +47,7 @@ const copy = {
     assigned: "A case was assigned to you",
     decision: "A new case decision was recorded",
     expiry: "Check when your Instagram authorization expires",
+    workloadComplete: "Your workload report is ready",
     read: "Mark as read",
     archive: "Archive",
     next: "Next page",
@@ -155,7 +158,11 @@ export function NotificationInbox({
           <ul>
             {data.items.map((item) => (
               <li key={item.id}>
-                {item.connectionId ? (
+                {item.workloadExecutionId ? (
+                  <a href={"/reports/" + encodeURIComponent(organizationId)}>
+                    {words.workloadComplete}
+                  </a>
+                ) : item.connectionId ? (
                   <a
                     href={
                       "/management?organization=" +

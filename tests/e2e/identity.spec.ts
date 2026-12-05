@@ -539,6 +539,46 @@ test("the archive filters recorded media and removes version access after revoca
         });
       }
     }
+    const album = await db.collectedContent.create({
+      data: {
+        organizationId,
+        sourceId: source.id,
+        externalId: "100200",
+        mediaType: "CAROUSEL_ALBUM",
+        firstObservedAt: new Date(),
+      },
+    });
+    const albumVersion = await db.contentVersion.create({
+      data: {
+        organizationId,
+        contentId: album.id,
+        digest: randomUUID(),
+        text: "آلبوم آزمایشی",
+        normalizedText: "آلبوم آزمایشی",
+      },
+    });
+    const albumObservation = await db.contentObservation.create({
+      data: {
+        organizationId,
+        contentId: album.id,
+        versionId: albumVersion.id,
+        observationKey: "archive-album-ui",
+        observedAt: new Date(),
+      },
+    });
+    await db.telegramMediaCollection.create({
+      data: {
+        organizationId,
+        observationId: albumObservation.id,
+        actorId: ownerId,
+        provider: "INSTAGRAM",
+        reference: album.externalId,
+        providerUniqueId: album.externalId,
+        kind: "CAROUSEL",
+        state: "READY",
+        failure: "PROVIDER_CHILDREN_INCOMPLETE",
+      },
+    });
     await page.goto("/review");
     const archive = page.getByRole("region", { name: "مشاهده‌های اخیر" });
     await archive
@@ -576,6 +616,23 @@ test("the archive filters recorded media and removes version access after revoca
     await open.click();
     await expect(history.getByRole("alert")).toContainText("دسترسی به تاریخچه");
     await expect(history.getByText(texts[0], { exact: true })).toHaveCount(0);
+    await db.monitoringSource.update({
+      where: { id: source.id },
+      data: { accessState: "AUTHORIZED" },
+    });
+    await archive
+      .getByRole("combobox", { name: "نوع رسانه", exact: true })
+      .selectOption("CAROUSEL_ALBUM");
+    await archive.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+    const albumEntry = archive
+      .getByRole("listitem")
+      .filter({ hasText: "آلبوم آزمایشی" });
+    await albumEntry
+      .getByRole("button", { name: "رسانه", exact: true })
+      .click();
+    await expect(
+      albumEntry.getByText("فهرست رسانه‌های آلبوم کامل نیست."),
+    ).toBeVisible();
   } finally {
     await db.$disconnect();
   }

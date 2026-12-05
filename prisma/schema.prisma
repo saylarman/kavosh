@@ -597,6 +597,7 @@ model Notification {
   organizationId String @db.Uuid
   caseId String? @db.Uuid
   connectionId String? @db.Uuid
+  workloadExecutionId String? @db.Uuid
   recipientId String @db.Uuid
   kind String
   eventKey String
@@ -605,6 +606,7 @@ model Notification {
   archivedAt DateTime? @db.Timestamptz(3)
   reviewCase ReviewCase? @relation(fields: [organizationId, caseId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction)
   connection SocialConnection? @relation(fields: [organizationId, connectionId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "Notification_connection_target_fk")
+  workloadExecution WorkloadExecution? @relation(fields: [organizationId, workloadExecutionId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "Notification_workload_execution_fk")
   recipient User @relation(fields: [recipientId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   @@unique([organizationId, recipientId, eventKey])
   @@index([organizationId, recipientId, archivedAt, createdAt], map: "Notification_inbox_idx")
@@ -684,7 +686,10 @@ model TelegramMediaCollection {
   webhookSecretDigest String?
   reference String
   providerUniqueId String
-  mime String
+  mime String?
+  kind String @default("FILE")
+  parentReference String?
+  position Int?
   state String @default("PENDING")
   attempts Int @default(0)
   failure String?
@@ -841,8 +846,10 @@ model WorkloadExecution {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   artifact WorkloadExport? @relation(fields: [exportId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  notifications Notification[]
   schedule WorkloadSchedule? @relation(fields: [organizationId, ownerId, scheduleId], references: [organizationId, ownerId, id], onDelete: NoAction, onUpdate: NoAction)
   @@unique([organizationId, ownerId, requestKey])
+  @@unique([organizationId, id])
   @@index([status, leaseUntil, createdAt])
   @@index([organizationId, ownerId, createdAt])
   @@unique([scheduleId, scheduledFor], map: "WorkloadExecution_schedule_slot_key")

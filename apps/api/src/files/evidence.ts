@@ -106,7 +106,13 @@ export class EvidenceFilesController {
     return this.db.protectedFile.findMany({
       where: readScope(org, userId, caseId, observationId),
       select: metadata,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      orderBy: observationId
+        ? [
+            { telegramMedia: { position: "asc" } },
+            { createdAt: "desc" },
+            { id: "desc" },
+          ]
+        : [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
   }
@@ -126,10 +132,12 @@ export class EvidenceFilesController {
           select: {
             id: true,
             mime: true,
+            kind: true,
             state: true,
             failure: true,
             attempts: true,
           },
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         },
       },
     });

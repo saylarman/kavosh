@@ -532,6 +532,154 @@ test(
             }
           },
         );
+        await workspace.test(
+          "a protected Instagram album associates owned children and denies inaccessible siblings",
+          async () => {
+            const albumId = "123460";
+            const run = await queue();
+            await runCollection(
+              db,
+              {
+                async collectInstagram() {
+                  return {
+                    posts: [
+                      {
+                        ...postRecord,
+                        id: albumId,
+                        mediaType: "CAROUSEL_ALBUM",
+                      },
+                    ],
+                    nextCursor: null,
+                  };
+                },
+              },
+              run.id,
+              0,
+            );
+            const content = await db.collectedContent.findFirstOrThrow({
+              where: { sourceId: authorized.id, externalId: albumId },
+            });
+            const album = await db.telegramMediaCollection.findFirstOrThrow({
+              where: { observation: { contentId: content.id } },
+            });
+            assert.equal(album.kind, "CAROUSEL");
+            const root = await mkdtemp(
+              join(tmpdir(), "kavosh-instagram-album-"),
+            );
+            const priorRoot = process.env.KAVOSH_STORAGE_ROOT;
+            process.env.KAVOSH_STORAGE_ROOT = root;
+            try {
+              let downloads = 0;
+              const instagram = {
+                async list(_secret, account, parent) {
+                  assert.equal(account, connection.externalId);
+                  assert.equal(parent, albumId);
+                  return {
+                    state: "AVAILABLE",
+                    incomplete: true,
+                    children: [
+                      { id: "123469", mediaType: "IMAGE", position: 1 },
+                      { id: "123470", mediaType: "VIDEO", position: 2 },
+                    ],
+                  };
+                },
+                async resolve(_secret, _account, child) {
+                  return child === "123469"
+                    ? {
+                        state: "AVAILABLE",
+                        mediaUrl:
+                          "https://scontent-fixture.cdninstagram.com/album.jpg",
+                      }
+                    : { state: "DENIED" };
+                },
+                async download() {
+                  downloads++;
+                  return Buffer.from("ffd8ff00", "hex");
+                },
+              };
+              await runProviderMedia(db, {}, album.id, 0, undefined, instagram);
+              await runProviderMedia(db, {}, album.id, 0, undefined, instagram);
+              const children = await db.telegramMediaCollection.findMany({
+                where: { parentReference: albumId },
+                orderBy: { position: "asc" },
+              });
+              assert.deepEqual(
+                children.map(({ reference, position, observationId }) => [
+                  reference,
+                  position,
+                  observationId,
+                ]),
+                [
+                  ["123469", 1, album.observationId],
+                  ["123470", 2, album.observationId],
+                ],
+              );
+              for (const child of children)
+                await runProviderMedia(
+                  db,
+                  {},
+                  child.id,
+                  0,
+                  undefined,
+                  instagram,
+                );
+              assert.equal(downloads, 1);
+              const state = await db.telegramMediaCollection.findMany({
+                where: { observationId: album.observationId },
+              });
+              assert.equal(
+                state.find(({ id }) => id === album.id).failure,
+                "PROVIDER_CHILDREN_INCOMPLETE",
+              );
+              assert.equal(
+                state.find(({ reference }) => reference === "123470").failure,
+                "ACCESS_CHANGED",
+              );
+              const file = state.find(
+                ({ reference }) => reference === "123469",
+              );
+              assert.equal(file.state, "READY");
+              const mediaPath =
+                base +
+                "/organizations/" +
+                org.id +
+                "/observations/" +
+                album.observationId;
+              const gallery = await fetch(mediaPath + "/files", {
+                headers: { cookie: actor.cookie },
+              });
+              assert.deepEqual(
+                (await gallery.json()).map(({ id }) => id),
+                [file.fileId],
+              );
+              assert.equal(
+                (
+                  await post(
+                    mediaPath + "/files/" + file.fileId + "/grants/preview",
+                  )
+                ).status,
+                201,
+              );
+            } finally {
+              if (priorRoot === undefined)
+                delete process.env.KAVOSH_STORAGE_ROOT;
+              else process.env.KAVOSH_STORAGE_ROOT = priorRoot;
+              const files = await db.protectedFile.findMany({
+                where: { observationId: album.observationId },
+              });
+              await db.telegramMediaCollection.deleteMany({
+                where: { observationId: album.observationId },
+              });
+              for (const file of files) {
+                await db.protectedFile.delete({ where: { id: file.id } });
+                await unlink(join(root, org.id, file.storageKey));
+              }
+              if (files.length) await rmdir(join(root, org.id));
+              await db.collectedContent.delete({ where: { id: content.id } });
+              await rmdir(root);
+            }
+          },
+        );
         await processObservation(db, event.id);
         await processObservation(db, event.id);
         const runs = await db.analysisRun.findMany({

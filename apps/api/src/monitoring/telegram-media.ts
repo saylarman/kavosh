@@ -13,7 +13,11 @@ import {
   fetchTelegramMedia,
   type ProviderMediaMime,
 } from "./provider-media";
-import { resolveInstagramMedia } from "./instagram-media";
+import {
+  listInstagramCarousel,
+  registerInstagramChildren,
+  resolveInstagramMedia,
+} from "./instagram-media";
 import type { TelegramBotAdapter } from "./providers";
 
 const maximum = 5 * 1024 * 1024;
@@ -138,7 +142,11 @@ export async function runProviderMedia(
   id: string,
   generation: number,
   download: typeof fetchTelegramMedia = fetchTelegramMedia,
-  instagram = { resolve: resolveInstagramMedia, download: fetchInstagramMedia },
+  instagram: {
+    resolve: typeof resolveInstagramMedia;
+    download: typeof fetchInstagramMedia;
+    list?: typeof listInstagramCarousel;
+  } = { resolve: resolveInstagramMedia, download: fetchInstagramMedia },
 ) {
   const leaseId = randomUUID();
   const now = new Date();
@@ -199,7 +207,7 @@ export async function runProviderMedia(
         actorId,
         observationId,
         providerName,
-        job.reference,
+        job.parentReference ?? job.reference,
         webhookSecretDigest,
       ),
       select: {
@@ -258,6 +266,69 @@ export async function runProviderMedia(
     )
       throw new Error();
     if (!(await sameCredentials())) throw new Error();
+    const listCarousel = (parentReference: string) =>
+      (instagram.list ?? listInstagramCarousel)(
+        credential,
+        connection.externalId,
+        parentReference,
+      );
+    if (
+      providerName === "INSTAGRAM" &&
+      job.kind === "CAROUSEL" &&
+      observationId
+    ) {
+      failure = "PROVIDER_MEDIA_UNAVAILABLE";
+      const carousel = await listCarousel(job.reference);
+      if (carousel.state === "DENIED") {
+        failure = "ACCESS_CHANGED";
+        throw new Error();
+      }
+      await db.$transaction(
+        async (tx) => {
+          const live = await current(tx);
+          if (
+            live?.connection.encryptedCredential !==
+              connection.encryptedCredential ||
+            live?.externalSourceId !== source.externalSourceId
+          ) {
+            failure = "ACCESS_CHANGED";
+            throw new Error();
+          }
+          const settled = await tx.telegramMediaCollection.updateMany({
+            where: { ...owned, leaseUntil: { gt: new Date() } },
+            data: {
+              state: "READY",
+              failure: carousel.incomplete
+                ? "PROVIDER_CHILDREN_INCOMPLETE"
+                : null,
+              leaseId: null,
+              leaseUntil: null,
+            },
+          });
+          if (settled.count !== 1) throw new Error();
+          await registerInstagramChildren(
+            tx,
+            organizationId,
+            actorId,
+            observationId,
+            job.reference,
+            carousel.children,
+          );
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              actorId,
+              objectType: "telegramMediaCollection",
+              objectId: id,
+              action: "files.provider_album_enumerated",
+              correlationId: leaseId,
+            },
+          });
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+      return;
+    }
     const root = process.env.KAVOSH_STORAGE_ROOT;
     const maxBytes = Math.min(
       maximum,
@@ -268,6 +339,7 @@ export async function runProviderMedia(
       !root ||
       !Number.isSafeInteger(maxBytes) ||
       maxBytes < 1 ||
+      !mime ||
       !isStoredMediaType(mime)
     )
       throw new Error();
@@ -281,6 +353,18 @@ export async function runProviderMedia(
         job.reference,
         instagramMime,
       );
+    const belongsToCarousel = async () => {
+      if (!job.parentReference) return true;
+      const album = await listCarousel(job.parentReference);
+      return (
+        album.state === "AVAILABLE" &&
+        album.children.some(
+          ({ id, mediaType }) =>
+            id === job.reference &&
+            mediaType === (instagramMime === "video/mp4" ? "VIDEO" : "IMAGE"),
+        )
+      );
+    };
     const beforeDownload = async () => {
       failure = "ACCESS_CHANGED";
       if (!(await sameCredentials())) throw new Error();
@@ -288,6 +372,10 @@ export async function runProviderMedia(
     };
     let content: Buffer;
     if (providerName === "INSTAGRAM") {
+      failure = "ACCESS_CHANGED";
+      if (!(await belongsToCarousel()) || !(await sameCredentials()))
+        throw new Error();
+      failure = "PROVIDER_MEDIA_UNAVAILABLE";
       const reference = await resolveInstagram();
       if (reference.state === "DENIED") failure = "ACCESS_CHANGED";
       if (reference.state === "UNAVAILABLE")
@@ -324,7 +412,8 @@ export async function runProviderMedia(
       !(await sameCredentials()) ||
       (providerName === "TELEGRAM"
         ? !(await verifyTelegram())
-        : (await resolveInstagram()).state !== "AVAILABLE")
+        : !(await belongsToCarousel()) ||
+          (await resolveInstagram()).state !== "AVAILABLE")
     )
       throw new Error();
     failure = "STORAGE_REJECTED";

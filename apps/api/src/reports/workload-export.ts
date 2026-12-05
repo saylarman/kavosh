@@ -25,6 +25,12 @@ import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { queryWorkload } from "../review/cases";
 import { renderWorkloadXlsx } from "./workload-xlsx";
+import {
+  assertWorkloadArtifactScope,
+  workloadArtifactAccessFields,
+  workloadArtifactHistory as historyEntry,
+  workloadArtifactLifetime,
+} from "./workload-artifact-access";
 
 class ExportInput {
   @IsIn(["mine", "team", "all"])
@@ -44,11 +50,6 @@ const metadata = {
   createdAt: true,
   format: true,
 } as const;
-const expiry = 24 * 60 * 60_000;
-function historyEntry<T extends { createdAt: Date }>(row: T, now: Date) {
-  const expiresAt = new Date(row.createdAt.getTime() + expiry);
-  return { ...row, expiresAt, expired: expiresAt <= now };
-}
 const digest = (artifact: Uint8Array) =>
   createHash("sha256").update(artifact).digest();
 
@@ -146,38 +147,12 @@ export class WorkloadExportController {
         ownerId: userId,
         organization: { memberships: { some: { userId } } },
       },
-      select: {
-        id: true,
-        scope: true,
-        days: true,
-        snapshot: true,
-        createdAt: true,
-        format: true,
-      },
+      select: workloadArtifactAccessFields,
     });
     if (!row) throw new NotFoundException();
-    if (historyEntry(row, new Date()).expired) throw new GoneException();
-    const current = await queryWorkload(
-      this.db,
-      org,
-      userId,
-      row.scope,
-      String(row.days),
-      { now: row.createdAt, includeProvenance: true },
-    );
-    const snapshot = row.snapshot;
-    if (
-      !snapshot ||
-      typeof snapshot !== "object" ||
-      Array.isArray(snapshot) ||
-      typeof snapshot.provenance !== "string" ||
-      current.provenance !== snapshot.provenance ||
-      current.active !== snapshot.active ||
-      current.completed !== snapshot.completed ||
-      current.overdue !== snapshot.overdue
-    )
-      throw new NotFoundException();
-    return historyEntry(row, new Date());
+    const now = new Date();
+    await assertWorkloadArtifactScope(this.db, org, userId, row, now);
+    return historyEntry(row, now);
   }
 
   @Post(":id/grant")
@@ -252,7 +227,9 @@ export class WorkloadExportController {
           export: {
             organizationId: org,
             ownerId: userId,
-            createdAt: { gt: new Date(now.getTime() - expiry) },
+            createdAt: {
+              gt: new Date(now.getTime() - workloadArtifactLifetime),
+            },
             organization: { memberships: { some: { userId } } },
           },
         },

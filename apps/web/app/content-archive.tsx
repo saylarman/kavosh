@@ -9,7 +9,9 @@ function showsProtectedMedia(entry: Entry) {
   return (
     source.provider === "TELEGRAM" ||
     (source.provider === "INSTAGRAM" &&
-      (mediaType === "IMAGE" || mediaType === "VIDEO"))
+      (mediaType === "IMAGE" ||
+        mediaType === "VIDEO" ||
+        mediaType === "CAROUSEL_ALBUM"))
   );
 }
 type Entry = {
