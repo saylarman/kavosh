@@ -1,6 +1,8 @@
-import { readdir, readFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 
@@ -13,6 +15,8 @@ const server = new PGLiteSocketServer({
   maxConnections: 10,
 });
 let exitCode = 1;
+let browserStorage;
+let browserStorageParent;
 try {
   const migrations = new URL("../../prisma/migrations/", import.meta.url);
   const directories = await readdir(migrations, { withFileTypes: true });
@@ -33,12 +37,19 @@ try {
   const args = browser
     ? ["node_modules/playwright/cli.js", "test", ...process.argv.slice(3)]
     : ["--test", "--test-concurrency=1", "tests/integration/*.test.mjs"];
+  if (browser && !process.env.KAVOSH_STORAGE_ROOT) {
+    browserStorageParent = await realpath(tmpdir());
+    browserStorage = await mkdtemp(
+      join(browserStorageParent, "kavosh-browser-storage-"),
+    );
+  }
   const child = spawn(process.execPath, args, {
     stdio: "inherit",
     env: {
       ...process.env,
       KAVOSH_DATABASE_POOL_MAX: "1",
       KAVOSH_AUTH_E2E: browser ? "1" : "0",
+      ...(browserStorage ? { KAVOSH_STORAGE_ROOT: browserStorage } : {}),
       KAVOSH_TEST_DATABASE_URL:
         "postgresql://postgres@" + address + "/kavosh_test?sslmode=disable",
     },
@@ -46,7 +57,20 @@ try {
   const [code] = await once(child, "exit");
   exitCode = code ?? 1;
 } finally {
-  await server.stop();
-  await database.close();
+  try {
+    await server.stop();
+    await database.close();
+  } finally {
+    if (browserStorage) {
+      const actual = await realpath(browserStorage);
+      if (
+        dirname(actual) !== browserStorageParent ||
+        relative(browserStorage, actual) !== ""
+      ) {
+        throw new Error("The disposable browser storage directory changed");
+      }
+      await rm(browserStorage, { recursive: true, force: true });
+    }
+  }
 }
 process.exitCode = exitCode;

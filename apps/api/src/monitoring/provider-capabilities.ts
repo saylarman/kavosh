@@ -23,7 +23,7 @@ const catalogue = {
   incrementalContent: ["P", "T", "S"],
   webhooks: ["P", "T", "T"],
   text: ["P", "T", "P"],
-  images: ["P", "T", "T"],
+  images: ["P", "T", "P"],
   video: ["P", "T", "T"],
   memberCounts: ["P", "U", "N"],
   viewCounts: ["U", "U", "T"],

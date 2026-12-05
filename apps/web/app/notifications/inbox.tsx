@@ -4,7 +4,52 @@ import { useEffect, useState } from "react";
 type Inbox = {
   unread: number;
   next?: string;
-  items: { id: string; caseId: string; kind: string; readAt: string | null }[];
+  items: {
+    id: string;
+    caseId: string | null;
+    connectionId: string | null;
+    kind: string;
+    readAt: string | null;
+  }[];
+};
+
+const copy = {
+  fa: {
+    title: "اعلان‌ها",
+    language: "زبان",
+    filter: "نمایش اعلان‌ها",
+    all: "همه",
+    unread: "خوانده‌نشده‌ها",
+    loading: "در حال دریافت اعلان‌ها…",
+    error: "دریافت یا تغییر اعلان ممکن نشد.",
+    readAll: "خواندن همه",
+    empty: "اعلانی وجود ندارد.",
+    assigned: "پرونده‌ای به شما تخصیص یافت",
+    decision: "تصمیم تازه‌ای برای پرونده ثبت شد",
+    expiry: "تاریخ انقضای مجوز اینستاگرام را بررسی کنید",
+    read: "علامت خوانده‌شده",
+    archive: "بایگانی",
+    next: "صفحهٔ بعد",
+    first: "صفحهٔ اول",
+  },
+  en: {
+    title: "Notifications",
+    language: "Language",
+    filter: "Show notifications",
+    all: "All",
+    unread: "Unread",
+    loading: "Loading notifications…",
+    error: "Could not load or update notifications.",
+    readAll: "Mark all as read",
+    empty: "No notifications.",
+    assigned: "A case was assigned to you",
+    decision: "A new case decision was recorded",
+    expiry: "Check when your Instagram authorization expires",
+    read: "Mark as read",
+    archive: "Archive",
+    next: "Next page",
+    first: "First page",
+  },
 };
 
 export function NotificationInbox({
@@ -18,6 +63,8 @@ export function NotificationInbox({
   const [revision, setRevision] = useState(0);
   const [after, setAfter] = useState<string>();
   const [filter, setFilter] = useState("all");
+  const [language, setLanguage] = useState<"fa" | "en">("fa");
+  const words = copy[language];
   const path =
     "/api/v1/organizations/" +
     encodeURIComponent(organizationId) +
@@ -58,10 +105,22 @@ export function NotificationInbox({
     }
   }
   return (
-    <main>
-      <h1>اعلان‌ها</h1>
+    <main lang={language} dir={language === "fa" ? "rtl" : "ltr"}>
+      <h1>{words.title}</h1>
       <label>
-        نمایش اعلان‌ها{" "}
+        {words.language}{" "}
+        <select
+          value={language}
+          onChange={(event) =>
+            setLanguage(event.target.value === "en" ? "en" : "fa")
+          }
+        >
+          <option value="fa">فارسی</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label>
+        {words.filter}{" "}
         <select
           value={filter}
           onChange={(event) => {
@@ -71,47 +130,65 @@ export function NotificationInbox({
             setFilter(event.target.value);
           }}
         >
-          <option value="all">همه</option>
-          <option value="unread">خوانده‌نشده‌ها</option>
+          <option value="all">{words.all}</option>
+          <option value="unread">{words.unread}</option>
         </select>
       </label>
-      {!data && !error && <p role="status">در حال دریافت اعلان‌ها…</p>}
-      {error && <p role="alert">دریافت یا تغییر اعلان ممکن نشد.</p>}
+      {!data && !error && <p role="status">{words.loading}</p>}
+      {error && <p role="alert">{words.error}</p>}
       {data && (
         <>
-          <p>خوانده‌نشده: {data.unread.toLocaleString("fa-IR")}</p>
+          <p>
+            {language === "fa" ? "خوانده‌نشده:" : "Unread:"}{" "}
+            {data.unread.toLocaleString(language === "fa" ? "fa-IR" : "en")}
+          </p>
           {data.unread > 0 && (
             <button
               type="button"
               disabled={pending}
               onClick={() => void change("read-all")}
             >
-              خواندن همه
+              {words.readAll}
             </button>
           )}
-          {data.items.length === 0 && <p>اعلانی وجود ندارد.</p>}
+          {data.items.length === 0 && <p>{words.empty}</p>}
           <ul>
             {data.items.map((item) => (
               <li key={item.id}>
-                <a
-                  href={
-                    "/review/" +
-                    encodeURIComponent(organizationId) +
-                    "#case-" +
-                    encodeURIComponent(item.caseId)
-                  }
-                >
-                  {item.kind === "CASE_ASSIGNED"
-                    ? "پرونده‌ای به شما تخصیص یافت"
-                    : "تصمیم تازه‌ای برای پرونده ثبت شد"}
-                </a>
+                {item.connectionId ? (
+                  <a
+                    href={
+                      "/management?organization=" +
+                      encodeURIComponent(organizationId) +
+                      "#connection-" +
+                      encodeURIComponent(item.connectionId)
+                    }
+                  >
+                    {words.expiry}
+                  </a>
+                ) : (
+                  item.caseId && (
+                    <a
+                      href={
+                        "/review/" +
+                        encodeURIComponent(organizationId) +
+                        "#case-" +
+                        encodeURIComponent(item.caseId)
+                      }
+                    >
+                      {item.kind === "CASE_ASSIGNED"
+                        ? words.assigned
+                        : words.decision}
+                    </a>
+                  )
+                )}
                 {!item.readAt && (
                   <button
                     type="button"
                     disabled={pending}
                     onClick={() => void change(item.id + "/read")}
                   >
-                    علامت خوانده‌شده
+                    {words.read}
                   </button>
                 )}
                 <button
@@ -119,7 +196,7 @@ export function NotificationInbox({
                   disabled={pending}
                   onClick={() => void change(item.id + "/archive")}
                 >
-                  بایگانی
+                  {words.archive}
                 </button>
               </li>
             ))}
@@ -132,7 +209,7 @@ export function NotificationInbox({
                 setData(undefined);
               }}
             >
-              صفحهٔ بعد
+              {words.next}
             </button>
           )}
           {after && (
@@ -143,7 +220,7 @@ export function NotificationInbox({
                 setData(undefined);
               }}
             >
-              صفحهٔ اول
+              {words.first}
             </button>
           )}
         </>

@@ -5,3 +5,5 @@ Run development services on loopback. Keep the environment file, logs and storag
 ## Revision 20 provider media boundary
 
 Telegram media uses provider-issued file references, a fixed HTTPS host, an IPv4 public-address allow policy, DNS validation with address pinning, redirect rejection, response limits and format checks. Collected media uses generated private storage keys and independently authorized observation file grants. Provider credentials and references stay server-side. The worker checks current access and its lease before publishing file metadata. Remaining work includes profile media, broader orphan recovery and live acceptance.
+
+Instagram JPEG transfer uses the same pinned streaming boundary with Meta CDN hostname checks and strict MIME validation. The Graph request verifies the owned post before and after transfer. Signed URLs and credentials are excluded from persisted media job records and public responses.

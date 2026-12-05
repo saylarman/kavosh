@@ -79,6 +79,12 @@ export function MonitoringRegistry({
     return () => controller.abort();
   }, [org, revision]);
 
+  useEffect(() => {
+    const target = window.location.hash.slice(1);
+    if (records?.connections.some((item) => "connection-" + item.id === target))
+      document.getElementById(target)?.scrollIntoView();
+  }, [records]);
+
   async function mutate(
     path: string,
     method: "POST" | "PATCH" | "DELETE",
@@ -231,7 +237,7 @@ export function MonitoringRegistry({
           {records.connections.length > 0 && (
             <ul>
               {records.connections.map((item) => (
-                <li key={item.id}>
+                <li key={item.id} id={"connection-" + item.id}>
                   <bdi>{item.label}</bdi>{" "}
                   <span>
                     {item.provider === "INSTAGRAM" ? "اینستاگرام" : "تلگرام"} ·{" "}

@@ -7,6 +7,7 @@ type PolicyPage = { versions: Policy[]; nextCursor: number | null };
 type Ranking = {
   source: { id: string; identifier: string };
   score: number;
+  position: number;
   factors: Factors;
   contributions: Factors;
 };
@@ -18,6 +19,9 @@ type RankingResult = {
   truncated: boolean;
   calculatedAt: string;
   periodStart: string;
+  sourceId: string | null;
+  network: string | null;
+  algorithmVersion: number;
 };
 type Evaluation = { id: string; result: RankingResult };
 type EvaluationPage = {
@@ -53,6 +57,23 @@ const copy = {
     olderEvaluations: "محاسبه‌های قدیمی‌تر",
     evaluationError: "دریافت یا ذخیرهٔ سابقه ممکن نشد.",
     evaluationEmpty: "سابقهٔ قابل مشاهده‌ای وجود ندارد.",
+    compare: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده",
+    baseline: "مبنای مقایسه",
+    compared: "رتبه‌بندی دوم",
+    evaluationPeriod: "بازهٔ ارزیابی",
+    algorithm: "نسخهٔ محاسبه",
+    noPolicy: "وزن‌های پیش‌فرض سامانه",
+    scope: "دامنهٔ منبع",
+    oneSource: "یک منبع انتخاب‌شده",
+    allSources: "همهٔ منابع مجاز",
+    sharedSources: "منابع مشترک",
+    noOverlap: "منبع مشترکی میان دو رتبه‌بندی وجود ندارد.",
+    position: "رتبه",
+    difference: "تغییر نسبت به مبنا",
+    nextSources: "منابع مشترک بیشتر",
+    compareError: "دسترسی به یک یا هر دو رتبه‌بندی ممکن نیست.",
+    differentContext:
+      "وزن‌ها یا دامنهٔ این دو ارزیابی متفاوت است. تغییر امتیاز را همراه با شرایط محاسبه بررسی کنید.",
   },
   en: {
     title: "Source relevance ranking",
@@ -81,11 +102,258 @@ const copy = {
     olderEvaluations: "Older calculations",
     evaluationError: "Could not load or save ranking history.",
     evaluationEmpty: "No ranking evaluations are available.",
+    compare: "Compare saved rankings",
+    baseline: "Baseline ranking",
+    compared: "Second ranking",
+    evaluationPeriod: "Evaluation period",
+    algorithm: "Calculation version",
+    noPolicy: "System default weights",
+    scope: "Source scope",
+    oneSource: "One selected source",
+    allSources: "All authorized sources",
+    sharedSources: "Sources in both rankings",
+    noOverlap: "The two rankings have no sources in common.",
+    position: "Position",
+    difference: "Change from baseline",
+    nextSources: "Show more shared sources",
+    compareError: "One or both rankings could not be opened.",
+    differentContext:
+      "These evaluations use different weights or scopes. Read score changes alongside the calculation settings.",
   },
 };
 
 const factors = ["posts", "rules", "recency"] as const;
 const defaults = { posts: 4, rules: 2, recency: 1 };
+
+function RankingComparison({
+  evaluations,
+  endpoint,
+  language,
+}: {
+  evaluations: EvaluationPage["evaluations"];
+  endpoint: string;
+  language: keyof typeof copy;
+}) {
+  const [baseline, setBaseline] = useState("");
+  const [compared, setCompared] = useState("");
+  const [pair, setPair] = useState<[RankingResult, RankingResult]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  const [limit, setLimit] = useState(25);
+  const words = copy[language];
+  const locale = language === "fa" ? "fa-IR" : "en";
+  const number = new Intl.NumberFormat(locale);
+  const delta = new Intl.NumberFormat(locale, { signDisplay: "exceptZero" });
+  const timestamp = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  });
+
+  async function compare() {
+    setPending(true);
+    setPair(undefined);
+    setError(false);
+    setLimit(25);
+    async function read(id: string): Promise<Evaluation> {
+      const response = await fetch(endpoint + "/" + encodeURIComponent(id), {
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      return response.json();
+    }
+    try {
+      const [left, right] = await Promise.all([read(baseline), read(compared)]);
+      setPair([left.result, right.result]);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const otherSources = new Map(
+    pair?.[1].rankings.map((row) => [row.source.id, row]),
+  );
+  const shared =
+    pair?.[0].rankings.filter((row) => otherSources.has(row.source.id)) ?? [];
+  const contextDiffers =
+    pair &&
+    (pair[0].network !== pair[1].network ||
+      pair[0].sourceId !== pair[1].sourceId ||
+      pair[0].algorithmVersion !== pair[1].algorithmVersion ||
+      factors.some(
+        (factor) => pair[0].weights[factor] !== pair[1].weights[factor],
+      ));
+  return (
+    <section aria-label={words.compare}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void compare();
+        }}
+      >
+        {(
+          [
+            ["baseline", baseline, setBaseline, compared],
+            ["compared", compared, setCompared, baseline],
+          ] as const
+        ).map(([label, value, setValue, other]) => (
+          <label key={label}>
+            {words[label]}
+            <select
+              value={value}
+              required
+              disabled={pending}
+              onChange={(event) => {
+                setValue(event.target.value);
+                setPair(undefined);
+                setError(false);
+              }}
+            >
+              <option value=""></option>
+              {evaluations.map(({ id, calculatedAt }) => (
+                <option key={id} value={id} disabled={id === other}>
+                  {timestamp.format(new Date(calculatedAt))}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <button
+          disabled={pending || !baseline || !compared || baseline === compared}
+        >
+          {words.compare}
+        </button>
+      </form>
+      {pending && <p role="status">{words.loading}</p>}
+      {error && <p role="alert">{words.compareError}</p>}
+      {pair && (
+        <>
+          <table>
+            <caption>{words.evaluationPeriod}</caption>
+            <thead>
+              <tr>
+                <td></td>
+                <th scope="col">{words.baseline}</th>
+                <th scope="col">{words.compared}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">{words.evaluationPeriod}</th>
+                {pair.map((result, index) => (
+                  <td key={index}>
+                    <time dateTime={result.periodStart}>
+                      {timestamp.format(new Date(result.periodStart))}
+                    </time>
+                    {" – "}
+                    <time dateTime={result.calculatedAt}>
+                      {timestamp.format(new Date(result.calculatedAt))}
+                    </time>
+                    {result.truncated && <p>{words.truncated}</p>}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">{words.policyVersion}</th>
+                {pair.map((result, index) => (
+                  <td key={index}>
+                    {result.policyVersion === null
+                      ? words.noPolicy
+                      : number.format(result.policyVersion)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">{words.algorithm}</th>
+                {pair.map((result, index) => (
+                  <td key={index}>{number.format(result.algorithmVersion)}</td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">{words.network}</th>
+                {pair.map((result, index) => (
+                  <td key={index}>{result.network ?? words.allNetworks}</td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">{words.scope}</th>
+                {pair.map((result, index) => (
+                  <td key={index}>
+                    {result.sourceId ? words.oneSource : words.allSources}
+                  </td>
+                ))}
+              </tr>
+              {factors.map((factor) => (
+                <tr key={factor}>
+                  <th scope="row">
+                    {words.weight} · {words[factor]}
+                  </th>
+                  {pair.map((result, index) => (
+                    <td key={index}>{number.format(result.weights[factor])}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {contextDiffers && <p>{words.differentContext}</p>}
+          {shared.length === 0 ? (
+            <p>{words.noOverlap}</p>
+          ) : (
+            <table>
+              <caption>{words.sharedSources}</caption>
+              <thead>
+                <tr>
+                  <td></td>
+                  <th scope="col">{words.baseline}</th>
+                  <th scope="col">{words.compared}</th>
+                  <th scope="col">{words.difference}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shared.slice(0, limit).map((left) => {
+                  const right = otherSources.get(left.source.id);
+                  if (!right) return null;
+                  return (
+                    <tr key={left.source.id}>
+                      <th scope="row">
+                        <bdi>{right.source.identifier}</bdi>
+                      </th>
+                      <td>
+                        {words.position} {number.format(left.position)}
+                        <br />
+                        {words.score} {number.format(left.score)}
+                      </td>
+                      <td>
+                        {words.position} {number.format(right.position)}
+                        <br />
+                        {words.score} {number.format(right.score)}
+                      </td>
+                      <td>
+                        {words.position}{" "}
+                        <bdi>
+                          {delta.format(right.position - left.position)}
+                        </bdi>
+                        <br />
+                        {words.score}{" "}
+                        <bdi>{delta.format(right.score - left.score)}</bdi>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {shared.length > limit && (
+            <button onClick={() => setLimit((value) => value + 25)}>
+              {words.nextSources}
+            </button>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
 
 export function SourceRanking({ organizationId }: { organizationId: string }) {
   const [language, setLanguage] = useState<"fa" | "en">("fa");
@@ -102,6 +370,7 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
   const [policyError, setPolicyError] = useState(false);
   const [policyPending, setPolicyPending] = useState(false);
   const [history, setHistory] = useState<EvaluationPage>();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [selected, setSelected] = useState<Evaluation>();
   const [historyPending, setHistoryPending] = useState(false);
   const [historyError, setHistoryError] = useState(false);
@@ -341,7 +610,9 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
       {!error && !results && <p role="status">{words.loading}</p>}
       <details
         onToggle={(event) => {
-          if (event.currentTarget.open) void loadEvaluations();
+          const open = event.currentTarget.open;
+          setHistoryOpen(open);
+          if (open) void loadEvaluations();
         }}
       >
         <summary>{words.history}</summary>
@@ -366,6 +637,13 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
           >
             {words.olderEvaluations}
           </button>
+        )}
+        {historyOpen && history && history.evaluations.length >= 2 && (
+          <RankingComparison
+            evaluations={history.evaluations}
+            endpoint={evaluationEndpoint}
+            language={language}
+          />
         )}
       </details>
       {!error && results && (

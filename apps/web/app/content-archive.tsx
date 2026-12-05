@@ -653,10 +653,14 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
                   path={`/api/v1/organizations/${organizationId}/content/${item.content.id}/versions`}
                   organizationId={organizationId}
                   language={language}
-                  media={item.content.source.provider === "TELEGRAM"}
+                  media={
+                    item.content.source.provider === "TELEGRAM" ||
+                    item.content.mediaType === "IMAGE"
+                  }
                 />
               )}
-              {item.content.source.provider === "TELEGRAM" && (
+              {(item.content.source.provider === "TELEGRAM" ||
+                item.content.mediaType === "IMAGE") && (
                 <>
                   <button
                     type="button"

@@ -135,3 +135,7 @@ Migrations 042–044 cover owner-triggered Instagram refresh, published organiza
 Migration 045 adds source-scoped pagination for older metadata, including snapshots with tied timestamps. The report catalog can recover from a failed read without a full reload.
 
 Migrations 046–048 add scheduled Instagram rotation, saved actor-private ranking evaluations and private feedback on authorized related-source recommendations. The source archive filters recognized media types and can page through content versions and their protected files. Instagram traversal recovery preserves durable observations and the completed watermark.
+
+Migration 049 extends the shared protected media queue to JPEG attachments from owned Instagram posts. The worker re-resolves the stable provider ID, confirms current ownership, validates the HTTPS CDN destination and stores the bytes through existing protected media grants.
+
+Migration 050 adds owner-scoped in-app Instagram expiration notices with a connection provenance constraint. Successful credential renewal archives notices for the superseded credential. The ranking workspace can compare two authorized published evaluations in Persian and English.

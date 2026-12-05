@@ -15,13 +15,25 @@ import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { caseScope } from "../review/cases";
+import { readableConnection } from "../monitoring/registry";
 
 function inbox(organizationId: string, userId: string) {
   return {
     organizationId,
     recipientId: userId,
     archivedAt: null,
-    reviewCase: caseScope(organizationId, userId, true),
+    OR: [
+      { reviewCase: caseScope(organizationId, userId, true) },
+      {
+        kind: "INSTAGRAM_CREDENTIAL_EXPIRY",
+        connection: {
+          ...readableConnection(organizationId, userId),
+          ownerId: userId,
+          provider: "INSTAGRAM",
+          state: "CONNECTED",
+        },
+      },
+    ],
   };
 }
 
@@ -58,9 +70,13 @@ export class NotificationController {
         where: cursor
           ? {
               ...filtered,
-              OR: [
-                { createdAt: { lt: cursor.createdAt } },
-                { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+              AND: [
+                {
+                  OR: [
+                    { createdAt: { lt: cursor.createdAt } },
+                    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+                  ],
+                },
               ],
             }
           : filtered,
@@ -69,6 +85,7 @@ export class NotificationController {
         select: {
           id: true,
           caseId: true,
+          connectionId: true,
           kind: true,
           readAt: true,
           createdAt: true,

@@ -5,6 +5,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hashPassword } from "../../apps/api/src/identity/credentials";
+import { FilesystemStorage } from "../../packages/storage/filesystem";
 
 const browserDiagnostics = new WeakMap<object, string[]>();
 
@@ -469,7 +470,7 @@ test("the archive filters recorded media and removes version access after revoca
       data: {
         organizationId,
         sourceId: source.id,
-        externalId: "fixture-archive",
+        externalId: "100100",
         mediaType: "IMAGE",
         firstObservedAt: new Date(),
       },
@@ -485,7 +486,7 @@ test("the archive filters recorded media and removes version access after revoca
           normalizedText: text,
         },
       });
-      await db.contentObservation.create({
+      const observation = await db.contentObservation.create({
         data: {
           organizationId,
           contentId: content.id,
@@ -494,18 +495,61 @@ test("the archive filters recorded media and removes version access after revoca
           observedAt: new Date(),
         },
       });
+      if (index === 0) {
+        const image = await page.evaluate(() => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 2;
+          return canvas.toDataURL("image/jpeg").split(",")[1];
+        });
+        const storageRoot = process.env.KAVOSH_STORAGE_ROOT;
+        if (!storageRoot) throw new Error("Missing browser test storage");
+        const storage = await FilesystemStorage.create(
+          storageRoot,
+          5 * 1024 * 1024,
+        );
+        const stored = await storage.put(
+          organizationId,
+          "image/jpeg",
+          Buffer.from(image, "base64"),
+        );
+        const file = await db.protectedFile.create({
+          data: {
+            organizationId,
+            observationId: observation.id,
+            creatorId: ownerId,
+            filename: "instagram-media.jpeg",
+            storageKey: stored.key,
+            checksum: stored.checksum,
+            bytes: stored.bytes,
+            mime: "image/jpeg",
+          },
+        });
+        await db.telegramMediaCollection.create({
+          data: {
+            organizationId,
+            observationId: observation.id,
+            actorId: ownerId,
+            provider: "INSTAGRAM",
+            reference: content.externalId,
+            providerUniqueId: content.externalId,
+            state: "READY",
+            mime: "image/jpeg",
+            fileId: file.id,
+          },
+        });
+      }
     }
     await page.goto("/review");
     const archive = page.getByRole("region", { name: "مشاهده‌های اخیر" });
     await archive
-      .getByLabel("نوع رسانه", { exact: true })
+      .getByRole("combobox", { name: "نوع رسانه", exact: true })
       .selectOption("VIDEO");
     await archive.getByRole("button", { name: "جست‌وجو", exact: true }).click();
     await expect(
       archive.getByText("مشاهدهٔ قابل نمایش وجود ندارد."),
     ).toBeVisible();
     await archive
-      .getByLabel("نوع رسانه", { exact: true })
+      .getByRole("combobox", { name: "نوع رسانه", exact: true })
       .selectOption("IMAGE");
     await archive.getByRole("button", { name: "جست‌وجو", exact: true }).click();
     const item = archive.getByRole("listitem").filter({ hasText: texts[1] });
@@ -518,6 +562,12 @@ test("the archive filters recorded media and removes version access after revoca
       name: "تاریخچهٔ نسخه‌های محتوا",
     });
     await expect(history.getByText(texts[0], { exact: true })).toBeVisible();
+    const older = history.getByRole("listitem").filter({ hasText: texts[0] });
+    await older.getByRole("button", { name: "رسانه", exact: true }).click();
+    await older.getByRole("button", { name: "پیش‌نمایش", exact: true }).click();
+    await expect(
+      older.getByRole("img", { name: "پیش‌نمایش", exact: true }),
+    ).toHaveJSProperty("naturalWidth", 2);
     await open.click();
     await db.monitoringSource.update({
       where: { id: source.id },
@@ -1627,6 +1677,44 @@ test("an organization administrator saves a token budget in Persian and reads it
     await expect(
       policy.getByText("مطالب یکتا ۱۱", { exact: true }),
     ).toBeVisible();
+    const saveRanking = async () => {
+      const completed = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith("/ranking-evaluations"),
+      );
+      await page
+        .getByRole("button", { name: "محاسبه و ذخیرهٔ رتبه‌بندی" })
+        .click();
+      const saved = await completed;
+      expect(saved.status()).toBe(201);
+      return (await saved.json()).id as string;
+    };
+    const baseline = await saveRanking();
+    const compared = await saveRanking();
+    await page.getByText("تاریخچهٔ رتبه‌بندی من", { exact: true }).click();
+    const comparison = page.getByRole("region", {
+      name: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده",
+    });
+    await comparison.getByLabel("مبنای مقایسه").selectOption(baseline);
+    await comparison.getByLabel("رتبه‌بندی دوم").selectOption(compared);
+    await comparison
+      .getByRole("button", { name: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده" })
+      .click();
+    await expect(
+      comparison.getByText("بازهٔ ارزیابی", { exact: true }).first(),
+    ).toBeVisible();
+    await expect(
+      comparison.getByText("منبع مشترکی میان دو رتبه‌بندی وجود ندارد."),
+    ).toBeVisible();
+    await page.route("**/ranking-evaluations/" + compared, (route) =>
+      route.fulfill({ status: 404, json: { message: "Not Found" } }),
+    );
+    await comparison
+      .getByRole("button", { name: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده" })
+      .click();
+    await expect(comparison.getByRole("alert")).toBeVisible();
+    await expect(comparison.getByRole("table")).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }

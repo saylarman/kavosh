@@ -49,6 +49,47 @@ export async function fetchTelegramMedia(
       expectedMime
   )
     throw new Error("Invalid provider media reference");
+  return fetchPinnedMedia(
+    hostname,
+    "/file/bot" + credential + "/" + path,
+    expectedMime,
+    maxBytes,
+    true,
+  );
+}
+
+export async function fetchInstagramPhoto(mediaUrl: string, maxBytes: number) {
+  const target = new URL(mediaUrl);
+  if (
+    target.protocol !== "https:" ||
+    target.username ||
+    target.password ||
+    target.port ||
+    target.hash ||
+    !/^scontent(?:[.-][a-z0-9-]+)*\.(?:cdninstagram\.com|fbcdn\.net)$/u.test(
+      target.hostname,
+    ) ||
+    target.pathname === "/"
+  )
+    throw new Error("Invalid Instagram media destination");
+  return fetchPinnedMedia(
+    target.hostname,
+    target.pathname + target.search,
+    "image/jpeg",
+    maxBytes,
+    false,
+  );
+}
+
+async function fetchPinnedMedia(
+  hostname: string,
+  path: string,
+  expectedMime: ProviderMediaMime,
+  maxBytes: number,
+  allowOctetStream: boolean,
+) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1)
+    throw new Error("Invalid media size limit");
   const signal = AbortSignal.timeout(10_000);
   const address = await new Promise<string>((resolve, reject) => {
     const abort = () => reject(new Error("Provider media lookup timed out"));
@@ -79,7 +120,7 @@ export async function fetchTelegramMedia(
         hostname: address,
         servername: hostname,
         headers: { Host: hostname },
-        path: "/file/bot" + credential + "/" + path,
+        path,
         agent: false,
         signal,
       },
@@ -89,9 +130,12 @@ export async function fetchTelegramMedia(
           ?.split(";")[0]
           .trim()
           .toLowerCase();
+        const encoding = response.headers["content-encoding"];
         if (
           response.statusCode !== 200 ||
-          (mime !== expectedMime && mime !== "application/octet-stream") ||
+          (mime !== expectedMime &&
+            !(allowOctetStream && mime === "application/octet-stream")) ||
+          (encoding !== undefined && encoding !== "identity") ||
           (announced !== undefined &&
             (!/^\d+$/u.test(announced) || Number(announced) > maxBytes))
         ) {

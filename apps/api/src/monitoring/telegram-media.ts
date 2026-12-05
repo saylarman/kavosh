@@ -8,7 +8,12 @@ import { fileProvenance } from "../files/policy";
 import { Database } from "../identity/database";
 import { authorizedSource } from "../intelligence/ranking";
 import { openSecret } from "../security/secrets";
-import { fetchTelegramMedia, type ProviderMediaMime } from "./provider-media";
+import {
+  fetchInstagramPhoto,
+  fetchTelegramMedia,
+  type ProviderMediaMime,
+} from "./provider-media";
+import { resolveInstagramImage } from "./instagram-media";
 import type { TelegramBotAdapter } from "./providers";
 
 const maximum = 5 * 1024 * 1024;
@@ -82,7 +87,7 @@ function available(now: Date) {
   } satisfies Prisma.TelegramMediaCollectionWhereInput;
 }
 
-export async function dispatchTelegramMedia(
+export async function dispatchProviderMedia(
   db: Database,
   emit: (id: string, generation: number) => Promise<unknown>,
 ) {
@@ -99,7 +104,9 @@ function activeSource(
   organizationId: string,
   actorId: string,
   observationId: string,
-  webhookSecretDigest: string,
+  providerName: "TELEGRAM" | "INSTAGRAM",
+  reference: string,
+  webhookSecretDigest: string | null,
 ) {
   const provenance = fileProvenance(organizationId, actorId);
   return {
@@ -107,14 +114,17 @@ function activeSource(
     id: observationId,
     version: {
       content: {
+        ...(providerName === "INSTAGRAM" ? { externalId: reference } : {}),
         source: {
           ...provenance.version.content.source,
-          provider: "TELEGRAM",
+          provider: providerName,
           ownerId: actorId,
           state: "ACTIVE",
           connection: {
             ...provenance.version.content.source.connection,
-            webhookSecretDigest,
+            ...(providerName === "TELEGRAM"
+              ? { webhookSecretDigest }
+              : { credentialExpiresAt: { gt: new Date() } }),
           },
         },
       },
@@ -122,12 +132,13 @@ function activeSource(
   } satisfies Prisma.ContentObservationWhereInput;
 }
 
-export async function runTelegramMedia(
+export async function runProviderMedia(
   db: Database,
   provider: Pick<TelegramBotAdapter, "resolveMedia" | "verifySource">,
   id: string,
   generation: number,
   download: typeof fetchTelegramMedia = fetchTelegramMedia,
+  instagram = { resolve: resolveInstagramImage, download: fetchInstagramPhoto },
 ) {
   const leaseId = randomUUID();
   const now = new Date();
@@ -161,6 +172,7 @@ export async function runTelegramMedia(
     webhookSecretDigest,
     mime,
   } = job;
+  const providerName = job.provider === "INSTAGRAM" ? "INSTAGRAM" : "TELEGRAM";
   const current = async (tx: Prisma.TransactionClient) => {
     const select = {
       identifier: true,
@@ -179,12 +191,15 @@ export async function runTelegramMedia(
         select,
       });
     }
-    if (!observationId || !webhookSecretDigest) return null;
+    if (!observationId || (providerName === "TELEGRAM" && !webhookSecretDigest))
+      return null;
     const observation = await tx.contentObservation.findFirst({
       where: activeSource(
         organizationId,
         actorId,
         observationId,
+        providerName,
+        job.reference,
         webhookSecretDigest,
       ),
       select: {
@@ -223,66 +238,81 @@ export async function runTelegramMedia(
         "kavosh",
         "connection",
         organizationId,
-        "TELEGRAM",
+        providerName,
         connection.externalId,
       ].join(":"),
     ).toString();
-    if (
+    const sameCredentials = async () =>
+      (await current(db))?.connection.encryptedCredential ===
+      connection.encryptedCredential;
+    const verifyTelegram = async () =>
       (await provider.verifySource(
         credential,
         source.identifier,
         connection.externalId,
-      )) !== source.externalSourceId
-    )
-      throw new Error();
+      )) === source.externalSourceId;
     if (
-      (await current(db))?.connection.encryptedCredential !==
-      connection.encryptedCredential
+      providerName === "TELEGRAM"
+        ? !(await verifyTelegram())
+        : connection.externalId !== source.externalSourceId
     )
       throw new Error();
-    failure = "PROVIDER_MEDIA_UNAVAILABLE";
-    const reference = await provider.resolveMedia(credential, job.reference);
+    if (!(await sameCredentials())) throw new Error();
     const root = process.env.KAVOSH_STORAGE_ROOT;
     const maxBytes = Math.min(
       maximum,
       Number(process.env.KAVOSH_STORAGE_MAX_BYTES ?? maximum),
     );
+    failure = "STORAGE_REJECTED";
     if (
       !root ||
       !Number.isSafeInteger(maxBytes) ||
       maxBytes < 1 ||
-      typeof reference?.file_path !== "string" ||
-      !isStoredMediaType(mime) ||
-      (reference.file_size !== undefined &&
-        (typeof reference.file_size !== "number" ||
-          !Number.isSafeInteger(reference.file_size) ||
-          reference.file_size < 1 ||
-          reference.file_size > maxBytes))
+      !isStoredMediaType(mime)
     )
       throw new Error();
-    const filePath = reference.file_path;
-    failure = "ACCESS_CHANGED";
-    if (
-      (await current(db))?.connection.encryptedCredential !==
-      connection.encryptedCredential
-    )
-      throw new Error();
+
     failure = "PROVIDER_MEDIA_UNAVAILABLE";
-    const content = await download(credential, filePath, mime, maxBytes);
-    if (
-      reference.file_size !== undefined &&
-      reference.file_size !== content.length
-    )
-      throw new Error();
+    const resolveInstagram = () =>
+      instagram.resolve(credential, connection.externalId, job.reference);
+    const beforeDownload = async () => {
+      failure = "ACCESS_CHANGED";
+      if (!(await sameCredentials())) throw new Error();
+      failure = "PROVIDER_MEDIA_UNAVAILABLE";
+    };
+    let content: Buffer;
+    if (providerName === "INSTAGRAM") {
+      const reference = await resolveInstagram();
+      if (reference.state === "DENIED") failure = "ACCESS_CHANGED";
+      if (reference.state !== "AVAILABLE") throw new Error();
+      await beforeDownload();
+      content = await instagram.download(reference.mediaUrl, maxBytes);
+    } else {
+      const reference = await provider.resolveMedia(credential, job.reference);
+      if (
+        typeof reference?.file_path !== "string" ||
+        (reference.file_size !== undefined &&
+          (typeof reference.file_size !== "number" ||
+            !Number.isSafeInteger(reference.file_size) ||
+            reference.file_size < 1 ||
+            reference.file_size > maxBytes))
+      )
+        throw new Error();
+      await beforeDownload();
+      content = await download(credential, reference.file_path, mime, maxBytes);
+      if (
+        reference.file_size !== undefined &&
+        reference.file_size !== content.length
+      )
+        throw new Error();
+    }
+
     failure = "ACCESS_CHANGED";
     if (
-      (await current(db))?.connection.encryptedCredential !==
-        connection.encryptedCredential ||
-      (await provider.verifySource(
-        credential,
-        source.identifier,
-        connection.externalId,
-      )) !== source.externalSourceId
+      !(await sameCredentials()) ||
+      (providerName === "TELEGRAM"
+        ? !(await verifyTelegram())
+        : (await resolveInstagram()).state !== "AVAILABLE")
     )
       throw new Error();
     failure = "STORAGE_REJECTED";
@@ -313,8 +343,9 @@ export async function runTelegramMedia(
             sourceId,
             creatorId: actorId,
             filename:
-              (sourceId ? "telegram-profile." : "telegram-media.") +
-              extensions[mime],
+              (sourceId
+                ? "telegram-profile."
+                : providerName.toLowerCase() + "-media.") + extensions[mime],
             storageKey: stored.key,
             checksum: stored.checksum,
             bytes: stored.bytes,
@@ -382,3 +413,8 @@ export async function runTelegramMedia(
     });
   }
 }
+
+export {
+  dispatchProviderMedia as dispatchTelegramMedia,
+  runProviderMedia as runTelegramMedia,
+};

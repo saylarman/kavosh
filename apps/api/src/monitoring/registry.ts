@@ -319,6 +319,7 @@ export class MonitoringRegistryController {
           credentialRefreshLeaseUntil: null,
           credentialRefreshNextAt: null,
           credentialRefreshFailure: null,
+          credentialExpiryNotifiedAt: null,
           webhookSecretDigest: null,
         },
       });

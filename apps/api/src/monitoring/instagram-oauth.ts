@@ -23,6 +23,10 @@ import { accountRateLimit } from "../identity/account-rate-limit";
 import { digestToken, issueToken } from "../identity/credentials";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
+import {
+  archiveInstagramExpiryNotifications,
+  publishInstagramExpiryNotifications,
+} from "../notifications/instagram-expiry";
 import { openSecret, sealSecret } from "../security/secrets";
 
 const scope = "instagram_business_basic";
@@ -230,6 +234,7 @@ async function rotateInstagramCredential(
             credentialRefreshLeaseUntil: null,
             credentialRefreshNextAt: refreshDueAt(issuedAt, expiresAt),
             credentialRefreshFailure: null,
+            credentialExpiryNotifiedAt: null,
             encryptedCredential: sealSecret(
               Buffer.from(result.credential),
               context,
@@ -239,6 +244,12 @@ async function rotateInstagramCredential(
         });
         if (!rotated.count)
           throw new ConflictException("Instagram connection changed");
+        await archiveInstagramExpiryNotifications(
+          tx,
+          organizationId,
+          connectionId,
+          issuedAt,
+        );
         await tx.auditEvent.create({
           data: {
             organizationId,
@@ -306,7 +317,7 @@ export async function maintainInstagramCredentials(
     take: 2,
     select: { id: true, ownerId: true, organizationId: true },
   });
-  return Promise.allSettled(
+  const results = await Promise.allSettled(
     candidates.map((candidate) =>
       rotateInstagramCredential(
         db,
@@ -319,6 +330,8 @@ export async function maintainInstagramCredentials(
       ),
     ),
   );
+  await publishInstagramExpiryNotifications(db, now);
+  return results;
 }
 
 @Controller()
@@ -479,6 +492,7 @@ export class InstagramOAuthController {
       credentialRefreshLeaseUntil: null,
       credentialRefreshNextAt: refreshDueAt(now, expiresAt),
       credentialRefreshFailure: null,
+      credentialExpiryNotifiedAt: null,
       credentialExpiresAt: expiresAt,
       encryptedCredential: sealSecret(
         Buffer.from(credential),
@@ -519,6 +533,13 @@ export class InstagramOAuthController {
               },
               select: { id: true },
             });
+        if (existing)
+          await archiveInstagramExpiryNotifications(
+            tx,
+            organizationId,
+            connection.id,
+            now,
+          );
         await tx.auditEvent.create({
           data: {
             organizationId,

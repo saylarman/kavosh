@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rmdir, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { createApp } from "../../dist/apps/api/src/app.js";
 import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
@@ -12,6 +15,7 @@ import {
   collectInstagramPage,
   planInstagramPage,
 } from "../../dist/apps/api/src/monitoring/instagram-collection.js";
+import { runProviderMedia } from "../../dist/apps/api/src/monitoring/telegram-media.js";
 
 test("Instagram checkpoint promotes the pending watermark only at the end of traversal", () => {
   const completed = new Date("2026-11-20T00:00:00Z");
@@ -276,6 +280,132 @@ test(
             observation: { contentId: content.id },
           },
         });
+        await workspace.test(
+          "authorized Instagram JPEG reaches existing protected media grants",
+          async () => {
+            const jobs = await db.telegramMediaCollection.findMany({
+              where: { observationId: event.observationId },
+            });
+            assert.equal(jobs.length, 1);
+            const [job] = jobs;
+            assert.equal(job.provider, "INSTAGRAM");
+            assert.equal(job.reference, postRecord.id);
+            assert.equal(job.webhookSecretDigest, null);
+            const root = await mkdtemp(
+              join(tmpdir(), "kavosh-instagram-image-"),
+            );
+            const priorRoot = process.env.KAVOSH_STORAGE_ROOT;
+            process.env.KAVOSH_STORAGE_ROOT = root;
+            try {
+              const jpeg = Buffer.from("ffd8ff00", "hex");
+              let resolutions = 0;
+              let downloads = 0;
+              const noTelegram = {
+                async verifySource() {
+                  assert.fail("Instagram job reached Telegram");
+                },
+                async resolveMedia() {
+                  assert.fail("Instagram job reached Telegram");
+                },
+              };
+              const instagram = {
+                async resolve(credential, accountId, mediaId) {
+                  assert.equal(credential, "synthetic-long-token");
+                  assert.equal(accountId, connection.externalId);
+                  assert.equal(mediaId, postRecord.id);
+                  resolutions++;
+                  return {
+                    state: "AVAILABLE",
+                    mediaUrl:
+                      "https://scontent-fixture.cdninstagram.com/image.jpg",
+                  };
+                },
+                async download() {
+                  downloads++;
+                  return jpeg;
+                },
+              };
+              await runProviderMedia(
+                db,
+                noTelegram,
+                job.id,
+                0,
+                undefined,
+                instagram,
+              );
+              await runProviderMedia(
+                db,
+                noTelegram,
+                job.id,
+                0,
+                undefined,
+                instagram,
+              );
+              assert.equal(resolutions, 2);
+              assert.equal(downloads, 1);
+              const status = await db.telegramMediaCollection.findUniqueOrThrow(
+                { where: { id: job.id } },
+              );
+              assert.equal(status.state, "READY");
+              const path =
+                base +
+                "/organizations/" +
+                org.id +
+                "/observations/" +
+                event.observationId +
+                "/files/" +
+                status.fileId;
+              const prepared = await post(path + "/grants/preview");
+              assert.equal(prepared.status, 201);
+              const { secret } = await prepared.json();
+              const redeem = (cookie, grant) =>
+                fetch(path + "/content/preview", {
+                  method: "POST",
+                  headers: { origin, cookie, "x-file-grant": grant },
+                });
+              assert.equal((await redeem(other.cookie, secret)).status, 404);
+              const file = await redeem(actor.cookie, secret);
+              assert.equal(file.status, 200);
+              assert.deepEqual(Buffer.from(await file.arrayBuffer()), jpeg);
+              const downloadGrant = (
+                await (await post(path + "/grants/preview")).json()
+              ).secret;
+              await db.monitoringSource.update({
+                where: { id: authorized.id },
+                data: { accessState: "ACCESS_DENIED" },
+              });
+              assert.equal(
+                (await redeem(actor.cookie, downloadGrant)).status,
+                404,
+              );
+              assert.equal((await post(path + "/grants/preview")).status, 404);
+            } finally {
+              await db.monitoringSource.update({
+                where: { id: authorized.id },
+                data: { accessState: "AUTHORIZED" },
+              });
+              if (priorRoot === undefined)
+                delete process.env.KAVOSH_STORAGE_ROOT;
+              else process.env.KAVOSH_STORAGE_ROOT = priorRoot;
+              const collected =
+                await db.telegramMediaCollection.findUniqueOrThrow({
+                  where: { id: job.id },
+                  select: { file: { select: { id: true, storageKey: true } } },
+                });
+              await db.telegramMediaCollection.delete({
+                where: { id: job.id },
+              });
+              if (collected.file) {
+                await db.protectedFile.delete({
+                  where: { id: collected.file.id },
+                });
+                await unlink(join(root, org.id, collected.file.storageKey));
+                await rmdir(join(root, org.id));
+              }
+              await rmdir(root);
+            }
+          },
+        );
         await processObservation(db, event.id);
         await processObservation(db, event.id);
         const runs = await db.analysisRun.findMany({

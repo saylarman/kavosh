@@ -72,3 +72,6 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-02 adds bounded scheduled credential rotation with persistent retry information. Expiration and provider failure notifications remain.
 - CORE-07 adds scoped ranking evaluation history and current actor recommendation feedback. Continue ranking comparisons, trend views, topic policies and more recommendation types.
 - CORE-08 includes media-type faceting in saved filters and protected paginated content-version history. Full topic/match facets, suggestions and export remain.
+- CORE-02/03 adds protected JPEG attachments from owned Instagram IMAGE posts. Next cover supported album/video/profile-image variants, provider-specific retention and broader live media acceptance.
+- CORE-02 and W10 notification work add deduplicated Instagram expiry notices through the existing inbox. Rotation archives the previous notice. Additional notification kinds, preferences and authorized delivery channels remain.
+- CORE-07 compares two saved evaluations after reading both under current authorization. Continue trend history, topic policy scope and keyword rankings.

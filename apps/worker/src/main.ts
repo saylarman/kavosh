@@ -27,8 +27,8 @@ import {
   maintainInstagramCredentials,
 } from "../../api/src/monitoring/instagram-oauth";
 import {
-  dispatchTelegramMedia,
-  runTelegramMedia,
+  dispatchProviderMedia,
+  runProviderMedia,
 } from "../../api/src/monitoring/telegram-media";
 
 const provider = new TelegramBotAdapter();
@@ -40,10 +40,13 @@ const attempts = 5;
 const worker = new Worker(
   "kavosh",
   async (job) => {
-    if (job.name === "collect-telegram-media") {
+    if (
+      job.name === "collect-telegram-media" ||
+      job.name === "collect-provider-media"
+    ) {
       const match = /^([0-9a-f-]{36})-([0-3])$/u.exec(job.id ?? "");
-      if (!match) throw new Error("Invalid Telegram media job");
-      return runTelegramMedia(db, provider, match[1], Number(match[2]));
+      if (!match) throw new Error("Invalid provider media job");
+      return runProviderMedia(db, provider, match[1], Number(match[2]));
     }
     if (job.name === "scan-protected-storage") {
       const match = /^([0-9a-f-]{36})-([0-9]{1,10})$/u.exec(job.id ?? "");
@@ -159,9 +162,9 @@ function poll() {
         },
       ),
     ),
-    dispatchTelegramMedia(db, (id, generation) =>
+    dispatchProviderMedia(db, (id, generation) =>
       queue.add(
-        "collect-telegram-media",
+        "collect-provider-media",
         {},
         {
           jobId: id + "-" + generation,

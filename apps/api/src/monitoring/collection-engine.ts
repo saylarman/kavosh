@@ -10,6 +10,7 @@ import {
   planInstagramPage,
 } from "./instagram-collection";
 import { ObservationWriter } from "./observation-writer";
+import { registerInstagramImage } from "./instagram-media";
 import { registerTelegramProfileMedia } from "./telegram-media";
 
 const attemptLimit = 5;
@@ -323,7 +324,7 @@ export async function runCollection(
             const observationKey = createHash("sha256")
               .update(JSON.stringify([post.text, post.engagement?.toString()]))
               .digest("hex");
-            await writer.write(
+            const observation = await writer.write(
               {
                 organizationId,
                 sourceId,
@@ -340,6 +341,15 @@ export async function runCollection(
               },
               tx,
             );
+            if (post.mediaType === "IMAGE") {
+              await registerInstagramImage(
+                tx,
+                organizationId,
+                actorId,
+                observation.observationId,
+                post.id,
+              );
+            }
           }
           if (
             nextKey &&

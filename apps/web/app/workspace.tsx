@@ -33,10 +33,16 @@ function canManageMembers(role: Role) {
   );
 }
 
-export function Workspace({ management }: { management: boolean }) {
+export function Workspace({
+  management,
+  initialOrganizationId = "",
+}: {
+  management: boolean;
+  initialOrganizationId?: string;
+}) {
   const title = management ? "فضای مدیریت" : "فضای بررسی";
   const [view, setView] = useState<View>({ status: "loading" });
-  const [organizationId, setOrganizationId] = useState("");
+  const [organizationId, setOrganizationId] = useState(initialOrganizationId);
   const [teamId, setTeamId] = useState("");
 
   const [revision, setRevision] = useState(0);
