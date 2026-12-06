@@ -28,12 +28,18 @@ const review = {
   "KAV-02-005": {
     evidence: "Git ancestry from baseline 0da1fde to application checkpoints",
   },
+  "KAV-04-007": {
+    evidence:
+      "PROVIDER-CAPABILITIES.md and ACCEPTANCE.md distinguish official Telegram and Instagram prerequisites, adapter limits and unavailable live evidence",
+  },
 };
 const integrationEvidence = {
+  "KAV-03-009":
+    "Authenticated Edge observed an HttpOnly session cookie and verified the current token was absent from local storage",
   "KAV-04-004":
     "Controlled Instagram OAuth, connected-account authorization, concurrent manual refresh fencing, scheduled maintenance and encrypted token rotation",
   "KAV-05-005":
-    "Telegram source refresh, protected profile image persistence, scoped history and grant authorization in controlled integration",
+    "Controlled Telegram and owned Instagram profile refresh, protected image capture, scoped history and grant authorization",
   "KAV-06-001":
     "Controlled Instagram collection commits bounded pages, watermarks and shared observation outbox, including revocation and expiry denial",
   "KAV-06-011":
@@ -68,6 +74,8 @@ const integrationEvidence = {
     "Isolated regression covers workload exports and case evidence after access revocation",
 };
 const domainReview = {
+  "KAV-03-009":
+    "Original gate: no tokens in localStorage. Repository source inspection found no localStorage-backed application tokens, and the authenticated Edge session assertion checks both properties.",
   "KAV-12-005":
     "Original gate: recurring workload schedules, XLSX/PDF, Persian RTL, history, expiring private grants, export audit, and formula safety. Migrations 028/031/033; workload execution integration, PDF Edge download, and XLSX structure/formula tests.",
 };
@@ -108,7 +116,7 @@ const lines = [
   "",
   "Each dimension shows PASS / PARTIAL / PENDING / BLOCKED / NOT APPLICABLE. PASS percentage uses applicable rows for that dimension. The traceability matrix preserves the original notes and evidence.",
   "",
-  "The explicitly reviewed entries are documentary baseline obligations with no integration or runtime operation. Other historical evidence is credited conservatively. Native and live prerequisites remain separate from implementation.",
+  "The explicitly reviewed documentation obligations have no integration or runtime operation. Other historical evidence is credited conservatively. Native and live prerequisites remain separate from implementation.",
   "",
   "| Phase | Rows | Implementation | Verification | Integration | Runtime |",
   "|---|---:|---|---|---|---|",

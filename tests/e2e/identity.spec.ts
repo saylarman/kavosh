@@ -85,6 +85,14 @@ test("the source profile explains provider limits in Persian and English and fen
   });
   try {
     const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const cookie = (await page.context().cookies()).find(
+      ({ name }) => name === "__Host-kavosh-session",
+    );
+    expect(cookie?.httpOnly).toBe(true);
+    const storedValues = await page.evaluate(() => Object.values(localStorage));
+    expect(
+      storedValues.some((value) => value.includes(cookie?.value ?? "")),
+    ).toBe(false);
     const connection = await db.socialConnection.create({
       data: {
         organizationId,
@@ -291,6 +299,21 @@ test("the Instagram source owner can restart a stalled page traversal", async ({
         collectionCursor: "fixture-stalled-cursor",
       },
     });
+    const snapshotTime = new Date(Date.now() - 3_600_000);
+    await db.collectionRun.create({
+      data: {
+        organizationId,
+        sourceId: source.id,
+        actorId: ownerId,
+        key: "instagram-owned-profile-fixture",
+        trigger: "MANUAL",
+        status: "COMPLETED",
+        createdAt: snapshotTime,
+        availableAt: snapshotTime,
+        finishedAt: snapshotTime,
+        metadata: { title: "حساب حرفه‌ای آزمایشی", followerCount: 0 },
+      },
+    });
     const failed = await db.collectionRun.create({
       data: {
         organizationId,
@@ -305,6 +328,25 @@ test("the Instagram source owner can restart a stalled page traversal", async ({
       },
     });
     await page.goto("/sources/" + organizationId + "/" + source.id);
+    const profile = page.getByRole("region", { name: "نمایه و تاریخچهٔ منبع" });
+    await expect(
+      profile.getByRole("term").filter({ hasText: "تعداد دنبال‌کنندگان" }),
+    ).toBeVisible();
+    await expect(
+      profile.getByRole("definition").filter({ hasText: /^۰$/u }),
+    ).toBeVisible();
+    await profile
+      .getByLabel("زبان نمایه / Profile language")
+      .selectOption("en");
+    const englishProfile = page.getByRole("region", {
+      name: "Source profile and history",
+    });
+    await expect(
+      englishProfile.getByRole("term").filter({ hasText: "Follower count" }),
+    ).toBeVisible();
+    await expect(
+      englishProfile.getByRole("definition").filter({ hasText: /^0$/u }),
+    ).toBeVisible();
     const restart = page.getByRole("button", {
       name: /Restart from the first page/,
     });

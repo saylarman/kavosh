@@ -74,3 +74,5 @@ The later batches implement scheduled refresh with sanitised retry state, owner-
 Protected Instagram JPEG, in-app owner expiration notices and side-by-side evaluation comparison now have implementations. Instagram media breadth, live CDN eligibility, report recipients and notifications, topic and shared matching controls, ranking trends, protected media lifecycle and release gates remain open.
 
 Bounded Instagram MP4 and carousel attachments and owner-only report completion notices narrow the provider and reporting gaps. Continue account profile images, other supported media, live CDN verification, report recipient delegation, notification preferences and broader event types, protected media retention, and shared rules.
+
+Professional-account metadata and eligible profile JPEG are implemented for the currently authorized account. Broader profile metrics, operational media readiness, delegated reports and the remaining cross-cutting acceptance gates stay open.

@@ -11,6 +11,7 @@ type Snapshot = {
   title: string;
   description: string | null;
   memberCount: number | null;
+  followerCount?: number | null;
 };
 type Profile = {
   provider?: string;
@@ -39,6 +40,7 @@ const copy = {
     title: "عنوان",
     description: "توضیحات",
     members: "تعداد اعضا",
+    followers: "تعداد دنبال‌کنندگان",
     compare: "مقایسه با نسخهٔ پیشین",
     imagePending: "در انتظار دریافت تصویر فعلی.",
     imageFailed: "دریافت تصویر فعلی ممکن نشد.",
@@ -61,6 +63,7 @@ const copy = {
     title: "Title",
     description: "Description",
     members: "Member count",
+    followers: "Follower count",
     compare: "Compare with previous snapshot",
     imagePending: "The current image is awaiting collection.",
     imageFailed: "The current image could not be collected.",
@@ -167,16 +170,16 @@ export function SourceProfile({
     timeZone: "UTC",
   });
   function fields(row: Snapshot) {
+    const instagram = profile?.provider === "INSTAGRAM";
+    const count = instagram ? row.followerCount : row.memberCount;
     return (
       <dl>
         <dt>{labels.title}</dt>
         <dd dir="auto">{row.title}</dd>
         <dt>{labels.description}</dt>
         <dd dir="auto">{row.description ?? labels.unavailable}</dd>
-        <dt>{labels.members}</dt>
-        <dd>
-          {row.memberCount?.toLocaleString(language) ?? labels.unavailable}
-        </dd>
+        <dt>{instagram ? labels.followers : labels.members}</dt>
+        <dd>{count?.toLocaleString(language) ?? labels.unavailable}</dd>
       </dl>
     );
   }
@@ -209,7 +212,8 @@ export function SourceProfile({
             capabilities={profile.capabilities ?? []}
             language={language}
           />
-          {profile.provider === "TELEGRAM" && (
+          {(profile.provider === "TELEGRAM" ||
+            profile.provider === "INSTAGRAM") && (
             <>
               {profile.currentImage && !profile.currentImage.file && (
                 <p role="status">

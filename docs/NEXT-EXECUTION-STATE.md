@@ -105,3 +105,5 @@ Migrations 049–050 add protected JPEG from owned Instagram IMAGE posts and an 
 Migration 051 adds bounded MP4 transfer for owned Instagram VIDEO posts. Next implement officially supported carousel child ownership and storage provenance. Continue profile images, provider media retention, live media qualification, and the audited report completion and delegation work in FC-02.
 
 Migrations 052–053 implement owner-only report completion notices and bounded authorized carousel attachments. Next close delegated report recipients with recipient-specific artifacts and reauthorization at scheduling, execution and download. Continue Instagram profile photos, notification preferences and authorized external delivery, topic/shared rules and remaining media lifecycle and release gates.
+
+Migration 054 adds owned Instagram metadata and protected profile photo history. The first collection page checks account ownership and revalidates the source, actor and credential before the next provider request. The next FC-02 increment is accepted schedule-level delegation with per-recipient artifacts and current grant checks at publication, notification and file access.

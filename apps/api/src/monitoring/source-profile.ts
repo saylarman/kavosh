@@ -33,6 +33,18 @@ function mediaId(value: Prisma.JsonValue) {
     : undefined;
 }
 
+function observationTime(value: Prisma.JsonValue, fallback: Date) {
+  if (
+    !value ||
+    Array.isArray(value) ||
+    typeof value !== "object" ||
+    typeof value.profileObservedAt !== "string"
+  )
+    return fallback;
+  const date = new Date(value.profileObservedAt);
+  return Number.isFinite(date.getTime()) ? date : fallback;
+}
+
 function snapshot(value: Prisma.JsonValue) {
   if (
     !value ||
@@ -51,6 +63,16 @@ function snapshot(value: Prisma.JsonValue) {
       value.memberCount >= 0
         ? value.memberCount
         : null,
+    ...(Object.hasOwn(value, "followerCount")
+      ? {
+          followerCount:
+            typeof value.followerCount === "number" &&
+            Number.isSafeInteger(value.followerCount) &&
+            value.followerCount >= 0
+              ? value.followerCount
+              : null,
+        }
+      : {}),
   };
 }
 
@@ -94,7 +116,13 @@ async function metadataPage(
       .flatMap(({ id, finishedAt, metadata }) => {
         const fields = snapshot(metadata);
         return fields && finishedAt
-          ? [{ id, observedAt: finishedAt, ...fields }]
+          ? [
+              {
+                id,
+                observedAt: observationTime(metadata, finishedAt),
+                ...fields,
+              },
+            ]
           : [];
       }),
     next: page.length > metadataPageSize ? page[metadataPageSize - 1].id : null,
@@ -134,7 +162,7 @@ export class SourceProfileController {
               source,
               status: "COMPLETED",
               finishedAt: { not: null },
-              metadata: { not: Prisma.DbNull },
+              metadata: { path: ["title"], string_contains: "" },
             },
             select: { id: true, finishedAt: true, metadata: true },
             orderBy: [{ finishedAt: "desc" }, { id: "desc" }],
@@ -159,6 +187,7 @@ export class SourceProfileController {
                 where: { id: latestMedia, organizationId, sourceId, source },
                 select: {
                   state: true,
+                  capturedAt: true,
                   file: {
                     select: {
                       id: true,
@@ -185,7 +214,7 @@ export class SourceProfileController {
                           id: image.file.id,
                           filename: image.file.filename,
                           mime: image.file.mime,
-                          observedAt: latest.finishedAt,
+                          observedAt: image.capturedAt ?? latest.finishedAt,
                         }
                       : null,
                 }
@@ -278,6 +307,7 @@ export class SourceProfileController {
           },
           select: {
             createdAt: true,
+            capturedAt: true,
             file: {
               select: {
                 id: true,
@@ -294,8 +324,8 @@ export class SourceProfileController {
         return {
           items: page
             .slice(0, imagePageSize)
-            .flatMap(({ file, createdAt }) =>
-              file ? [{ ...file, observedAt: createdAt }] : [],
+            .flatMap(({ file, createdAt, capturedAt }) =>
+              file ? [{ ...file, observedAt: capturedAt ?? createdAt }] : [],
             ),
           next:
             page.length > imagePageSize

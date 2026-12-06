@@ -690,6 +690,8 @@ model TelegramMediaCollection {
   kind String @default("FILE")
   parentReference String?
   position Int?
+  profileFingerprint String?
+  capturedAt DateTime? @db.Timestamptz(3)
   state String @default("PENDING")
   attempts Int @default(0)
   failure String?

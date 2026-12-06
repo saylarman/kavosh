@@ -17,8 +17,8 @@ const states = {
 // Provider interfaces that Kavosh has yet to integrate stay unavailable.
 const catalogue = {
   profileMetadata: ["S", "T", "S"],
-  description: ["P", "T", "T"],
-  profileImages: ["P", "T", "T"],
+  description: ["P", "T", "P"],
+  profileImages: ["P", "T", "P"],
   historicalContent: ["N", "T", "T"],
   incrementalContent: ["P", "T", "S"],
   webhooks: ["P", "T", "T"],

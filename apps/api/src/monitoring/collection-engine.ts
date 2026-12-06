@@ -11,6 +11,10 @@ import {
 } from "./instagram-collection";
 import { ObservationWriter } from "./observation-writer";
 import { registerInstagramMedia } from "./instagram-media";
+import {
+  collectInstagramProfile,
+  registerInstagramProfilePhoto,
+} from "./instagram-profile";
 import { registerTelegramProfileMedia } from "./telegram-media";
 
 const attemptLimit = 5;
@@ -134,6 +138,7 @@ export async function runCollection(
   db: Database,
   provider: Pick<TelegramBotAdapter, "refreshMetadata"> & {
     collectInstagram?: typeof collectInstagramPage;
+    collectInstagramProfile?: typeof collectInstagramProfile;
   },
   id: string,
   generation: number,
@@ -247,10 +252,38 @@ export async function runCollection(
       return failed("ACCESS_REVOKED");
     if (!expiresAt || expiresAt <= new Date())
       return failed("CREDENTIAL_EXPIRED");
+    const fetchProfile =
+      provider.collectInstagramProfile ??
+      (provider.collectInstagram ? undefined : collectInstagramProfile);
+    let credential: string;
+    try {
+      credential = openSecret(encrypted, context).toString();
+    } catch {
+      return failed("CREDENTIAL_OR_CONFIGURATION");
+    }
+    const shouldFetchProfile = source.collectionCursor === null && fetchProfile;
+    const profile = shouldFetchProfile
+      ? await shouldFetchProfile(credential, accountId).catch(() => undefined)
+      : undefined;
+    const profileObservedAt = new Date();
+    if (profile?.state === "DENIED") return failed("PROVIDER_ACCESS_DENIED");
+    if (
+      shouldFetchProfile &&
+      !(await db.monitoringSource.count({
+        where: {
+          ...instagramFence,
+          connection: {
+            ...unchangedSource.connection,
+            credentialExpiresAt: { gt: profileObservedAt },
+          },
+        },
+      }))
+    )
+      return failed("ACCESS_OR_CHECKPOINT_CHANGED");
     let page: Awaited<ReturnType<typeof collectInstagramPage>>;
     try {
       page = await (provider.collectInstagram ?? collectInstagramPage)(
-        openSecret(encrypted, context).toString(),
+        credential,
         accountId,
         source.collectionCursor,
       );
@@ -276,6 +309,11 @@ export async function runCollection(
       await db.$transaction(
         async (tx) => {
           const observedAt = new Date();
+          const summary = {
+            posts: page.posts.length,
+            hasMore: page.nextCursor !== null,
+            publicationWatermark: checkpoint.completed?.toISOString() ?? null,
+          };
           const completion = await tx.collectionRun.updateMany({
             where: fence(),
             data: {
@@ -284,12 +322,7 @@ export async function runCollection(
               leaseToken: null,
               leaseUntil: null,
               failureCode: null,
-              metadata: {
-                posts: page.posts.length,
-                hasMore: page.nextCursor !== null,
-                publicationWatermark:
-                  checkpoint.completed?.toISOString() ?? null,
-              },
+              metadata: summary,
             },
           });
           if (!completion.count) return;
@@ -356,6 +389,7 @@ export async function runCollection(
               );
             }
           }
+          let continuationQueued = false;
           if (
             nextKey &&
             (await tx.collectionSchedule.findFirst({
@@ -374,19 +408,37 @@ export async function runCollection(
               },
               skipDuplicates: true,
             });
-            if (queued.count)
-              await tx.collectionRun.update({
-                where: { id },
-                data: {
-                  metadata: {
-                    posts: page.posts.length,
-                    hasMore: true,
-                    continuationQueued: true,
-                    publicationWatermark:
-                      checkpoint.completed?.toISOString() ?? null,
-                  },
+            continuationQueued = queued.count > 0;
+          }
+          if (profile?.state === "AVAILABLE" || continuationQueued) {
+            const photoId =
+              profile?.state === "AVAILABLE"
+                ? await registerInstagramProfilePhoto(
+                    tx,
+                    { organizationId, sourceId, actorId, accountId, runId: id },
+                    profile.photo,
+                  )
+                : undefined;
+            await tx.collectionRun.update({
+              where: { id },
+              data: {
+                metadata: {
+                  ...summary,
+                  ...(continuationQueued ? { continuationQueued: true } : {}),
+                  ...(profile?.state === "AVAILABLE"
+                    ? {
+                        title: profile.title,
+                        description: profile.description,
+                        followerCount: profile.followerCount,
+                        profileObservedAt: profileObservedAt.toISOString(),
+                        ...(photoId === undefined
+                          ? {}
+                          : { profileMediaId: photoId }),
+                      }
+                    : {}),
                 },
-              });
+              },
+            });
           }
         },
         {

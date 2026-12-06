@@ -67,7 +67,7 @@ export async function registerInstagramChildren(
   });
 }
 
-async function boundedResponse(response: Response) {
+export async function boundedInstagramResponse(response: Response) {
   const maximum = 65_536;
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Missing Instagram media response");
@@ -128,7 +128,7 @@ async function graphMedia(
       await response.body?.cancel();
       return null;
     }
-    const raw = await boundedResponse(response);
+    const raw = await boundedInstagramResponse(response);
     if (!response.ok) {
       if ([10, 190, 200].includes(raw?.error?.code)) return null;
       throw new Error();

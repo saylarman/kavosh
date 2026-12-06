@@ -18,6 +18,7 @@ import {
   registerInstagramChildren,
   resolveInstagramMedia,
 } from "./instagram-media";
+import { collectInstagramProfile } from "./instagram-profile";
 import type { TelegramBotAdapter } from "./providers";
 
 const maximum = 5 * 1024 * 1024;
@@ -146,6 +147,7 @@ export async function runProviderMedia(
     resolve: typeof resolveInstagramMedia;
     download: typeof fetchInstagramMedia;
     list?: typeof listInstagramCarousel;
+    profile?: typeof collectInstagramProfile;
   } = { resolve: resolveInstagramMedia, download: fetchInstagramMedia },
 ) {
   const leaseId = randomUUID();
@@ -188,13 +190,23 @@ export async function runProviderMedia(
       connection: { select: { externalId: true, encryptedCredential: true } },
     } as const;
     if (sourceId) {
+      const source = authorizedSource(organizationId, actorId);
       return tx.monitoringSource.findFirst({
         where: {
-          ...authorizedSource(organizationId, actorId),
+          ...source,
           id: sourceId,
           state: "ACTIVE",
           ownerId: actorId,
-          provider: "TELEGRAM",
+          provider: providerName,
+          ...(providerName === "INSTAGRAM"
+            ? {
+                externalSourceId: job.reference,
+                connection: {
+                  ...source.connection,
+                  credentialExpiresAt: { gt: new Date() },
+                },
+              }
+            : {}),
         },
         select,
       });
@@ -353,6 +365,19 @@ export async function runProviderMedia(
         job.reference,
         instagramMime,
       );
+    const resolveProfilePhoto = async () => {
+      const profile = await (instagram.profile ?? collectInstagramProfile)(
+        credential,
+        connection.externalId,
+      );
+      if (
+        profile.state !== "AVAILABLE" ||
+        !profile.photo ||
+        profile.photo.fingerprint !== job.profileFingerprint
+      )
+        return null;
+      return profile.photo;
+    };
     const belongsToCarousel = async () => {
       if (!job.parentReference) return true;
       const album = await listCarousel(job.parentReference);
@@ -371,7 +396,15 @@ export async function runProviderMedia(
       failure = "PROVIDER_MEDIA_UNAVAILABLE";
     };
     let content: Buffer;
-    if (providerName === "INSTAGRAM") {
+    if (job.kind === "PROFILE") {
+      const photo = await resolveProfilePhoto();
+      if (!photo) {
+        failure = "PROVIDER_REFERENCE_UNAVAILABLE";
+        throw new Error();
+      }
+      await beforeDownload();
+      content = await instagram.download(photo.url, maxBytes, "image/jpeg");
+    } else if (providerName === "INSTAGRAM") {
       failure = "ACCESS_CHANGED";
       if (!(await belongsToCarousel()) || !(await sameCredentials()))
         throw new Error();
@@ -407,20 +440,23 @@ export async function runProviderMedia(
         throw new Error();
     }
 
+    const capturedAt = job.kind === "PROFILE" ? new Date() : null;
     failure = "ACCESS_CHANGED";
     if (
       !(await sameCredentials()) ||
       (providerName === "TELEGRAM"
         ? !(await verifyTelegram())
-        : !(await belongsToCarousel()) ||
-          (await resolveInstagram()).state !== "AVAILABLE")
+        : job.kind === "PROFILE"
+          ? !(await resolveProfilePhoto())
+          : !(await belongsToCarousel()) ||
+            (await resolveInstagram()).state !== "AVAILABLE")
     )
       throw new Error();
     failure = "STORAGE_REJECTED";
     storage = await FilesystemStorage.create(root, maxBytes);
     const stored = await storage.put(organizationId, mime, content);
     storageKey = stored.key;
-    await db.$transaction(
+    const persisted = await db.$transaction(
       async (tx) => {
         const live = await current(tx);
         if (
@@ -430,6 +466,56 @@ export async function runProviderMedia(
         ) {
           failure = "ACCESS_CHANGED";
           throw new Error();
+        }
+        if (job.kind === "PROFILE" && sourceId) {
+          const prior = await tx.telegramMediaCollection.findFirst({
+            where: {
+              organizationId,
+              sourceId,
+              provider: "INSTAGRAM",
+              kind: "PROFILE",
+              state: "READY",
+              file: { checksum: stored.checksum, detachedAt: null },
+            },
+            select: { id: true },
+            orderBy: [{ capturedAt: "desc" }, { id: "desc" }],
+          });
+          if (prior) {
+            const snapshot = await tx.collectionRun.findFirst({
+              where: {
+                id: job.providerUniqueId,
+                organizationId,
+                sourceId,
+                status: "COMPLETED",
+                metadata: { path: ["profileMediaId"], equals: job.id },
+              },
+              select: { id: true, metadata: true },
+            });
+            if (
+              !snapshot?.metadata ||
+              typeof snapshot.metadata !== "object" ||
+              Array.isArray(snapshot.metadata)
+            )
+              throw new Error();
+            await tx.collectionRun.update({
+              where: { id: snapshot.id },
+              data: {
+                metadata: { ...snapshot.metadata, profileMediaId: prior.id },
+              },
+            });
+            const settled = await tx.telegramMediaCollection.updateMany({
+              where: { ...owned, leaseUntil: { gt: new Date() } },
+              data: {
+                state: "READY",
+                failure: null,
+                capturedAt,
+                leaseId: null,
+                leaseUntil: null,
+              },
+            });
+            if (settled.count !== 1) throw new Error();
+            return false;
+          }
         }
         const quota = await tx.protectedFile.aggregate({
           where: { organizationId, caseId: null },
@@ -445,7 +531,7 @@ export async function runProviderMedia(
             creatorId: actorId,
             filename:
               (sourceId
-                ? "telegram-profile."
+                ? providerName.toLowerCase() + "-profile."
                 : providerName.toLowerCase() + "-media.") + extensions[mime],
             storageKey: stored.key,
             checksum: stored.checksum,
@@ -458,6 +544,7 @@ export async function runProviderMedia(
           data: {
             state: "READY",
             fileId: file.id,
+            capturedAt,
             leaseId: null,
             leaseUntil: null,
           },
@@ -473,9 +560,12 @@ export async function runProviderMedia(
             correlationId: id,
           },
         });
+        return true;
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
+    if (!persisted)
+      await storage.delete(organizationId, storageKey).catch(() => undefined);
   } catch {
     if (storage && storageKey) {
       const tracked = await db.protectedFile.findUnique({

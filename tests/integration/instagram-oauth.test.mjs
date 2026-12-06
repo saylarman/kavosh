@@ -680,6 +680,177 @@ test(
             }
           },
         );
+        await workspace.test(
+          "authorized Instagram profile captures actual protected photo bytes and deduplicates repeats",
+          async () => {
+            const root = await mkdtemp(
+              join(tmpdir(), "kavosh-instagram-profile-"),
+            );
+            const priorRoot = process.env.KAVOSH_STORAGE_ROOT;
+            process.env.KAVOSH_STORAGE_ROOT = root;
+            const profilePath = sourcePath + "/" + authorized.id + "/profile";
+            const shape = (fingerprint, followerCount) => ({
+              state: "AVAILABLE",
+              title: "Synthetic professional profile",
+              description: "شرح آزمایشی",
+              followerCount,
+              photo: {
+                url: "https://scontent-fixture.cdninstagram.com/profile.jpg",
+                fingerprint,
+              },
+            });
+            const snapshot = async (profile) => {
+              const run = await queue();
+              await runCollection(
+                db,
+                {
+                  async collectInstagramProfile(credential, accountId) {
+                    assert.equal(credential, "synthetic-long-token");
+                    assert.equal(accountId, connection.externalId);
+                    return profile;
+                  },
+                  async collectInstagram() {
+                    return { posts: [], nextCursor: null };
+                  },
+                },
+                run.id,
+                0,
+              );
+              return db.collectionRun.findUniqueOrThrow({
+                where: { id: run.id },
+              });
+            };
+            try {
+              const first = shape("a".repeat(64), 0);
+              const current = await snapshot(first);
+              assert.equal(current.metadata.followerCount, 0);
+              assert.ok(
+                !JSON.stringify(current.metadata).includes(first.photo.url),
+              );
+              const startedAt = new Date();
+              await runProviderMedia(
+                db,
+                {},
+                current.metadata.profileMediaId,
+                0,
+                undefined,
+                {
+                  async profile() {
+                    return first;
+                  },
+                  async download() {
+                    return Buffer.from("ffd8ff00", "hex");
+                  },
+                },
+              );
+              const firstResponse = await fetch(profilePath, {
+                headers: { cookie: actor.cookie },
+              });
+              assert.equal(firstResponse.status, 200);
+              const firstView = await firstResponse.json();
+              assert.equal(firstView.metadataHistory[0].followerCount, 0);
+              assert.ok(
+                new Date(firstView.currentImage.file.observedAt) >= startedAt,
+              );
+              const repeated = shape("b".repeat(64), null);
+              const duplicate = await snapshot(repeated);
+              await runProviderMedia(
+                db,
+                {},
+                duplicate.metadata.profileMediaId,
+                0,
+                undefined,
+                {
+                  async profile() {
+                    return repeated;
+                  },
+                  async download() {
+                    return Buffer.from("ffd8ff00", "hex");
+                  },
+                },
+              );
+              const gallery = await fetch(profilePath + "/images", {
+                headers: { cookie: actor.cookie },
+              });
+              assert.deepEqual(
+                (await gallery.json()).items.map(({ id }) => id),
+                [firstView.currentImage.file.id],
+              );
+              const second = await (
+                await fetch(profilePath, { headers: { cookie: actor.cookie } })
+              ).json();
+              assert.equal(
+                second.currentImage.file.id,
+                firstView.currentImage.file.id,
+              );
+              assert.equal(second.metadataHistory[0].followerCount, null);
+              assert.equal(second.metadataHistory[1].followerCount, 0);
+              assert.equal(
+                (
+                  await post(
+                    profilePath +
+                      "/files/" +
+                      second.currentImage.file.id +
+                      "/grants/preview",
+                  )
+                ).status,
+                201,
+              );
+              const stale = await queue();
+              let pageCalls = 0;
+              try {
+                await runCollection(
+                  db,
+                  {
+                    async collectInstagramProfile() {
+                      await db.monitoringSource.update({
+                        where: { id: authorized.id },
+                        data: { accessState: "ACCESS_DENIED" },
+                      });
+                      return first;
+                    },
+                    async collectInstagram() {
+                      pageCalls++;
+                      return { posts: [], nextCursor: null };
+                    },
+                  },
+                  stale.id,
+                  0,
+                );
+                assert.equal(pageCalls, 0);
+                const revoked = await db.collectionRun.findUniqueOrThrow({
+                  where: { id: stale.id },
+                });
+                assert.equal(
+                  revoked.failureCode,
+                  "ACCESS_OR_CHECKPOINT_CHANGED",
+                );
+                assert.equal(revoked.metadata, null);
+              } finally {
+                await db.monitoringSource.update({
+                  where: { id: authorized.id },
+                  data: { accessState: "AUTHORIZED" },
+                });
+              }
+            } finally {
+              if (priorRoot === undefined)
+                delete process.env.KAVOSH_STORAGE_ROOT;
+              else process.env.KAVOSH_STORAGE_ROOT = priorRoot;
+              const files = await db.protectedFile.findMany({
+                where: { sourceId: authorized.id },
+              });
+              await db.telegramMediaCollection.deleteMany({
+                where: { sourceId: authorized.id },
+              });
+              for (const file of files) {
+                await db.protectedFile.delete({ where: { id: file.id } });
+                await unlink(join(root, org.id, file.storageKey));
+              }
+              if (files.length) await rmdir(join(root, org.id));
+              await rmdir(root);
+            }
+          },
+        );
         await processObservation(db, event.id);
         await processObservation(db, event.id);
         const runs = await db.analysisRun.findMany({
