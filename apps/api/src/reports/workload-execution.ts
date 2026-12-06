@@ -21,6 +21,10 @@ import { SessionAccess } from "../identity/session-access";
 import { queryWorkload } from "../review/cases";
 import { renderWorkloadXlsx } from "./workload-xlsx";
 import { renderWorkloadPdf } from "./workload-pdf";
+import {
+  assertWorkloadDelegation,
+  visibleWorkloadExecution,
+} from "./workload-delegation";
 
 class ExecutionInput {
   @IsUUID()
@@ -112,7 +116,11 @@ export class WorkloadExecutionController {
     const { userId: ownerId } = await this.access.authenticate(req);
     await workloadMemberName(this.db, organizationId, ownerId);
     return this.db.workloadExecution.findMany({
-      where: { organizationId, ownerId },
+      where: {
+        organizationId,
+        ownerId,
+        ...visibleWorkloadExecution(organizationId),
+      },
       select: publicFields,
       take: 30,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -202,6 +210,7 @@ export class WorkloadExecutionController {
           id,
           organizationId,
           ownerId,
+          ...visibleWorkloadExecution(organizationId),
           status: { in: retry ? ["FAILED"] : ["QUEUED", "RUNNING"] },
         },
         data: {
@@ -311,6 +320,7 @@ export async function runWorkloadExecution(
   try {
     const { organizationId, ownerId } = row;
     const organization = await workloadMemberName(db, organizationId, ownerId);
+    await assertWorkloadDelegation(db, row);
     const time = new Date();
     const projection = (db: Prisma.TransactionClient) =>
       queryWorkload(db, organizationId, ownerId, row.scope, String(row.days), {
@@ -331,6 +341,7 @@ export async function runWorkloadExecution(
         : renderWorkloadXlsx(input);
     await db.$transaction(
       async (tx) => {
+        await assertWorkloadDelegation(tx, row);
         const currentName = await workloadMemberName(
           tx,
           organizationId,

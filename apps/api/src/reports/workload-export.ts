@@ -13,6 +13,7 @@ import {
   Res,
 } from "@nestjs/common";
 import { IsIn } from "class-validator";
+import type { Prisma } from "@prisma/client";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
 import {
@@ -31,6 +32,7 @@ import {
   workloadArtifactHistory as historyEntry,
   workloadArtifactLifetime,
 } from "./workload-artifact-access";
+import { visibleWorkloadExecution } from "./workload-delegation";
 
 class ExportInput {
   @IsIn(["mine", "team", "all"])
@@ -73,6 +75,7 @@ export class WorkloadExportController {
         organizationId: org,
         ownerId: userId,
         organization: { memberships: { some: { userId } } },
+        OR: [{ execution: null }, { execution: visibleWorkloadExecution(org) }],
       },
       select: metadata,
       take: 30,
@@ -139,8 +142,13 @@ export class WorkloadExportController {
     });
   }
 
-  private async permitted(org: string, id: string, userId: string) {
-    const row = await this.db.workloadExport.findFirst({
+  private async permitted(
+    tx: Prisma.TransactionClient,
+    org: string,
+    id: string,
+    userId: string,
+  ) {
+    const row = await tx.workloadExport.findFirst({
       where: {
         id,
         organizationId: org,
@@ -151,7 +159,7 @@ export class WorkloadExportController {
     });
     if (!row) throw new NotFoundException();
     const now = new Date();
-    await assertWorkloadArtifactScope(this.db, org, userId, row, now);
+    await assertWorkloadArtifactScope(tx, org, userId, row, now);
     return historyEntry(row, now);
   }
 
@@ -164,31 +172,34 @@ export class WorkloadExportController {
   ) {
     this.access.requireOrigin(req);
     const { userId } = await this.access.authenticate(req);
-    const report = await this.permitted(org, id, userId);
     const secret = grantSecret();
-    await this.db.$transaction(async (tx) => {
-      const now = Date.now();
-      if (report.expiresAt.getTime() <= now) throw new GoneException();
-      await tx.workloadExportGrant.create({
-        data: {
-          digest: grantDigest(secret),
-          exportId: id,
-          expiresAt: new Date(
-            Math.min(now + grantLifetimeMs, report.expiresAt.getTime()),
-          ),
-        },
-      });
-      await tx.auditEvent.create({
-        data: {
-          organizationId: org,
-          actorId: userId,
-          action: "reports.workload_" + report.format + "_grant_issued",
-          objectType: "workloadExport",
-          objectId: id,
-          correlationId: String(req.res?.getHeader("x-correlation-id")),
-        },
-      });
-    });
+    await this.db.$transaction(
+      async (tx) => {
+        const report = await this.permitted(tx, org, id, userId);
+        const now = Date.now();
+        if (report.expiresAt.getTime() <= now) throw new GoneException();
+        await tx.workloadExportGrant.create({
+          data: {
+            digest: grantDigest(secret),
+            exportId: id,
+            expiresAt: new Date(
+              Math.min(now + grantLifetimeMs, report.expiresAt.getTime()),
+            ),
+          },
+        });
+        await tx.auditEvent.create({
+          data: {
+            organizationId: org,
+            actorId: userId,
+            action: "reports.workload_" + report.format + "_grant_issued",
+            objectType: "workloadExport",
+            objectId: id,
+            correlationId: String(req.res?.getHeader("x-correlation-id")),
+          },
+        });
+      },
+      { isolationLevel: "Serializable" },
+    );
     return { secret };
   }
 
@@ -204,7 +215,7 @@ export class WorkloadExportController {
     const { userId } = await this.access.authenticate(req);
     const secret = req.headers["x-file-grant"];
     if (!validGrant(secret)) throw new NotFoundException();
-    await this.permitted(org, id, userId);
+    await this.permitted(this.db, org, id, userId);
     const item = await this.db.workloadExport.findFirstOrThrow({
       where: { id, organizationId: org, ownerId: userId },
       select: { artifact: true, checksum: true, format: true },
@@ -215,38 +226,41 @@ export class WorkloadExportController {
       !timingSafeEqual(recorded, digest(item.artifact))
     )
       throw new NotFoundException();
-    await this.permitted(org, id, userId);
-    await this.db.$transaction(async (tx) => {
-      const now = new Date();
-      const changed = await tx.workloadExportGrant.updateMany({
-        where: {
-          digest: grantDigest(secret),
-          exportId: id,
-          usedAt: null,
-          expiresAt: { gt: now },
-          export: {
-            organizationId: org,
-            ownerId: userId,
-            createdAt: {
-              gt: new Date(now.getTime() - workloadArtifactLifetime),
+    await this.db.$transaction(
+      async (tx) => {
+        await this.permitted(tx, org, id, userId);
+        const now = new Date();
+        const changed = await tx.workloadExportGrant.updateMany({
+          where: {
+            digest: grantDigest(secret),
+            exportId: id,
+            usedAt: null,
+            expiresAt: { gt: now },
+            export: {
+              organizationId: org,
+              ownerId: userId,
+              createdAt: {
+                gt: new Date(now.getTime() - workloadArtifactLifetime),
+              },
+              organization: { memberships: { some: { userId } } },
             },
-            organization: { memberships: { some: { userId } } },
           },
-        },
-        data: { usedAt: new Date() },
-      });
-      if (changed.count !== 1) throw new NotFoundException();
-      await tx.auditEvent.create({
-        data: {
-          organizationId: org,
-          actorId: userId,
-          action: "reports.workload_" + item.format + "_downloaded",
-          objectType: "workloadExport",
-          objectId: id,
-          correlationId: String(req.res?.getHeader("x-correlation-id")),
-        },
-      });
-    });
+          data: { usedAt: new Date() },
+        });
+        if (changed.count !== 1) throw new NotFoundException();
+        await tx.auditEvent.create({
+          data: {
+            organizationId: org,
+            actorId: userId,
+            action: "reports.workload_" + item.format + "_downloaded",
+            objectType: "workloadExport",
+            objectId: id,
+            correlationId: String(req.res?.getHeader("x-correlation-id")),
+          },
+        });
+      },
+      { isolationLevel: "Serializable" },
+    );
     const pdf = item.format === "pdf";
     res.set({
       "Cache-Control": "private, no-store",

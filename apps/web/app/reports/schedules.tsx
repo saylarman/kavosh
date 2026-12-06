@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
+import { ReportRecipients } from "./recipient-grants";
 
 type Schedule = {
   id: string;
@@ -402,6 +403,12 @@ export function ReportSchedules({ path }: { path: string }) {
           </button>
         </form>
       )}
+      <ReportRecipients
+        path={path}
+        schedules={items}
+        language={language}
+        revision={refresh}
+      />
     </section>
   );
 }

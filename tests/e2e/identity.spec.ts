@@ -75,6 +75,84 @@ test("a reviewer persists and pauses a report schedule across reload", async ({
   }
 });
 
+test("a report recipient consents privately and observes schedule-owner revocation", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const recipientContext = await browser.newContext({ baseURL });
+  try {
+    const { organizationId } = await signInStorageManager(db, page);
+    const identity = randomUUID();
+    const email = identity + "@example.invalid";
+    const password = "Synthetic report recipient " + identity;
+    const role = await db.role.create({
+      data: { organizationId, name: "Report recipient" },
+    });
+    const recipient = await db.user.create({
+      data: {
+        email,
+        passwordHash: await hashPassword(password),
+        verifiedAt: new Date(),
+      },
+    });
+    await db.membership.create({
+      data: { organizationId, roleId: role.id, userId: recipient.id },
+    });
+    const reportPath = "/reports/" + organizationId;
+    const privateName = "زمان‌بندی خصوصی مالک";
+    await page.goto(reportPath);
+    const schedules = page.getByRole("region", { name: "زمان‌بندی گزارش‌ها" });
+    await schedules.getByRole("button", { name: "افزودن زمان‌بندی" }).click();
+    await schedules.getByLabel("نام", { exact: true }).fill(privateName);
+    await schedules.getByLabel("منطقهٔ زمانی IANA").fill("Asia/Tehran");
+    await schedules.getByLabel("ساعت محلی").fill("08:00");
+    await schedules.getByRole("button", { name: "ذخیرهٔ زمان‌بندی" }).click();
+    const ownerOffers = page.getByRole("region", {
+      name: "گیرندگان گزارش زمان‌بندی‌شده",
+    });
+    await ownerOffers.getByLabel("ایمیل عضو").fill(email);
+    await ownerOffers.getByRole("button", { name: "پیشنهاد دسترسی" }).click();
+    await expect(ownerOffers.getByText("در انتظار پذیرش")).toBeVisible();
+
+    const recipientPage = await recipientContext.newPage();
+    await recipientPage.goto("/sessions");
+    await recipientPage.getByLabel("ایمیل").fill(email);
+    await recipientPage.getByLabel("گذرواژه").fill(password);
+    await recipientPage
+      .getByRole("button", { name: "ورود", exact: true })
+      .click();
+    await expect(
+      recipientPage.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+    await recipientPage.goto(reportPath);
+    const incoming = recipientPage.getByRole("region", {
+      name: "گیرندگان گزارش زمان‌بندی‌شده",
+    });
+    await incoming.getByRole("button", { name: "پذیرش", exact: true }).click();
+    await expect(incoming.getByText("پذیرفته‌شده")).toBeVisible();
+    await expect(recipientPage.getByText(privateName)).toHaveCount(0);
+
+    await page.reload();
+    await expect(ownerOffers.getByText("پذیرفته‌شده")).toBeVisible();
+    await ownerOffers.getByRole("button", { name: "لغو دسترسی" }).click();
+    await expect(ownerOffers.getByText("لغوشده")).toBeVisible();
+    await recipientPage.reload();
+    await expect(incoming.getByText("لغوشده")).toBeVisible();
+    await expect(incoming.getByRole("button", { name: "پذیرش" })).toHaveCount(
+      0,
+    );
+  } finally {
+    await recipientContext.close();
+    await db.$disconnect();
+  }
+});
+
 test("the source profile explains provider limits in Persian and English and fences revoked access", async ({
   page,
 }) => {

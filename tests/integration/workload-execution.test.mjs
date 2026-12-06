@@ -228,6 +228,201 @@ test(
         });
       },
     );
+    await suite.test(
+      "accepted schedule recipients get separate artifacts and lose access on revocation",
+      async () => {
+        await db.user.update({
+          where: { id: owner.id },
+          data: { disabledAt: null },
+        });
+        const recipient = await db.user.findUniqueOrThrow({
+          where: { id: other.id },
+        });
+        const scheduleResponse = await request("/schedules", {
+          method: "POST",
+          data: {
+            name: "Synthetic private configuration",
+            scope: "mine",
+            days: 7,
+            locale: "en",
+            format: "xlsx",
+            timezone: "Asia/Tehran",
+            cadence: "daily",
+            localTime: "08:00",
+          },
+        });
+        assert.equal(scheduleResponse.status, 201);
+        const schedule = await scheduleResponse.json();
+        const external = await db.user.create({
+          data: {
+            email: randomUUID() + "@example.invalid",
+            verifiedAt: new Date(),
+          },
+        });
+        const foreign = await db.organization.create({
+          data: { slug: randomUUID(), name: "Synthetic other workspace" },
+        });
+        const foreignRole = await db.role.create({
+          data: { organizationId: foreign.id, name: "Fixture reviewer" },
+        });
+        await db.membership.create({
+          data: {
+            organizationId: foreign.id,
+            userId: external.id,
+            roleId: foreignRole.id,
+          },
+        });
+        assert.equal(
+          (
+            await request("/recipient-grants", {
+              method: "POST",
+              data: {
+                scheduleId: schedule.id,
+                scheduleVersion: schedule.version,
+                recipientEmail: external.email,
+              },
+            })
+          ).status,
+          404,
+        );
+        const offer = await request("/recipient-grants", {
+          method: "POST",
+          data: {
+            scheduleId: schedule.id,
+            scheduleVersion: schedule.version,
+            recipientEmail: recipient.email,
+          },
+        });
+        assert.equal(offer.status, 201);
+        const offered = await offer.json();
+        const decide = (cookie, version, state) =>
+          request("/recipient-grants/" + offered.id + "/decision", {
+            method: "POST",
+            cookie,
+            data: { version, state },
+          });
+        const invitations = await (
+          await request("/recipient-grants", { cookie: other.cookie })
+        ).json();
+        assert.equal(invitations[0].scope, "mine");
+        assert.ok(!JSON.stringify(invitations).includes(schedule.name));
+        assert.ok(!JSON.stringify(invitations).includes(schedule.id));
+        assert.equal(
+          (await decide(owner.cookie, offered.version, "ACCEPTED")).status,
+          409,
+        );
+        const accepted = await decide(
+          other.cookie,
+          offered.version,
+          "ACCEPTED",
+        );
+        assert.equal(accepted.status, 201);
+        const grant = await accepted.json();
+        const review = await db.reviewCase.create({
+          data: {
+            organizationId: organization.id,
+            ownerId: other.id,
+            title: "Synthetic recipient-only case",
+          },
+        });
+        await db.reviewTask.create({
+          data: {
+            organizationId: organization.id,
+            caseId: review.id,
+            assigneeId: other.id,
+            title: "Synthetic task",
+          },
+        });
+        const slot = new Date(schedule.nextRunAt);
+        await scheduleDueWorkloads(db, slot);
+        await scheduleDueWorkloads(db, slot);
+        const [ownerRuns, recipientRuns] = await Promise.all([
+          db.workloadExecution.findMany({ where: { scheduleId: schedule.id } }),
+          db.workloadExecution.findMany({
+            where: { recipientGrantId: grant.id },
+          }),
+        ]);
+        assert.equal(ownerRuns.length, 1);
+        assert.equal(recipientRuns.length, 1);
+        assert.equal(recipientRuns[0].ownerId, other.id);
+        for (const run of [ownerRuns[0], recipientRuns[0]])
+          await runWorkloadExecution(db, run.id, run.generation);
+        const readArtifact = ({ id }) =>
+          db.workloadExecution.findUniqueOrThrow({
+            where: { id },
+            include: { artifact: true },
+          });
+        const ownRun = await readArtifact(ownerRuns[0]);
+        const otherRun = await readArtifact(recipientRuns[0]);
+        assert.equal(ownRun.artifact.snapshot.active, 0);
+        assert.equal(otherRun.artifact.snapshot.active, 1);
+        assert.notEqual(ownRun.artifact.checksum, otherRun.artifact.checksum);
+        const artifactPath = "/exports/" + otherRun.exportId;
+        assert.equal(
+          (await request(artifactPath + "/grant", { method: "POST" })).status,
+          404,
+        );
+        const issued = await request(artifactPath + "/grant", {
+          method: "POST",
+          cookie: other.cookie,
+        });
+        assert.equal(issued.status, 201);
+        const { secret } = await issued.json();
+        const inboxPath =
+          (await app.getUrl()) +
+          "/api/v1/organizations/" +
+          organization.id +
+          "/notifications";
+        const inbox = () =>
+          fetch(inboxPath, { headers: { cookie: other.cookie } }).then(
+            (reply) => reply.json(),
+          );
+        assert.equal((await inbox()).items[0].workloadExecutionId, otherRun.id);
+        const updated = await db.workloadSchedule.findUniqueOrThrow({
+          where: { id: schedule.id },
+        });
+        await scheduleDueWorkloads(db, updated.nextRunAt);
+        const queued = await db.workloadExecution.findFirstOrThrow({
+          where: { recipientGrantId: grant.id, status: "QUEUED" },
+        });
+        assert.equal(
+          (await decide(owner.cookie, grant.version, "REVOKED")).status,
+          201,
+        );
+        await runWorkloadExecution(db, queued.id, queued.generation);
+        const denied = await readArtifact(queued);
+        assert.equal(denied.failureCode, "ACCESS_REVOKED");
+        assert.equal(denied.artifact, null);
+        assert.deepEqual(await inbox(), { items: [], unread: 0 });
+        assert.equal(
+          (
+            await request(artifactPath + "/grant", {
+              method: "POST",
+              cookie: other.cookie,
+            })
+          ).status,
+          404,
+        );
+        assert.equal(
+          (
+            await request(artifactPath + "/download", {
+              method: "POST",
+              cookie: other.cookie,
+              secret,
+            })
+          ).status,
+          404,
+        );
+        assert.deepEqual(
+          await (await request("/exports", { cookie: other.cookie })).json(),
+          [],
+        );
+        assert.deepEqual(
+          await (await request("/executions", { cookie: other.cookie })).json(),
+          [],
+        );
+      },
+    );
     async function download(id) {
       const issued = await request("/exports/" + id + "/grant", {
         method: "POST",

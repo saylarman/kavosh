@@ -145,3 +145,5 @@ Migration 051 allows protected MP4 for owned Instagram VIDEO posts under the sam
 Migration 052 adds an internal workload completion notice for the owner. Its inbox reads and mutations recompute the current artifact authorization, including expiry and provenance. Migration 053 adds ordered, bounded child retrieval for an authorized Instagram album. The worker stores eligible JPEG and MP4 children with parent observation provenance and flags incomplete listings.
 
 Migration 054 adds authorized Instagram professional-account metadata and protected profile photos. Metadata retains a distinct nullable follower count. Photo history records actual capture time and reuses an existing file when its checksum matches. The provider prerequisites and limitations documentation requirement has independent PASS evidence.
+
+Migration 055 adds explicit schedule-owner offers and member consent for scheduled workload reports. The recipient owns a separate artifact and notice. Grant or schedule changes fence pending publication and invalidate access to affected artifacts. Ad hoc delegation and external delivery remain open.

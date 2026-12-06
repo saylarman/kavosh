@@ -52,6 +52,8 @@ model Team {
 }
 
 model User {
+  workloadRecipientOffers WorkloadRecipientGrant[] @relation("WorkloadRecipientGrantOwner")
+  workloadRecipientConsents WorkloadRecipientGrant[] @relation("WorkloadRecipientGrantRecipient")
   rankingEvaluations RankingEvaluation[]
   recommendationFeedback SourceRecommendationFeedback[]
   savedArchiveSearches SavedArchiveSearch[]
@@ -845,16 +847,20 @@ model WorkloadExecution {
   exportId String? @unique @db.Uuid
   scheduleId String? @db.Uuid
   scheduledFor DateTime? @db.Timestamptz(3)
+  recipientGrantId String? @db.Uuid
+  recipientGrantVersion Int?
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   artifact WorkloadExport? @relation(fields: [exportId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   notifications Notification[]
   schedule WorkloadSchedule? @relation(fields: [organizationId, ownerId, scheduleId], references: [organizationId, ownerId, id], onDelete: NoAction, onUpdate: NoAction)
+  recipientGrant WorkloadRecipientGrant? @relation(fields: [organizationId, ownerId, recipientGrantId], references: [organizationId, recipientId, id], onDelete: Restrict, onUpdate: NoAction, map: "WorkloadExecution_recipient_grant_fk")
   @@unique([organizationId, ownerId, requestKey])
   @@unique([organizationId, id])
   @@index([status, leaseUntil, createdAt])
   @@index([organizationId, ownerId, createdAt])
   @@unique([scheduleId, scheduledFor], map: "WorkloadExecution_schedule_slot_key")
+  @@unique([recipientGrantId, scheduledFor], map: "WorkloadExecution_recipient_slot_key")
 }
 
 model WorkloadSchedule {
@@ -879,9 +885,30 @@ model WorkloadSchedule {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   executions WorkloadExecution[]
+  recipientGrants WorkloadRecipientGrant[]
   @@unique([organizationId, ownerId, id])
   @@index([state, nextRunAt])
   @@index([organizationId, ownerId, createdAt])
+}
+model WorkloadRecipientGrant {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  scheduleId String @db.Uuid
+  ownerId String @db.Uuid
+  recipientId String @db.Uuid
+  scheduleVersion Int
+  version Int @default(1)
+  state String @default("OFFERED")
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  acceptedAt DateTime? @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  schedule WorkloadSchedule @relation(fields: [organizationId, ownerId, scheduleId], references: [organizationId, ownerId, id], onDelete: Cascade, onUpdate: NoAction, map: "WorkloadRecipientGrant_schedule_fk")
+  owner User @relation("WorkloadRecipientGrantOwner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "WorkloadRecipientGrant_owner_fk")
+  recipient User @relation("WorkloadRecipientGrantRecipient", fields: [recipientId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "WorkloadRecipientGrant_recipient_fk")
+  executions WorkloadExecution[]
+  @@unique([organizationId, recipientId, id], map: "WorkloadRecipientGrant_execution_target_key")
+  @@index([organizationId, recipientId, createdAt], map: "WorkloadRecipientGrant_recipient_idx")
+  @@index([organizationId, ownerId, scheduleId, state], map: "WorkloadRecipientGrant_schedule_idx")
 }
 model StorageScan {
   id String @id @default(uuid()) @db.Uuid

@@ -76,3 +76,5 @@ Protected Instagram JPEG, in-app owner expiration notices and side-by-side evalu
 Bounded Instagram MP4 and carousel attachments and owner-only report completion notices narrow the provider and reporting gaps. Continue account profile images, other supported media, live CDN verification, report recipient delegation, notification preferences and broader event types, protected media retention, and shared rules.
 
 Professional-account metadata and eligible profile JPEG are implemented for the currently authorized account. Broader profile metrics, operational media readiness, delegated reports and the remaining cross-cutting acceptance gates stay open.
+
+Revision 20 migration 055 covers accepted scheduled workload delegates with current authorization at execution, publication and file access. Retain FC-02 follow-up for ad hoc delegation, broader catalogs, artifact lifecycle, authorized delivery and native acceptance.

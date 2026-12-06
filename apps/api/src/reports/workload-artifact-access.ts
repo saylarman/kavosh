@@ -1,6 +1,11 @@
-import { GoneException, NotFoundException } from "@nestjs/common";
+import {
+  ForbiddenException,
+  GoneException,
+  NotFoundException,
+} from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
 import { queryWorkload } from "../review/cases";
+import { assertWorkloadDelegation } from "./workload-delegation";
 
 export const workloadArtifactLifetime = 24 * 60 * 60_000;
 
@@ -11,6 +16,14 @@ export const workloadArtifactAccessFields = {
   snapshot: true,
   createdAt: true,
   format: true,
+  execution: {
+    select: {
+      organizationId: true,
+      ownerId: true,
+      recipientGrantId: true,
+      recipientGrantVersion: true,
+    },
+  },
 } as const;
 
 export function workloadArtifactHistory<T extends { createdAt: Date }>(
@@ -32,9 +45,28 @@ export async function assertWorkloadArtifactScope(
     days: number;
     snapshot: Prisma.JsonValue;
     createdAt: Date;
+    execution: {
+      organizationId: string;
+      ownerId: string;
+      recipientGrantId: string | null;
+      recipientGrantVersion: number | null;
+    } | null;
   },
   now: Date,
 ) {
+  if (row.execution) {
+    if (
+      row.execution.organizationId !== organizationId ||
+      row.execution.ownerId !== userId
+    )
+      throw new NotFoundException();
+    try {
+      await assertWorkloadDelegation(db, row.execution);
+    } catch (error) {
+      if (error instanceof ForbiddenException) throw new NotFoundException();
+      throw error;
+    }
+  }
   if (workloadArtifactHistory(row, now).expired) throw new GoneException();
   const snapshot = row.snapshot;
   if (

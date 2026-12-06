@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { visibleWorkloadExecution } from "../reports/workload-delegation";
 import {
   assertWorkloadArtifactScope,
   workloadArtifactAccessFields,
@@ -40,6 +41,7 @@ export async function visibleWorkloadNoticeIds(
           organizationId,
           ownerId: userId,
           status: "COMPLETED",
+          ...visibleWorkloadExecution(organizationId),
           organization: {
             memberships: {
               some: {

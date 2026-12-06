@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { WorkloadExportController } from "./reports/workload-export";
 import { WorkloadExecutionController } from "./reports/workload-execution";
 import { WorkloadScheduleController } from "./reports/workload-schedule";
+import { WorkloadRecipientController } from "./reports/workload-recipient";
 import { StorageReconciliationController } from "./files/reconciliation";
 import { StorageReconciliationRunsController } from "./files/reconciliation-runs";
 import { EvidenceFilesController } from "./files/evidence";
@@ -94,6 +95,7 @@ class HealthController {
     WorkloadExportController,
     WorkloadExecutionController,
     WorkloadScheduleController,
+    WorkloadRecipientController,
     SessionsController,
     TeamsController,
     OrganizationsController,

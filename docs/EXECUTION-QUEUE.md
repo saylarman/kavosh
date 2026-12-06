@@ -79,3 +79,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-02/03 adds up to 20 authorized carousel child positions across two provider pages and protects eligible JPEG and MP4 under the parent observation. Continue provider qualification, profile images and lifecycle policies.
 - FC-02 adds owner-only report completion notices with current artifact authorization on every inbox operation. Delegated recipients and differing access scopes still need separate artifacts and revalidation.
 - CORE-04 adds owned Instagram professional profile metadata and protected photo capture through the shared queue. Continue live qualification, broader profile metrics and media retention.
+
+- FC-02 adds accepted schedule-level delegation with recipient-specific artifacts. Continue notification preferences, broader report catalogs, lifecycle and approved delivery.

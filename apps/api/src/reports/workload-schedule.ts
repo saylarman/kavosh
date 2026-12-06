@@ -30,6 +30,10 @@ import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { nextWorkloadSlot } from "./workload-calendar";
 import {
+  queueScheduleRecipients,
+  revokeScheduleRecipients,
+} from "./workload-delegation";
+import {
   auditWorkloadExecution,
   workloadMemberName,
 } from "./workload-execution";
@@ -276,6 +280,7 @@ export class WorkloadScheduleController {
         data: { ...change(row), version: { increment: 1 } },
       });
       if (!updated.count) throw new ConflictException();
+      await revokeScheduleRecipients(tx, { ...owner, scheduleId: id });
       await scheduleAudit(
         tx,
         owner,
@@ -323,8 +328,10 @@ export async function scheduleDueWorkloads(db: Database, now = new Date()) {
           where,
           data: { state: "PAUSED", nextRunAt: null, version: { increment: 1 } },
         });
-        if (stopped.count)
+        if (stopped.count) {
+          await revokeScheduleRecipients(tx, { ...owner, scheduleId: id });
           await scheduleAudit(tx, owner, id, correlationId, "access_paused");
+        }
         return;
       }
       const claimed = await tx.workloadSchedule.updateMany({
@@ -356,6 +363,14 @@ export async function scheduleDueWorkloads(db: Database, now = new Date()) {
         },
       });
       await auditWorkloadExecution(tx, execution, "queued");
+      for (const recipientExecution of await queueScheduleRecipients(
+        tx,
+        candidate,
+        nextRunAt,
+        correlationId,
+        randomUUID,
+      ))
+        await auditWorkloadExecution(tx, recipientExecution, "queued");
     });
   }
 }
