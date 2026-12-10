@@ -7,6 +7,7 @@ datasource db {
 }
 
 model Organization {
+  matchingTopics MatchingTopic[]
   rankingEvaluations RankingEvaluation[]
   rankingPolicyVersions RankingPolicyVersion[]
   savedArchiveSearches SavedArchiveSearch[]
@@ -394,7 +395,20 @@ model ContentObservation {
   @@unique([organizationId, id])
 }
 
+model MatchingTopic {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  name String @db.VarChar(100)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  rules MatchingRule[]
+  @@unique([organizationId, id])
+  @@unique([organizationId, name])
+}
+
 model MatchingRule {
+  topicId String? @db.Uuid
+  topic MatchingTopic? @relation(fields: [organizationId, topicId], references: [organizationId, id], onDelete: NoAction, map: "MatchingRule_topic_fkey")
+  @@index([organizationId, topicId], map: "MatchingRule_topic_idx")
   teamId String? @db.Uuid
   team Team? @relation(fields: [organizationId, teamId], references: [organizationId, id], onDelete: Cascade, map: "MatchingRule_team_fkey")
   @@index([organizationId, teamId], map: "MatchingRule_team_idx")

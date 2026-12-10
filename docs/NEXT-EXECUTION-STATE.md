@@ -117,3 +117,7 @@ Checkpoint 699aca2 completed controlled verification for migrations 056–058 wi
 Migration 059 now includes the bilingual team rule workflow. The isolated team scenario passes revocation, source/connection separation, version checks, cross-tenant denial and worker replay. The next CORE-07 slice exposes trends from comparable saved evaluations. Retain topic rules and historical matching in CORE-05.
 
 The CORE-07 trend view uses up to ten comparable private evaluations and clears the series when any selected evaluation is no longer authorized. Next bind matching rules to tenant-scoped topics, preserving source and connection gates before archive facets and historical processing.
+
+Migration 060 adds optional, tenant-bound topics to organization rules. Matching results, archive searches and saved filters can constrain results to a topic while continuing to require current source and connection access. Next implement authorized, bounded historical evaluation with version provenance and replay safety.
+
+Bounded historical matching passed 78 isolated integration tests and a targeted production-build Edge flow alongside organization topics and the archive filter. Next persist version-bound historical execution history, with independent current source and connection checks on history reads. Follow with asynchronous larger scopes and remaining CORE/FC queue.

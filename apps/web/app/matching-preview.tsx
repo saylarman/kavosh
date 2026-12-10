@@ -11,6 +11,7 @@ type SavedRule = {
   visibility: "PERSONAL" | "ORGANIZATION" | "TEAM";
   sourceId: string | null;
   teamId: string | null;
+  topicId: string | null;
 };
 type History = SavedRule & {
   editable: boolean;
@@ -28,6 +29,26 @@ const words = {
     team: "تیمی",
     teamLabel: "تیم قاعده",
     chooseTeam: "انتخاب تیم",
+    topics: "موضوع‌های سازمان",
+    topic: "موضوع",
+    noTopic: "بدون موضوع",
+    topicName: "نام موضوع جدید",
+    createTopic: "ایجاد موضوع",
+    topicError: "دریافت یا ذخیرهٔ موضوع ممکن نشد.",
+    topicConflict: "موضوعی با این نام وجود دارد.",
+    topicCreated: "موضوع ایجاد شد.",
+    historical: "بازپردازش مشاهده‌های پیشین",
+    historicalWindow: "بازهٔ شامل هر دو تاریخ، تا ۳۱ روز و ۱۰۰ مشاهده.",
+    historicalFrom: "از تاریخ",
+    historicalThrough: "تا تاریخ",
+    historicalRun: "بازپردازش",
+    historicalRange: "بازه‌ای معتبر تا ۳۱ روز انتخاب کنید.",
+    historicalError: "بازپردازش انجام نشد. بازه و مجوز دسترسی را بررسی کنید.",
+    historicalLimit:
+      "این بازه بیش از ۱۰۰ مشاهده دارد. بازهٔ کوتاه‌تری انتخاب کنید.",
+    historicalEvaluated: "بررسی‌شده",
+    historicalMatched: "منطبق",
+    historicalInserted: "انطباق جدید",
     rules: "قواعد ذخیره‌شده",
     version: "نسخه",
     active: "فعال",
@@ -77,6 +98,28 @@ const words = {
     team: "Team",
     teamLabel: "Rule team",
     chooseTeam: "Select a team",
+    topics: "Organization topics",
+    topic: "Topic",
+    noTopic: "No topic",
+    topicName: "New topic name",
+    createTopic: "Create topic",
+    topicError: "Could not load or save topics.",
+    topicConflict: "A topic with this name already exists.",
+    topicCreated: "The topic was created.",
+    historical: "Reprocess past observations",
+    historicalWindow:
+      "Both dates are included. Up to 31 days and 100 observations.",
+    historicalFrom: "From date",
+    historicalThrough: "Through date",
+    historicalRun: "Reprocess",
+    historicalRange: "Choose a valid date range of up to 31 days.",
+    historicalError:
+      "Could not reprocess observations. Check the date range and your access.",
+    historicalLimit:
+      "This period contains more than 100 observations. Choose a shorter period.",
+    historicalEvaluated: "Evaluated",
+    historicalMatched: "Matched",
+    historicalInserted: "New matches",
     rules: "Saved rules",
     version: "Version",
     active: "Active",
@@ -121,6 +164,116 @@ const words = {
   },
 };
 
+function HistoricalMatching({
+  base,
+  rule,
+  language,
+}: {
+  base: string;
+  rule: History;
+  language: keyof typeof words;
+}) {
+  type Counts = { evaluated: number; matched: number; inserted: number };
+  const t = words[language];
+  const number = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en");
+  const [pending, setPending] = useState(false);
+  const [counts, setCounts] = useState<Counts>();
+  const [error, setError] = useState<
+    | "historicalRange"
+    | "historicalError"
+    | "historicalLimit"
+    | "conflict"
+    | "forbidden"
+  >();
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    setCounts(undefined);
+    setError(undefined);
+    const values = new FormData(event.currentTarget);
+    const from = String(values.get("from") ?? "");
+    const through = String(values.get("through") ?? "");
+    const duration = Date.parse(through) - Date.parse(from);
+    if (
+      !Number.isFinite(duration) ||
+      duration < 0 ||
+      duration >= 31 * 86400000
+    ) {
+      setError("historicalRange");
+      return;
+    }
+    setPending(true);
+    try {
+      const response = await fetch(
+        base + "/saved-rules/" + encodeURIComponent(rule.id) + "/historical",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            from,
+            through,
+            expectedVersion: rule.currentVersion,
+          }),
+        },
+      );
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        response.status === 404
+      ) {
+        setError("forbidden");
+        return;
+      }
+      if (response.status === 409) {
+        setError("conflict");
+        return;
+      }
+      if (response.status === 413) {
+        setError("historicalLimit");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const result: Counts = await response.json();
+      setCounts(result);
+    } catch {
+      setError("historicalError");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <fieldset disabled={pending}>
+        <legend>{t.historical}</legend>
+        <p>{t.historicalWindow}</p>
+        <label>
+          {t.historicalFrom}
+          <input type="date" name="from" required />
+        </label>
+        <label>
+          {t.historicalThrough}
+          <input type="date" name="through" required />
+        </label>
+        <button>{t.historicalRun}</button>
+      </fieldset>
+      {pending && <p role="status">{t.loading}</p>}
+      {error && <p role="alert">{t[error]}</p>}
+      {counts && (
+        <dl role="status">
+          <dt>{t.historicalEvaluated}</dt>
+          <dd>{number.format(counts.evaluated)}</dd>
+          <dt>{t.historicalMatched}</dt>
+          <dd>{number.format(counts.matched)}</dd>
+          <dt>{t.historicalInserted}</dt>
+          <dd>{number.format(counts.inserted)}</dd>
+        </dl>
+      )}
+    </form>
+  );
+}
+
 export function MatchingPreview({
   organizationId,
   canManage,
@@ -146,6 +299,13 @@ export function MatchingPreview({
     "sourcesError" | "forbidden"
   >();
   const [sourceId, setSourceId] = useState("");
+  const [topics, setTopics] = useState<{ id: string; name: string }[]>();
+  const [topicId, setTopicId] = useState("");
+  const [topicName, setTopicName] = useState("");
+  const [topicPending, setTopicPending] = useState(false);
+  const [topicFeedback, setTopicFeedback] = useState<
+    "topicError" | "topicConflict" | "topicCreated" | "forbidden"
+  >();
   const [teamId, setTeamId] = useState("");
   const publishingShared =
     (visibility === "ORGANIZATION" && canManage) ||
@@ -235,6 +395,59 @@ export function MatchingPreview({
     void load();
     return () => controller.abort();
   }, [base, publishingShared, visibility]);
+
+  const topicsPath = base + "/saved-rules/topics";
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(topicsPath, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          setTopicFeedback("forbidden");
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!controller.signal.aborted) setTopics(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTopicFeedback("topicError");
+      });
+    return () => controller.abort();
+  }, [topicsPath]);
+
+  async function createTopic(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = topicName.trim();
+    if (!name || topicPending) return;
+    setTopicPending(true);
+    setTopicFeedback(undefined);
+    try {
+      const response = await fetch(topicsPath, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (response.status === 401 || response.status === 403) {
+        setTopicFeedback("forbidden");
+        return;
+      }
+      if (response.status === 409) {
+        setTopicFeedback("topicConflict");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const topic = await response.json();
+      setTopics((current) => [...(current ?? []), topic]);
+      setTopicName("");
+      setTopicId(topic.id);
+      setTopicFeedback("topicCreated");
+    } catch {
+      setTopicFeedback("topicError");
+    } finally {
+      setTopicPending(false);
+    }
+  }
 
   async function loadHistory(id: string) {
     setHistory(undefined);
@@ -336,6 +549,9 @@ export function MatchingPreview({
                     visibility,
                     sourceId,
                     ...(visibility === "TEAM" ? { teamId } : {}),
+                    ...(visibility === "ORGANIZATION" && topicId
+                      ? { topicId }
+                      : {}),
                   }
                 : {}),
           }),
@@ -376,6 +592,7 @@ export function MatchingPreview({
     }
   }
 
+  const topicNames = new Map((topics ?? []).map(({ id, name }) => [id, name]));
   const excerpts = result?.spans.map(({ start, end }) =>
     result.text.slice(start, end),
   );
@@ -404,6 +621,31 @@ export function MatchingPreview({
       {(rulesStatus === "forbidden" || rulesStatus === "rulesError") && (
         <p role="alert">{t[rulesStatus]}</p>
       )}
+      {canManage && (
+        <details>
+          <summary>{t.topics}</summary>
+          {!topics && !topicFeedback && <p role="status">{t.loading}</p>}
+          <form onSubmit={createTopic}>
+            <label>
+              {t.topicName}{" "}
+              <input
+                value={topicName}
+                maxLength={100}
+                required
+                onChange={(event) => setTopicName(event.target.value)}
+              />
+            </label>
+            <button disabled={topicPending || !topics || !topicName.trim()}>
+              {t.createTopic}
+            </button>
+          </form>
+          {topicFeedback && (
+            <p role={topicFeedback === "topicCreated" ? "status" : "alert"}>
+              {t[topicFeedback]}
+            </p>
+          )}
+        </details>
+      )}
       {rules.length > 0 && (
         <ul aria-label={t.rules}>
           {rules.map((rule) => (
@@ -418,6 +660,14 @@ export function MatchingPreview({
                 · {t.version} {rule.currentVersion} ·{" "}
                 {rule.active ? t.active : t.inactive}
               </button>
+              {rule.visibility === "ORGANIZATION" &&
+                rule.topicId &&
+                topicNames.has(rule.topicId) && (
+                  <span>
+                    {" "}
+                    · {t.topic} <bdi>{topicNames.get(rule.topicId)}</bdi>
+                  </span>
+                )}
             </li>
           ))}
         </ul>
@@ -435,6 +685,18 @@ export function MatchingPreview({
               </li>
             ))}
           </ul>
+          {history.editable &&
+            history.active &&
+            history.sourceId &&
+            (history.visibility === "ORGANIZATION" ||
+              history.visibility === "TEAM") && (
+              <HistoricalMatching
+                key={history.id + ":" + history.currentVersion}
+                base={base}
+                rule={history}
+                language={language}
+              />
+            )}
           <button type="button" onClick={() => setHistory(undefined)}>
             {t.close}
           </button>
@@ -500,6 +762,25 @@ export function MatchingPreview({
             </select>
           </label>
         )}
+        {canManage &&
+          visibility === "ORGANIZATION" &&
+          topics &&
+          topics.length > 0 && (
+            <label>
+              {t.topic}
+              <select
+                value={topicId}
+                onChange={(event) => setTopicId(event.target.value)}
+              >
+                <option value="">{t.noTopic}</option>
+                {topics.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         {publishingShared && visibility === "TEAM" && (
           <label>
             {t.teamLabel}

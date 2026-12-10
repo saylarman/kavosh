@@ -110,12 +110,52 @@ test(
     const target = await firstSource("matching_fixture", "101");
     const other = await firstSource("different_fixture", "102");
     const definition = { kind: "term", value: "fixture" };
+    const topicPath = "/saved-rules/topics";
+    assert.equal((await request(outsider, topicPath)).status, 403);
+    assert.equal(
+      (await request(member, topicPath, "POST", { name: "Synthetic topic" }))
+        .status,
+      403,
+    );
+    const createdTopic = await request(manager, topicPath, "POST", {
+      name: "موضوع آزمایشی",
+    });
+    assert.equal(createdTopic.status, 201);
+    const topic = await createdTopic.json();
+    assert.deepEqual(await (await request(member, topicPath)).json(), [topic]);
+    assert.equal(
+      (await request(manager, topicPath, "POST", { name: topic.name })).status,
+      409,
+    );
+    const foreignTopic = await db.matchingTopic.create({
+      data: { organizationId: foreignOrg.id, name: topic.name },
+    });
     const sharedInput = {
       name: "Synthetic shared rule",
       rule: definition,
       visibility: "ORGANIZATION",
       sourceId: target.id,
+      topicId: topic.id,
     };
+    assert.equal(
+      (
+        await request(manager, "/saved-rules", "POST", {
+          ...sharedInput,
+          topicId: foreignTopic.id,
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await request(manager, "/saved-rules", "POST", {
+          name: "Personal topic denied",
+          rule: definition,
+          topicId: topic.id,
+        })
+      ).status,
+      400,
+    );
     assert.equal(
       (await request(member, "/saved-rules", "POST", sharedInput)).status,
       403,
@@ -138,6 +178,7 @@ test(
     const shared = await created.json();
     assert.equal(shared.visibility, "ORGANIZATION");
     assert.equal(shared.sourceId, target.id);
+    assert.equal(shared.topicId, topic.id);
     const privateRule = await request(manager, "/saved-rules", "POST", {
       name: "Synthetic personal rule",
       rule: definition,
@@ -177,8 +218,10 @@ test(
     );
     const history = await request(member, versionPath + "/versions");
     assert.equal(history.status, 200);
+    const versionHistory = await history.json();
+    assert.equal(versionHistory.topicId, topic.id);
     assert.deepEqual(
-      (await history.json()).versions.map(({ version }) => version),
+      versionHistory.versions.map(({ version }) => version),
       [2, 1],
     );
 
@@ -217,6 +260,50 @@ test(
       })),
       [{ observationId: event.observationId, ruleId: shared.id, version: 2 }],
     );
+    const topicMatches = "/matches?topicId=" + topic.id;
+    const topicArchive = "/content?topicId=" + topic.id;
+    assert.deepEqual(
+      (await (await request(member, topicArchive)).json()).map(({ id }) => id),
+      [event.observationId],
+    );
+    assert.deepEqual(
+      await (
+        await request(member, "/content?topicId=" + foreignTopic.id)
+      ).json(),
+      [],
+    );
+    assert.equal(
+      (
+        await request(member, "/content/saved-searches", "POST", {
+          name: "Synthetic topic search",
+          filters: { topicId: topic.id },
+        })
+      ).status,
+      201,
+    );
+    assert.equal(
+      (
+        await request(member, "/content/saved-searches", "POST", {
+          name: "Foreign topic search",
+          filters: { topicId: foreignTopic.id },
+        })
+      ).status,
+      403,
+    );
+    assert.equal(
+      (await (await request(manager, topicMatches)).json()).length,
+      1,
+    );
+    assert.deepEqual(
+      await (
+        await request(member, "/matches?topicId=" + foreignTopic.id)
+      ).json(),
+      [],
+    );
+    assert.equal(
+      (await request(member, "/matches?topicId=invalid")).status,
+      400,
+    );
     assert.equal(
       await db.observationMatch.count({ where: { ruleId: shared.id } }),
       1,
@@ -244,6 +331,8 @@ test(
         403,
       );
       assert.deepEqual(await (await request(member, "/matches")).json(), []);
+      assert.deepEqual(await (await request(member, topicMatches)).json(), []);
+      assert.deepEqual(await (await request(member, topicArchive)).json(), []);
       await model.update({
         where: { id },
         data: { visibility: "ORGANIZATION" },
@@ -291,7 +380,8 @@ test(
           });
         }
         const input = {
-          ...sharedInput,
+          rule: definition,
+          sourceId: target.id,
           visibility: "TEAM",
           teamId: team.id,
           name: "Synthetic team rule",
@@ -421,6 +511,125 @@ test(
             },
           }),
           2,
+        );
+      },
+    );
+    await suite.test(
+      "historical matching checks current grants and inserts each version once",
+      async () => {
+        const created = await request(manager, "/saved-rules", "POST", {
+          ...sharedInput,
+          name: "Synthetic historical rule",
+        });
+        assert.equal(created.status, 201);
+        const rule = await created.json();
+        const path = "/saved-rules/" + rule.id + "/historical";
+        const day = new Date().toISOString().slice(0, 10);
+        const input = { expectedVersion: 1, from: day, through: day };
+        for (const actor of [member, outsider])
+          assert.equal((await request(actor, path, "POST", input)).status, 403);
+        assert.equal(
+          (
+            await request(manager, path, "POST", {
+              ...input,
+              expectedVersion: 2,
+            })
+          ).status,
+          409,
+        );
+        assert.equal(
+          (
+            await request(manager, path, "POST", {
+              ...input,
+              from: "2026-02-30",
+              through: "2026-03-01",
+            })
+          ).status,
+          400,
+        );
+        await db.monitoringSource.update({
+          where: { id: target.id },
+          data: { accessState: "UNVERIFIED" },
+        });
+        assert.equal((await request(manager, path, "POST", input)).status, 403);
+        await db.monitoringSource.update({
+          where: { id: target.id },
+          data: { accessState: "AUTHORIZED" },
+        });
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: { state: "DISCONNECTED", encryptedCredential: null },
+        });
+        assert.equal((await request(manager, path, "POST", input)).status, 403);
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: {
+            state: "CONNECTED",
+            encryptedCredential: "synthetic-envelope",
+          },
+        });
+        const response = await request(manager, path, "POST", input);
+        assert.equal(response.status, 201);
+        assert.deepEqual(await response.json(), {
+          evaluated: 3,
+          matched: 3,
+          inserted: 3,
+        });
+        assert.deepEqual(
+          await (await request(manager, path, "POST", input)).json(),
+          { evaluated: 3, matched: 3, inserted: 0 },
+        );
+        const { contentId, versionId } =
+          await db.contentObservation.findUniqueOrThrow({
+            where: { id: event.observationId },
+            select: { contentId: true, versionId: true },
+          });
+        await db.contentObservation.createMany({
+          data: Array.from({ length: 101 }, (_, index) => ({
+            organizationId: org.id,
+            contentId,
+            versionId,
+            observationKey: "historical-limit-" + index,
+            observedAt: new Date("2025-01-01T12:00:00Z"),
+          })),
+        });
+        assert.equal(
+          (
+            await request(manager, path, "POST", {
+              ...input,
+              from: "2025-01-01",
+              through: "2025-01-01",
+            })
+          ).status,
+          413,
+        );
+        assert.equal(
+          (
+            await request(manager, path, "POST", {
+              ...input,
+              from: "2025-01-01",
+              through: "2025-02-01",
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          await db.observationMatch.count({ where: { ruleId: rule.id } }),
+          3,
+        );
+        assert.equal(
+          await db.auditEvent.count({
+            where: {
+              organizationId: org.id,
+              objectId: rule.id,
+              action: "matching.rule_historical_evaluated",
+            },
+          }),
+          2,
+        );
+        assert.equal(
+          await db.collectionRun.count({ where: { organizationId: org.id } }),
+          0,
         );
       },
     );

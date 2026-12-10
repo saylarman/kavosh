@@ -24,6 +24,8 @@ const labels = {
     shared: "سازمانی",
     team: "تیمی",
     excerpts: "عبارت‌های منطبق در مشاهده",
+    topic: "موضوع نتایج",
+    allTopics: "همهٔ نتایج",
   },
   en: {
     title: "Automatic matches",
@@ -36,6 +38,8 @@ const labels = {
     shared: "Organization",
     team: "Team",
     excerpts: "Matched terms in the observation",
+    topic: "Result topic",
+    allTopics: "All results",
   },
 };
 
@@ -49,13 +53,39 @@ export function ObservationMatches({
   const [results, setResults] = useState<Match[]>();
   const [error, setError] = useState<"failed" | "forbidden">();
   const [revision, setRevision] = useState(0);
+  const [topics, setTopics] = useState<{ id: string; name: string }[]>([]);
+  const [topicId, setTopicId] = useState("");
+  const base = "/api/v1/organizations/" + encodeURIComponent(organizationId);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(base + "/saved-rules/topics", {
+      cache: "no-store",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+    })
+      .then(async (response) => {
+        if (response.ok) {
+          const data = await response.json();
+          if (!controller.signal.aborted) setTopics(data);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [base, revision]);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       try {
         const response = await fetch(
-          "/api/v1/organizations/" + organizationId + "/matches",
-          { cache: "no-store", signal: controller.signal },
+          base +
+            "/matches" +
+            (topicId ? "?" + new URLSearchParams({ topicId }) : ""),
+          {
+            cache: "no-store",
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(10_000),
+            ]),
+          },
         );
         if (response.status === 401 || response.status === 403) {
           if (!controller.signal.aborted) setError("forbidden");
@@ -70,7 +100,7 @@ export function ObservationMatches({
     }
     void load();
     return () => controller.abort();
-  }, [organizationId, revision]);
+  }, [base, revision, topicId]);
   return (
     <section
       aria-labelledby="observation-matches"
@@ -90,6 +120,26 @@ export function ObservationMatches({
           <option value="en">English</option>
         </select>
       </label>
+      {topics.length > 0 && (
+        <label>
+          {t.topic}{" "}
+          <select
+            value={topicId}
+            onChange={(event) => {
+              setResults(undefined);
+              setError(undefined);
+              setTopicId(event.target.value);
+            }}
+          >
+            <option value="">{t.allTopics}</option>
+            {topics.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <button
         type="button"
         onClick={() => {

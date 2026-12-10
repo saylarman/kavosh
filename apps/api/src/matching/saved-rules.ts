@@ -8,6 +8,7 @@ import {
   Header,
   Inject,
   Param,
+  PayloadTooLargeException,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -39,11 +40,14 @@ import {
 } from "./scope";
 import { matchContent, parseRule } from "./rules";
 
-class RuleDefinition {
+class TopicInput {
   @IsString()
   @Matches(/\S/u)
   @MaxLength(100)
   name!: string;
+}
+
+class RuleDefinition extends TopicInput {
   @IsObject()
   rule!: Record<string, unknown>;
 }
@@ -59,6 +63,10 @@ class NewRule extends RuleDefinition {
   @IsOptional()
   @IsUUID()
   teamId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  topicId?: string;
 }
 class UpdateRule extends RuleDefinition {
   @IsBoolean()
@@ -66,6 +74,28 @@ class UpdateRule extends RuleDefinition {
   @IsInt()
   @Min(1)
   expectedVersion!: number;
+}
+
+class HistoricalInput {
+  @IsInt()
+  @Min(1)
+  expectedVersion!: number;
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u)
+  from!: string;
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/u)
+  through!: string;
+}
+
+function historicalDay(value: string) {
+  const date = new Date(value + "T00:00:00.000Z");
+  if (
+    !Number.isFinite(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== value
+  )
+    throw new BadRequestException("Invalid historical date");
+  return date;
 }
 
 const view = {
@@ -76,6 +106,7 @@ const view = {
   visibility: true,
   sourceId: true,
   teamId: true,
+  topicId: true,
 } as const;
 
 @Controller("organizations/:organizationId/saved-rules")
@@ -84,6 +115,67 @@ export class SavedRulesController {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
+
+  @Get("topics")
+  @Header("Cache-Control", "no-store")
+  async topics(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.requireMember(this.db, organizationId, userId);
+    return this.db.matchingTopic.findMany({
+      where: {
+        organizationId,
+        organization: {
+          memberships: {
+            some: {
+              userId,
+              user: { disabledAt: null, verifiedAt: { not: null } },
+            },
+          },
+        },
+      },
+      select: { id: true, name: true },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: 100,
+    });
+  }
+
+  @Post("topics")
+  async createTopic(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Body() input: TopicInput,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.mutate(async (tx) => {
+      const membership = await tx.membership.findFirst({
+        where: {
+          organizationId,
+          ...organizationMembership(userId, "workspace.manage"),
+        },
+        select: { userId: true },
+      });
+      if (!membership) throw new ForbiddenException();
+      const topic = await tx.matchingTopic.create({
+        data: { organizationId, name: input.name.trim() },
+        select: { id: true, name: true },
+      });
+      await this.audit(
+        tx,
+        response,
+        organizationId,
+        userId,
+        topic.id,
+        "matching.topic_created",
+        "matchingTopic",
+      );
+      return topic;
+    });
+  }
 
   @Get()
   @Header("Cache-Control", "no-store")
@@ -141,6 +233,8 @@ export class SavedRulesController {
     return this.mutate(async (tx) => {
       await this.requireMember(tx, organizationId, userId);
       const visibility = input.visibility ?? "PERSONAL";
+      if (input.topicId && visibility !== "ORGANIZATION")
+        throw new BadRequestException("Topics require organization rules");
       if (
         (visibility !== "PERSONAL") !== Boolean(input.sourceId) ||
         (visibility === "TEAM") !== Boolean(input.teamId)
@@ -176,6 +270,14 @@ export class SavedRulesController {
         ]);
         if (!publisher || !source) throw new ForbiddenException();
       }
+      if (
+        input.topicId &&
+        !(await tx.matchingTopic.findFirst({
+          where: { organizationId, id: input.topicId },
+          select: { id: true },
+        }))
+      )
+        throw new ForbiddenException();
       const record = await tx.matchingRule.create({
         data: {
           organizationId,
@@ -184,6 +286,7 @@ export class SavedRulesController {
           visibility,
           sourceId: input.sourceId ?? null,
           teamId: input.teamId ?? null,
+          topicId: input.topicId ?? null,
         },
         select: view,
       });
@@ -255,6 +358,110 @@ export class SavedRulesController {
     });
   }
 
+  @Post(":id/historical")
+  @Header("Cache-Control", "no-store")
+  async historical(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() input: HistoricalInput,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    const from = historicalDay(input.from);
+    const through = new Date(
+      historicalDay(input.through).getTime() + 86_400_000,
+    );
+    const duration = through.getTime() - from.getTime();
+    if (duration <= 0 || duration > 31 * 86_400_000)
+      throw new BadRequestException(
+        "Choose a historical window of at most 31 days",
+      );
+
+    return this.mutate(async (tx) => {
+      const current = await tx.matchingRule.findFirst({
+        where: {
+          ...editableMatchingRule(organizationId, userId),
+          id,
+          active: true,
+          visibility: { in: ["ORGANIZATION", "TEAM"] },
+        },
+        select: { sourceId: true, currentVersion: true },
+      });
+      if (!current?.sourceId) throw new ForbiddenException();
+      if (current.currentVersion !== input.expectedVersion)
+        throw new ConflictException(
+          "The rule changed. Reload before evaluating.",
+        );
+      const version = await tx.matchingRuleVersion.findUniqueOrThrow({
+        where: {
+          organizationId_ruleId_version: {
+            organizationId,
+            ruleId: id,
+            version: current.currentVersion,
+          },
+        },
+        select: { definition: true },
+      });
+      const observations = await tx.contentObservation.findMany({
+        where: {
+          organizationId,
+          observedAt: { gte: from, lt: through },
+          version: {
+            content: {
+              source: {
+                ...eligibleMatchingSource(organizationId, userId),
+                id: current.sourceId,
+              },
+            },
+          },
+        },
+        select: { id: true, version: { select: { text: true } } },
+        orderBy: [{ observedAt: "asc" }, { id: "asc" }],
+        take: 101,
+      });
+      if (observations.length > 100)
+        throw new PayloadTooLargeException(
+          "Choose a smaller window with at most 100 observations",
+        );
+      const rule = parseRule(version.definition);
+      const matches = [];
+      for (const observation of observations) {
+        const result = matchContent(observation.version.text, rule);
+        if (result.matched)
+          matches.push({
+            organizationId,
+            observationId: observation.id,
+            ruleId: id,
+            version: current.currentVersion,
+            spans: result.spans,
+          });
+      }
+      const inserted = matches.length
+        ? (
+            await tx.observationMatch.createMany({
+              data: matches,
+              skipDuplicates: true,
+            })
+          ).count
+        : 0;
+      await this.audit(
+        tx,
+        response,
+        organizationId,
+        userId,
+        id,
+        "matching.rule_historical_evaluated",
+      );
+      return {
+        evaluated: observations.length,
+        matched: matches.length,
+        inserted,
+      };
+    });
+  }
+
   private async requireMember(
     tx: Prisma.TransactionClient,
     organizationId: string,
@@ -288,13 +495,14 @@ export class SavedRulesController {
     actorId: string,
     id: string,
     action: string,
+    objectType = "matchingRule",
   ) {
     return tx.auditEvent.create({
       data: {
         organizationId,
         actorId,
         action,
-        objectType: "matchingRule",
+        objectType,
         objectId: id,
         correlationId: String(response.getHeader("x-correlation-id")),
       },

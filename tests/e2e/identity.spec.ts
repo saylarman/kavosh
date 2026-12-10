@@ -153,6 +153,101 @@ test("a report recipient consents privately and observes schedule-owner revocati
   }
 });
 
+test("an organization manager binds a Persian topic to a source rule", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        provider: "TELEGRAM",
+        label: "Topic fixture",
+        visibility: "PERSONAL",
+        externalId: randomUUID(),
+        encryptedCredential: "synthetic-envelope",
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "TELEGRAM",
+        identifier: "topic_fixture",
+        externalSourceId: "-10012345",
+        canonicalUrl: "https://t.me/topic_fixture",
+        accessState: "AUTHORIZED",
+      },
+    });
+    await page.goto("/management");
+    const editor = page.getByRole("region", { name: "آزمون قاعدهٔ تطبیق" });
+    await editor.getByText("موضوع‌های سازمان", { exact: true }).click();
+    await editor.getByLabel("نام موضوع جدید").fill("موضوع آزمایشی");
+    await editor.getByRole("button", { name: "ایجاد موضوع" }).click();
+    await expect(editor.getByText("موضوع ایجاد شد.")).toBeVisible();
+    await editor
+      .getByRole("combobox", { name: "دامنهٔ قاعدهٔ جدید" })
+      .selectOption("ORGANIZATION");
+    await editor
+      .getByRole("combobox", { name: "منبع قاعدهٔ مشترک" })
+      .selectOption(source.id);
+    await editor
+      .getByLabel("نام قاعده", { exact: true })
+      .fill("قاعده آزمایشی موضوع");
+    await editor
+      .getByLabel("عبارت‌ها یا هشتگ‌ها، جداشده با ویرگول")
+      .fill("کاوش");
+    await editor.getByRole("button", { name: "ذخیره قاعدهٔ جدید" }).click();
+    await expect(editor.getByText("نسخهٔ قاعده ذخیره شد.")).toBeVisible();
+    await page.reload();
+    await expect(
+      editor.getByRole("listitem").filter({ hasText: "قاعده آزمایشی موضوع" }),
+    ).toContainText("موضوع آزمایشی");
+    const archive = page.getByRole("region", { name: "مشاهده‌های اخیر" });
+    await archive
+      .getByRole("combobox", { name: "موضوع", exact: true })
+      .selectOption({ label: "موضوع آزمایشی" });
+    const searched = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).searchParams.has("topicId") &&
+        new URL(response.url()).pathname.endsWith("/content"),
+    );
+    await archive.getByRole("button", { name: "جست‌وجو", exact: true }).click();
+    expect((await searched).ok()).toBe(true);
+
+    await editor.getByRole("button", { name: /قاعده آزمایشی موضوع/u }).click();
+    const history = editor.getByRole("group", {
+      name: "بازپردازش مشاهده‌های پیشین",
+    });
+    const day = new Date().toISOString().slice(0, 10);
+    await history.getByLabel("از تاریخ").fill(day);
+    await history.getByLabel("تا تاریخ").fill(day);
+    const reprocessed = page.waitForResponse((response) =>
+      response.url().endsWith("/historical"),
+    );
+    await history
+      .getByRole("button", { name: "بازپردازش", exact: true })
+      .click();
+    expect(await (await reprocessed).json()).toEqual({
+      evaluated: 0,
+      matched: 0,
+      inserted: 0,
+    });
+    await expect(
+      editor.getByText("انطباق جدید", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
 test("the dashboard replaces a stalled request with a retry and actual metrics", async ({
   page,
 }) => {

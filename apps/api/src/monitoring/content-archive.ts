@@ -66,6 +66,7 @@ function archiveDate(value: unknown) {
 const archiveFilterKeys = [
   "query",
   "source",
+  "topicId",
   "provider",
   "mediaType",
   "sort",
@@ -82,6 +83,7 @@ type ArchiveFilters = Partial<
 function validateArchiveFilters({
   query,
   source,
+  topicId,
   provider,
   mediaType,
   sort,
@@ -96,6 +98,11 @@ function validateArchiveFilters({
     !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(source)
   )
     throw new BadRequestException("Invalid archive source");
+  if (
+    topicId !== undefined &&
+    !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(topicId)
+  )
+    throw new BadRequestException("Invalid archive topic");
   if (
     query !== undefined &&
     (typeof query !== "string" ||
@@ -199,6 +206,14 @@ export class ContentArchiveController {
     const search = parseSavedSearch(input);
     return this.db.$transaction(async (tx) => {
       await this.requireMembership(organizationId, userId, tx);
+      if (
+        search.filters.topicId &&
+        !(await tx.matchingTopic.findFirst({
+          where: { organizationId, id: search.filters.topicId },
+          select: { id: true },
+        }))
+      )
+        throw new ForbiddenException();
       if (
         search.filters.source &&
         !(await tx.monitoringSource.findFirst({
@@ -344,6 +359,7 @@ export class ContentArchiveController {
     @Query("paged", new ParseBoolPipe({ optional: true })) paged?: boolean,
     @Query("after") after?: string,
     @Query("source", new ParseUUIDPipe({ optional: true })) source?: string,
+    @Query("topicId", new ParseUUIDPipe({ optional: true })) topicId?: string,
     @Query("provider") provider?: string,
     @Query("mediaType") mediaType?: string,
     @Query("observedFrom") observedFrom?: string,
@@ -360,6 +376,7 @@ export class ContentArchiveController {
         provider,
         mediaType,
         source,
+        topicId,
         sort,
         hashtag,
         observedFrom,
@@ -371,6 +388,17 @@ export class ContentArchiveController {
       [
         Prisma.sql`TRUE`,
         ...(source ? [Prisma.sql`s.id = ${source}::uuid`] : []),
+        ...(topicId
+          ? [
+              Prisma.sql`s."state" = 'ACTIVE' AND EXISTS (
+          SELECT 1 FROM "ObservationMatch" om
+          JOIN "MatchingRule" mr ON mr."organizationId" = om."organizationId" AND mr.id = om."ruleId"
+          WHERE om."organizationId" = o."organizationId" AND om."observationId" = o.id
+            AND mr.active AND mr.visibility = 'ORGANIZATION'
+            AND mr."sourceId" = s.id AND mr."topicId" = ${topicId}::uuid
+        )`,
+            ]
+          : []),
         ...(provider ? [Prisma.sql`s.provider = ${provider}`] : []),
         ...(mediaType === "UNKNOWN"
           ? [Prisma.sql`media.kind IS NULL`]
@@ -414,6 +442,7 @@ export class ContentArchiveController {
           publishedEnd,
           tag,
           sort ?? "relevance",
+          ...(topicId ? [topicId] : []),
         ]),
       )
       .digest("base64url");

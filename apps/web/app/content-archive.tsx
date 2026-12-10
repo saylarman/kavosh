@@ -75,6 +75,10 @@ const copy = {
     observationCount: "تعداد مشاهده‌های نسخه",
     published: "انتشار",
     unavailable: "ناموجود",
+    topic: "موضوع",
+    allTopics: "همهٔ موضوع‌ها",
+    loadingTopics: "در حال دریافت موضوع‌ها…",
+    topicsUnavailable: "فهرست موضوع‌ها در دسترس نیست.",
     observed: "مشاهده · UTC",
     views: "بازدید",
     engagement: "تعامل",
@@ -126,6 +130,10 @@ const copy = {
     observationCount: "Observations of this version",
     published: "Published",
     unavailable: "Unavailable",
+    topic: "Topic",
+    allTopics: "All topics",
+    loadingTopics: "Loading topics…",
+    topicsUnavailable: "The topic catalog is unavailable.",
     observed: "Observed · UTC",
     views: "Views",
     engagement: "Engagement",
@@ -296,6 +304,8 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   const [sources, setSources] = useState<{ id: string; identifier: string }[]>(
     [],
   );
+  const [topics, setTopics] = useState<{ id: string; name: string }[]>();
+  const [topicsError, setTopicsError] = useState(false);
   const [after, setAfter] = useState<string>();
   const [next, setNext] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedSearch[]>([]);
@@ -305,6 +315,7 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   const savedPath =
     "/api/v1/organizations/" + organizationId + "/content/saved-searches";
   const currentFilters = new URLSearchParams(filters);
+  const currentTopic = currentFilters.get("topicId");
 
   function applySearch(text: string, submitted: URLSearchParams) {
     setEntries(undefined);
@@ -331,6 +342,25 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
       });
     return () => request.abort();
   }, [savedPath]);
+  useEffect(() => {
+    const request = new AbortController();
+    void fetch(
+      "/api/v1/organizations/" +
+        encodeURIComponent(organizationId) +
+        "/saved-rules/topics",
+      { cache: "no-store", signal: request.signal },
+    )
+      .then(async (reply) => {
+        if (!reply.ok) throw new Error();
+        const available = await reply.json();
+        if (!request.signal.aborted) setTopics(available);
+      })
+      .catch(() => {
+        if (!request.signal.aborted) setTopicsError(true);
+      });
+    return () => request.abort();
+  }, [organizationId]);
+
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -441,6 +471,25 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
               ))}
             </select>
           </label>
+          <label>
+            {words.topic}{" "}
+            <select name="topicId" defaultValue={currentTopic ?? ""}>
+              <option value="">{words.allTopics}</option>
+              {currentTopic &&
+                !topics?.some(({ id }) => id === currentTopic) && (
+                  <option value={currentTopic}>{words.unavailable}</option>
+                )}
+              {topics?.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!topics && !topicsError && (
+            <p role="status">{words.loadingTopics}</p>
+          )}
+          {topicsError && <p role="alert">{words.topicsUnavailable}</p>}
           <label>
             {words.network}{" "}
             <select

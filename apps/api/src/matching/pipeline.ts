@@ -5,6 +5,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Query,
   Req,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -191,6 +192,8 @@ export class ObservationMatchesController {
   @Header("Cache-Control", "no-store")
   async list(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Query("topicId", new ParseUUIDPipe({ optional: true }))
+    topicId: string | undefined,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
@@ -201,6 +204,7 @@ export class ObservationMatchesController {
           rule: {
             ...readableMatchingRule(organizationId, userId),
             active: true,
+            ...(topicId ? { topicId } : {}),
           },
         },
         observation: {
