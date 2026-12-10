@@ -6,6 +6,7 @@ import { WorkloadRecipientController } from "./reports/workload-recipient";
 import { StorageReconciliationController } from "./files/reconciliation";
 import { StorageReconciliationRunsController } from "./files/reconciliation-runs";
 import { EvidenceFilesController } from "./files/evidence";
+import { ProviderFileQuarantineController } from "./files/quarantine";
 import { EvidenceRetentionController } from "./files/retention";
 import { EvidenceHoldsController } from "./files/holds";
 import { EvidenceDeletionController } from "./files/deletion";
@@ -87,6 +88,7 @@ class HealthController {
     NotificationController,
     ReviewCasesController,
     EvidenceFilesController,
+    ProviderFileQuarantineController,
     EvidenceRetentionController,
     EvidenceHoldsController,
     EvidenceDeletionController,

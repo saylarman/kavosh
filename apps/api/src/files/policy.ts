@@ -50,5 +50,6 @@ export function sourceProfileFileScope(
     source: authorizedSource(organizationId, userId),
     telegramMedia: { is: { state: "READY" } },
     detachedAt: null,
+    quarantinedAt: null,
   } as const;
 }

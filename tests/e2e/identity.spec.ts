@@ -153,6 +153,40 @@ test("a report recipient consents privately and observes schedule-owner revocati
   }
 });
 
+test("the dashboard replaces a stalled request with a retry and actual metrics", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId } = await signInStorageManager(db, page);
+    const dashboard = "/api/v1/organizations/" + organizationId + "/dashboard";
+    await page.route(
+      (url) => url.pathname === dashboard,
+      () => undefined,
+      {
+        times: 1,
+      },
+    );
+    await page.goto("/dashboard/" + organizationId);
+    await expect(
+      page.getByRole("alert").filter({ hasText: "دریافت داده‌ها ممکن نشد." }),
+    ).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "تلاش دوباره" }).click();
+    await expect(
+      page.getByRole("term").filter({ hasText: "منابع فعال" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("در دسترس نیست", { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
 test("the source profile explains provider limits in Persian and English and fences revoked access", async ({
   page,
 }) => {
@@ -2042,6 +2076,44 @@ test("a reviewer receives and archives a case assignment notification", async ({
     await expect(page.getByText("خوانده‌نشده: ۰")).toBeVisible();
     await page.getByRole("button", { name: "بایگانی", exact: true }).click();
     await expect(page.getByText("اعلانی وجود ندارد.")).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("notification preferences persist in Persian and English", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId } = await signInStorageManager(db, page);
+    await page.goto("/notifications/" + organizationId);
+    await page
+      .getByRole("combobox", { name: "زبان", exact: true })
+      .selectOption("en");
+    const preferences = page.getByRole("region", {
+      name: "In-app notification preferences",
+    });
+    const completed = preferences.getByRole("checkbox", {
+      name: "Completed workload reports",
+    });
+    await expect(completed).toBeChecked();
+    await completed.uncheck();
+    await preferences.getByRole("button", { name: "Save preferences" }).click();
+    await expect(preferences.getByText("Preferences saved.")).toBeVisible();
+    await page.reload();
+    const saved = page.getByRole("checkbox", {
+      name: "آماده شدن گزارش حجم کار",
+    });
+    await expect(saved).toBeVisible();
+    await expect(saved).not.toBeChecked();
+    await expect(
+      page.getByRole("checkbox", { name: "تخصیص پرونده" }),
+    ).toBeChecked();
   } finally {
     await db.$disconnect();
   }

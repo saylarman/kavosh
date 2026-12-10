@@ -46,3 +46,20 @@ An operator may set `KAVOSH_TELEGRAM_WEBHOOK_ORIGIN` to the canonical public HTT
 ## Workload PDF rendering
 
 The Windows report worker uses installed Microsoft Edge through the pinned Playwright Core dependency. The renderer embeds the local OFL-licensed Vazirmatn package and renders without network access. No browser or font download is needed at render time. A host without Edge can still run XLSX jobs and will record a failed PDF execution.
+
+### Edge against the production build
+
+Set the isolated API origin before building so Next.js compiles the rewrite for the loopback test API.
+
+```powershell
+$env:KAVOSH_E2E_PORT = '43324'
+$env:KAVOSH_E2E_API_PORT = '43325'
+$env:KAVOSH_API_ORIGIN = 'http://127.0.0.1:43325'
+$env:KAVOSH_E2E_BUILT_WEB = '1'
+$env:PLAYWRIGHT_BROWSER_CHANNEL = 'msedge'
+npm.cmd run build
+npm.cmd run test:e2e
+node tests/support/pglite.mjs browser
+```
+
+This still runs the authenticated scenarios against an isolated PGlite database. It starts the optimized web build and the same API. The existing browser command continues to use the development server by default.

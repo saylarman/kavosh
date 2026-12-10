@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { NotificationPreferences } from "./notification-preferences";
 
 type Inbox = {
   unread: number;
@@ -232,6 +233,7 @@ export function NotificationInbox({
           )}
         </>
       )}
+      <NotificationPreferences key={path} path={path} language={language} />
     </main>
   );
 }

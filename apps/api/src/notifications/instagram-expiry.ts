@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import type { Database } from "../identity/database";
 import { readableConnection } from "../monitoring/registry";
+import { publishInAppNotification } from "./events";
 
 const warningWindow = 3 * 24 * 60 * 60_000;
 const kind = "INSTAGRAM_CREDENTIAL_EXPIRY";
@@ -63,17 +64,12 @@ export async function publishInstagramExpiryNotifications(
           data: { credentialExpiryNotifiedAt: now },
         });
         if (!marked.count) return;
-        await tx.notification.createMany({
-          data: [
-            {
-              organizationId,
-              connectionId: id,
-              kind,
-              recipientId: ownerId,
-              eventKey: [kind, id, credentialExpiresAt.toISOString()].join(":"),
-            },
-          ],
-          skipDuplicates: true,
+        await publishInAppNotification(tx, {
+          organizationId,
+          connectionId: id,
+          kind,
+          recipientId: ownerId,
+          eventKey: [kind, id, credentialExpiresAt.toISOString()].join(":"),
         });
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

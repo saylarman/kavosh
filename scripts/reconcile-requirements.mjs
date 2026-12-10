@@ -34,6 +34,10 @@ const review = {
   },
 };
 const integrationEvidence = {
+  "KAV-07-001":
+    "Organization-shared rule versions, authorized source binding, member projections and replay-safe matching in isolated integration",
+  "KAV-12-007":
+    "Controlled in-app event suppression and versioned self preferences verified across four notice kinds with default-on behavior and tenant isolation",
   "KAV-03-009":
     "Authenticated Edge observed an HttpOnly session cookie and verified the current token was absent from local storage",
   "KAV-04-004":
@@ -69,7 +73,7 @@ const integrationEvidence = {
   "KAV-12-006":
     "Case, expiry and workload completion notices retain recipient, ownership and current artifact provenance guards",
   "KAV-13-003":
-    "Protected evidence holds and guarded manual deletion, plus persistent scan batches, lease recovery, acknowledgment and revocation tests",
+    "Protected evidence holds and guarded manual deletion, persistent scan lease recovery, and audited manual provider-file quarantine with prior grant invalidation",
   "KAV-13-006":
     "Isolated regression covers workload exports and case evidence after access revocation",
 };

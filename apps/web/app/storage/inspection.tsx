@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { EvidenceHolds } from "./holds";
 import { EvidenceDeletion } from "./deletion";
+import { ProviderQuarantine } from "./provider-quarantine";
 
 type Result = {
   files: {
@@ -9,6 +10,7 @@ type Result = {
     state: string;
     detached: boolean;
     detachedAt: string | null;
+    quarantineEligible: boolean;
     retention: {
       state:
         "REFERENCED" | "HELD" | "NO_POLICY" | "RETAINED" | "PERIOD_ELAPSED";
@@ -115,18 +117,24 @@ export function StorageInspection({
                       )}
                 </p>
               )}
-              <button
-                type="button"
-                aria-expanded={holdFile === file.id}
-                onClick={() =>
-                  setHoldFile((current) =>
-                    current === file.id ? undefined : file.id,
-                  )
-                }
-              >
-                مدیریت حفاظت
-              </button>
-              {holdFile === file.id && (
+              {file.quarantineEligible ? (
+                <ProviderQuarantine
+                  path={`/api/v1/organizations/${organizationId}/storage/provider-files/${file.id}/quarantine`}
+                />
+              ) : (
+                <button
+                  type="button"
+                  aria-expanded={holdFile === file.id}
+                  onClick={() =>
+                    setHoldFile((current) =>
+                      current === file.id ? undefined : file.id,
+                    )
+                  }
+                >
+                  مدیریت حفاظت
+                </button>
+              )}
+              {!file.quarantineEligible && holdFile === file.id && (
                 <EvidenceHolds
                   organizationId={organizationId}
                   fileId={file.id}

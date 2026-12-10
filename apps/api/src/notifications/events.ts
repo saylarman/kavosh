@@ -1,4 +1,22 @@
 import type { Prisma } from "@prisma/client";
+import {
+  type InAppNotificationKind,
+  notificationPreferenceFields,
+  notificationPreferences,
+} from "./preferences";
+
+export async function publishInAppNotification(
+  tx: Prisma.TransactionClient,
+  data: Prisma.NotificationCreateManyInput & { kind: InAppNotificationKind },
+) {
+  const settings = await notificationPreferences(
+    tx,
+    data.organizationId,
+    data.recipientId,
+  );
+  if (!settings[notificationPreferenceFields[data.kind]]) return;
+  await tx.notification.createMany({ data: [data], skipDuplicates: true });
+}
 
 export async function publishWorkloadCompletionNotice(
   tx: Prisma.TransactionClient,
@@ -9,11 +27,10 @@ export async function publishWorkloadCompletionNotice(
   },
 ) {
   const kind = "WORKLOAD_REPORT_COMPLETED";
-  await tx.notification.createMany({
-    data: [
-      { ...event, kind, eventKey: [kind, event.workloadExecutionId].join(":") },
-    ],
-    skipDuplicates: true,
+  await publishInAppNotification(tx, {
+    ...event,
+    kind,
+    eventKey: [kind, event.workloadExecutionId].join(":"),
   });
 }
 
@@ -28,10 +45,8 @@ export async function publishReviewNotification(
   },
 ) {
   const { version, ...data } = event;
-  await tx.notification.createMany({
-    data: [
-      { ...data, eventKey: [event.kind, event.caseId, version].join(":") },
-    ],
-    skipDuplicates: true,
+  await publishInAppNotification(tx, {
+    ...data,
+    eventKey: [event.kind, event.caseId, version].join(":"),
   });
 }

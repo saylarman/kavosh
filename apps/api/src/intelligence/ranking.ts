@@ -18,6 +18,7 @@ import { Prisma } from "@prisma/client";
 import { IsInt, Max, Min } from "class-validator";
 import type { Request } from "express";
 import { organizationMembership } from "../identity/organizations";
+import { personalRuleOwnedBy } from "../matching/scope";
 import { Database } from "../identity/database";
 import { normalizeContent } from "../matching/rules";
 import { SessionAccess } from "../identity/session-access";
@@ -446,7 +447,7 @@ export class IntelligenceController {
       throw new BadRequestException(
         "At least one ranking weight must be positive",
       );
-    const matchScope = { ruleVersion: { rule: { ownerId: userId } } };
+    const matchScope = { ruleVersion: { rule: personalRuleOwnedBy(userId) } };
     const rows = await tx.contentObservation.findMany({
       where: {
         organizationId,
@@ -615,7 +616,7 @@ export async function analyzeObservation(
       versionId: true,
       version: { select: { text: true } },
       matches: {
-        where: { ruleVersion: { rule: { ownerId: userId } } },
+        where: { ruleVersion: { rule: personalRuleOwnedBy(userId) } },
         select: { ruleId: true, version: true, spans: true },
         orderBy: [{ ruleId: "asc" }, { version: "asc" }],
       },

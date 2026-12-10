@@ -194,6 +194,7 @@ export class SourceProfileController {
                       filename: true,
                       mime: true,
                       detachedAt: true,
+                      quarantinedAt: true,
                     },
                   },
                 },
@@ -205,11 +206,12 @@ export class SourceProfileController {
           currentImage:
             image && latest?.finishedAt
               ? {
-                  state: image.state,
+                  state: image.file?.quarantinedAt ? "FAILED" : image.state,
                   file:
                     image.state === "READY" &&
                     image.file &&
-                    !image.file.detachedAt
+                    !image.file.detachedAt &&
+                    !image.file.quarantinedAt
                       ? {
                           id: image.file.id,
                           filename: image.file.filename,

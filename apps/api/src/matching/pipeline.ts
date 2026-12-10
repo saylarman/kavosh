@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Header,
   Inject,
   Param,
   ParseUUIDPipe,
@@ -10,25 +11,10 @@ import { Prisma } from "@prisma/client";
 import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
-import { readableConnection, sourceVisibility } from "../monitoring/registry";
+import { organizationMembership } from "../identity/organizations";
 import { matchContent, parseRule } from "./rules";
 import { queueAutomaticAnalysis } from "../intelligence/automatic";
-
-function eligibleSource(
-  organizationId: string,
-  userId: string,
-): Prisma.MonitoringSourceWhereInput {
-  return {
-    organizationId,
-    ...sourceVisibility(userId),
-    state: "ACTIVE",
-    accessState: "AUTHORIZED",
-    connection: {
-      ...readableConnection(organizationId, userId),
-      state: "CONNECTED",
-    },
-  };
-}
+import { eligibleMatchingSource, readableMatchingRule } from "./scope";
 
 export async function processObservation(db: Database, eventId: string) {
   await db.$transaction(
@@ -62,7 +48,7 @@ export async function processObservation(db: Database, eventId: string) {
       const { text, content } = event.observation.version;
       const source = await tx.monitoringSource.findFirst({
         where: {
-          ...eligibleSource(organizationId, content.source.ownerId),
+          ...eligibleMatchingSource(organizationId, content.source.ownerId),
           id: content.sourceId,
         },
         select: { id: true },
@@ -74,22 +60,37 @@ export async function processObservation(db: Database, eventId: string) {
           where: {
             organizationId,
             active: true,
-            organization: {
-              memberships: {
-                some: { user: { disabledAt: null, verifiedAt: { not: null } } },
-              },
-            },
+            OR: [
+              { visibility: "PERSONAL" },
+              { visibility: "ORGANIZATION", sourceId: source.id },
+            ],
           },
-          select: { id: true, ownerId: true, currentVersion: true },
+          select: {
+            id: true,
+            ownerId: true,
+            currentVersion: true,
+            visibility: true,
+          },
           orderBy: { id: "asc" },
           take: 101,
         });
         if (rules.length > 100)
           throw new Error("Matching rule batch limit exceeded");
         for (const rule of rules) {
+          if (
+            rule.visibility === "ORGANIZATION" &&
+            !(await tx.membership.findFirst({
+              where: {
+                organizationId,
+                ...organizationMembership(rule.ownerId, "workspace.manage"),
+              },
+              select: { userId: true },
+            }))
+          )
+            continue;
           const scope = await tx.monitoringSource.findFirst({
             where: {
-              ...eligibleSource(organizationId, rule.ownerId),
+              ...eligibleMatchingSource(organizationId, rule.ownerId),
               id: source.id,
             },
             select: { id: true },
@@ -107,7 +108,10 @@ export async function processObservation(db: Database, eventId: string) {
           });
           const result = matchContent(text, parseRule(version.definition));
           if (result.matched) {
-            if (rule.ownerId === content.source.ownerId)
+            if (
+              rule.visibility === "PERSONAL" &&
+              rule.ownerId === content.source.ownerId
+            )
               ownerRuleMatched = true;
             await tx.observationMatch.createMany({
               data: [
@@ -163,6 +167,7 @@ export class ObservationMatchesController {
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
   @Get()
+  @Header("Cache-Control", "no-store")
   async list(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Req() request: Request,
@@ -171,10 +176,15 @@ export class ObservationMatchesController {
     return this.db.observationMatch.findMany({
       where: {
         organizationId,
-        ruleVersion: { rule: { ownerId: userId, active: true } },
+        ruleVersion: {
+          rule: {
+            ...readableMatchingRule(organizationId, userId),
+            active: true,
+          },
+        },
         observation: {
           version: {
-            content: { source: eligibleSource(organizationId, userId) },
+            content: { source: eligibleMatchingSource(organizationId, userId) },
           },
         },
       },
@@ -183,7 +193,9 @@ export class ObservationMatchesController {
         ruleId: true,
         version: true,
         spans: true,
-        ruleVersion: { select: { rule: { select: { name: true } } } },
+        ruleVersion: {
+          select: { rule: { select: { name: true, visibility: true } } },
+        },
         observation: {
           select: { observedAt: true, version: { select: { text: true } } },
         },

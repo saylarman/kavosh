@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
   Header,
@@ -7,6 +8,7 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   Req,
@@ -18,6 +20,11 @@ import { SessionAccess } from "../identity/session-access";
 import { caseScope } from "../review/cases";
 import { readableConnection } from "../monitoring/registry";
 import { visibleWorkloadNoticeIds } from "./workload-notice-access";
+import {
+  NotificationPreferencesInput,
+  readNotificationPreferences,
+  saveNotificationPreferences,
+} from "./preferences";
 
 async function inbox(
   tx: Prisma.TransactionClient,
@@ -60,6 +67,34 @@ export class NotificationController {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
+
+  @Get("preferences")
+  @Header("Cache-Control", "no-store")
+  async preferences(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return readNotificationPreferences(this.db, organizationId, userId);
+  }
+
+  @Patch("preferences")
+  @Header("Cache-Control", "no-store")
+  async updatePreferences(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Body() input: NotificationPreferencesInput,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return saveNotificationPreferences(
+      this.db,
+      organizationId,
+      userId,
+      input,
+      String(request.res?.getHeader("x-correlation-id")),
+    );
+  }
 
   @Get()
   @Header("Cache-Control", "no-store")

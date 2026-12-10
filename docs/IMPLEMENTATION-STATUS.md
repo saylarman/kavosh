@@ -147,3 +147,5 @@ Migration 052 adds an internal workload completion notice for the owner. Its inb
 Migration 054 adds authorized Instagram professional-account metadata and protected profile photos. Metadata retains a distinct nullable follower count. Photo history records actual capture time and reuses an existing file when its checksum matches. The provider prerequisites and limitations documentation requirement has independent PASS evidence.
 
 Migration 055 adds explicit schedule-owner offers and member consent for scheduled workload reports. The recipient owns a separate artifact and notice. Grant or schedule changes fence pending publication and invalidate access to affected artifacts. Ad hoc delegation and external delivery remain open.
+
+The next batch adds notification preferences for the four supported in-app kinds, source-bound organization matching rules, and reversible provider file quarantine. Full acceptance remains open across team/topic rules, past observations, expanded delivery, provider media retention, automatic quarantine and native/live execution.

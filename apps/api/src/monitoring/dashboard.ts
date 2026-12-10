@@ -12,9 +12,11 @@ import {
 import { IsIn, IsOptional } from "class-validator";
 import type { Request } from "express";
 import { evidenceResourceScope } from "../files/policy";
+import { personalRuleOwnedBy } from "../matching/scope";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { authorizedSource } from "../intelligence/ranking";
+import { visibleWorkloadExecution } from "../reports/workload-delegation";
 import { caseScope, queryWorkload } from "../review/cases";
 import { readableConnection } from "./registry";
 
@@ -109,7 +111,9 @@ export class DashboardController {
               ...observation,
               matches: {
                 some: {
-                  ruleVersion: { rule: { ownerId: userId, active: true } },
+                  ruleVersion: {
+                    rule: { ...personalRuleOwnedBy(userId), active: true },
+                  },
                 },
               },
             },
@@ -131,7 +135,12 @@ export class DashboardController {
           scope === "team"
             ? null
             : tx.workloadExecution.count({
-                where: { organizationId, ownerId: userId, createdAt: window },
+                where: {
+                  organizationId,
+                  ownerId: userId,
+                  createdAt: window,
+                  ...visibleWorkloadExecution(organizationId),
+                },
               }),
           tx.analysisRun.count({
             where: {

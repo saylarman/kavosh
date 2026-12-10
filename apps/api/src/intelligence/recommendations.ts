@@ -15,6 +15,7 @@ import {
 import { Prisma } from "@prisma/client";
 import { IsIn } from "class-validator";
 import type { Request } from "express";
+import { personalRuleOwnedBy } from "../matching/scope";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { authorizedSource } from "./ranking";
@@ -162,7 +163,9 @@ export class SourceRecommendationsController {
     const source = authorizedSource(organizationId, userId);
     const rangeEnd = new Date();
     const rangeStart = new Date(rangeEnd.getTime() - lookback);
-    const ruleScope = { rule: { ownerId: userId, active: true } };
+    const ruleScope = {
+      rule: { ...personalRuleOwnedBy(userId), active: true },
+    };
     const select = {
       observationId: true,
       ruleId: true,

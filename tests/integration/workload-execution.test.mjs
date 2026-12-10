@@ -377,7 +377,19 @@ test(
           fetch(inboxPath, { headers: { cookie: other.cookie } }).then(
             (reply) => reply.json(),
           );
+        const dashboardReports = async () => {
+          const dashboardPath = inboxPath.replace(
+            /notifications$/u,
+            "dashboard",
+          );
+          const response = await fetch(dashboardPath, {
+            headers: { cookie: other.cookie },
+          });
+          assert.equal(response.status, 200);
+          return (await response.json()).reports;
+        };
         assert.equal((await inbox()).items[0].workloadExecutionId, otherRun.id);
+        assert.equal(await dashboardReports(), 1);
         const updated = await db.workloadSchedule.findUniqueOrThrow({
           where: { id: schedule.id },
         });
@@ -394,6 +406,7 @@ test(
         assert.equal(denied.failureCode, "ACCESS_REVOKED");
         assert.equal(denied.artifact, null);
         assert.deepEqual(await inbox(), { items: [], unread: 0 });
+        assert.equal(await dashboardReports(), 0);
         assert.equal(
           (
             await request(artifactPath + "/grant", {

@@ -18,6 +18,9 @@ import { Prisma } from "@prisma/client";
 import {
   IsBoolean,
   IsInt,
+  IsIn,
+  IsOptional,
+  IsUUID,
   IsObject,
   IsString,
   Matches,
@@ -26,10 +29,16 @@ import {
 } from "class-validator";
 import type { Request, Response } from "express";
 import { Database } from "../identity/database";
+import { organizationMembership } from "../identity/organizations";
 import { SessionAccess } from "../identity/session-access";
+import {
+  editableMatchingRule,
+  eligibleMatchingSource,
+  readableMatchingRule,
+} from "./scope";
 import { matchContent, parseRule } from "./rules";
 
-class NewRule {
+class RuleDefinition {
   @IsString()
   @Matches(/\S/u)
   @MaxLength(100)
@@ -37,7 +46,16 @@ class NewRule {
   @IsObject()
   rule!: Record<string, unknown>;
 }
-class UpdateRule extends NewRule {
+class NewRule extends RuleDefinition {
+  @IsOptional()
+  @IsIn(["PERSONAL", "ORGANIZATION"])
+  visibility?: "PERSONAL" | "ORGANIZATION";
+
+  @IsOptional()
+  @IsUUID()
+  sourceId?: string;
+}
+class UpdateRule extends RuleDefinition {
   @IsBoolean()
   active!: boolean;
   @IsInt()
@@ -50,6 +68,8 @@ const view = {
   name: true,
   active: true,
   currentVersion: true,
+  visibility: true,
+  sourceId: true,
 } as const;
 
 @Controller("organizations/:organizationId/saved-rules")
@@ -68,7 +88,7 @@ export class SavedRulesController {
     const { userId } = await this.access.authenticate(request);
     await this.requireMember(this.db, organizationId, userId);
     return this.db.matchingRule.findMany({
-      where: this.scope(organizationId, userId),
+      where: readableMatchingRule(organizationId, userId),
       select: view,
       orderBy: [{ name: "asc" }, { id: "asc" }],
       take: 100,
@@ -84,7 +104,7 @@ export class SavedRulesController {
   ) {
     const { userId } = await this.access.authenticate(request);
     const rule = await this.db.matchingRule.findFirst({
-      where: { ...this.scope(organizationId, userId), id },
+      where: { ...readableMatchingRule(organizationId, userId), id },
       select: {
         ...view,
         versions: {
@@ -95,7 +115,11 @@ export class SavedRulesController {
       },
     });
     if (!rule) throw new ForbiddenException();
-    return rule;
+    const editable = await this.db.matchingRule.findFirst({
+      where: { ...editableMatchingRule(organizationId, userId), id },
+      select: { id: true },
+    });
+    return { ...rule, editable: Boolean(editable) };
   }
 
   @Post()
@@ -110,8 +134,36 @@ export class SavedRulesController {
     const definition = this.definition(input.rule);
     return this.mutate(async (tx) => {
       await this.requireMember(tx, organizationId, userId);
+      const visibility = input.visibility ?? "PERSONAL";
+      if ((visibility === "ORGANIZATION") !== Boolean(input.sourceId))
+        throw new BadRequestException("Organization rules require a source");
+      if (visibility === "ORGANIZATION") {
+        const [manager, source] = await Promise.all([
+          tx.membership.findFirst({
+            where: {
+              organizationId,
+              ...organizationMembership(userId, "workspace.manage"),
+            },
+            select: { userId: true },
+          }),
+          tx.monitoringSource.findFirst({
+            where: {
+              ...eligibleMatchingSource(organizationId, userId),
+              id: input.sourceId,
+            },
+            select: { id: true },
+          }),
+        ]);
+        if (!manager || !source) throw new ForbiddenException();
+      }
       const record = await tx.matchingRule.create({
-        data: { organizationId, ownerId: userId, name: input.name.trim() },
+        data: {
+          organizationId,
+          ownerId: userId,
+          name: input.name.trim(),
+          visibility,
+          sourceId: input.sourceId ?? null,
+        },
         select: view,
       });
       await tx.matchingRuleVersion.create({
@@ -142,7 +194,7 @@ export class SavedRulesController {
     const definition = this.definition(input.rule);
     return this.mutate(async (tx) => {
       const current = await tx.matchingRule.findFirst({
-        where: { ...this.scope(organizationId, userId), id },
+        where: { ...editableMatchingRule(organizationId, userId), id },
         select: view,
       });
       if (!current) throw new ForbiddenException();
@@ -150,7 +202,7 @@ export class SavedRulesController {
         throw new ConflictException("The rule changed. Reload before editing.");
       const next = await tx.matchingRule.updateManyAndReturn({
         where: {
-          ...this.scope(organizationId, userId),
+          ...editableMatchingRule(organizationId, userId),
           id,
           currentVersion: input.expectedVersion,
         },
@@ -182,23 +234,6 @@ export class SavedRulesController {
     });
   }
 
-  private scope(
-    organizationId: string,
-    ownerId: string,
-  ): Prisma.MatchingRuleWhereInput {
-    return {
-      organizationId,
-      ownerId,
-      organization: {
-        memberships: {
-          some: {
-            userId: ownerId,
-            user: { disabledAt: null, verifiedAt: { not: null } },
-          },
-        },
-      },
-    };
-  }
   private async requireMember(
     tx: Prisma.TransactionClient,
     organizationId: string,

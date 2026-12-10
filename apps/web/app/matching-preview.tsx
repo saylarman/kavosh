@@ -8,19 +8,135 @@ type SavedRule = {
   name: string;
   active: boolean;
   currentVersion: number;
+  visibility: "PERSONAL" | "ORGANIZATION";
+  sourceId: string | null;
 };
 type History = SavedRule & {
+  editable: boolean;
   versions: { version: number; definition: unknown }[];
 };
 type Preview = { text: string; matched: boolean; spans: Span[] };
 
+const words = {
+  fa: {
+    title: "آزمون قاعدهٔ تطبیق",
+    intro:
+      "قاعده را روی متن خودتان امتحان کنید. فقط نام و ساختار قاعده ذخیره می‌شوند.",
+    personal: "شخصی",
+    shared: "سازمانی",
+    rules: "قواعد ذخیره‌شده",
+    version: "نسخه",
+    active: "فعال",
+    inactive: "غیرفعال",
+    history: "تاریخچهٔ",
+    close: "بستن تاریخچه",
+    name: "نام قاعده",
+    text: "متن آزمون",
+    terms: "عبارت‌ها یا هشتگ‌ها، جداشده با ویرگول",
+    operator: "شرط تطبیق",
+    and: "همهٔ عبارت‌ها",
+    or: "دست‌کم یک عبارت",
+    exclude: "عبارت‌های مستثنا",
+    exact: "تطبیق دقیق",
+    preview: "آزمون قاعده",
+    save: "ذخیره قاعدهٔ جدید",
+    activate: "قاعده فعال باشد",
+    newVersion: "ثبت نسخهٔ بعدی برای قاعدهٔ انتخاب‌شده",
+    matched: "قاعده منطبق شد.",
+    notMatched: "انطباقی پیدا نشد.",
+    excerpts: "عبارت‌های منطبق",
+    visibility: "دامنهٔ قاعدهٔ جدید",
+    source: "منبع قاعدهٔ سازمانی",
+    choose: "انتخاب منبع",
+    scoped:
+      "قاعده و نتیجهٔ آن فقط برای اعضایی نمایش داده می‌شود که به منبع و اتصال دسترسی دارند.",
+    readOnly: "این قاعده برای شما فقط خواندنی است.",
+    loading: "در حال دریافت…",
+    forbidden: "دسترسی لازم برای این عملیات را ندارید.",
+    emptyRules: "قاعدهٔ ذخیره‌شده‌ای وجود ندارد.",
+    emptySource: "منبع فعال و مجازی برای این قاعده در دسترس نیست.",
+    rulesError: "دریافت قواعد ذخیره‌شده ممکن نشد.",
+    historyError: "دریافت تاریخچه ممکن نشد.",
+    sourcesError: "دریافت منابع مجاز ممکن نشد.",
+    termsError: "یک تا بیست عبارت وارد کنید.",
+    exclusionError: "حداکثر بیست عبارت مستثنا وارد کنید.",
+    nameError: "نام قاعده را وارد کنید.",
+    conflict: "نسخه تغییر کرده یا نام تکراری است. تاریخچه را دوباره باز کنید.",
+    saved: "نسخهٔ قاعده ذخیره شد.",
+    failed: "ارزیابی قاعده ممکن نشد. عبارت‌ها و مجوز دسترسی را بررسی کنید.",
+  },
+  en: {
+    title: "Test a matching rule",
+    intro: "Try a rule on your own text. Test text is discarded.",
+    personal: "Personal",
+    shared: "Organization",
+    rules: "Saved rules",
+    version: "Version",
+    active: "Active",
+    inactive: "Inactive",
+    history: "History for",
+    close: "Close history",
+    name: "Rule name",
+    text: "Test text",
+    terms: "Comma-separated terms or hashtags",
+    operator: "Matching condition",
+    and: "All terms",
+    or: "At least one term",
+    exclude: "Excluded terms",
+    exact: "Exact matching",
+    preview: "Test rule",
+    save: "Save new rule",
+    activate: "Enable rule",
+    newVersion: "Save new version for selected rule",
+    matched: "The rule matched.",
+    notMatched: "No match found.",
+    excerpts: "Matched terms",
+    visibility: "New rule visibility",
+    source: "Source for organization rule",
+    choose: "Select a source",
+    scoped:
+      "Only members with access to the source and its connection can view this rule and its matches.",
+    readOnly: "You have read-only access to this rule.",
+    loading: "Loading…",
+    forbidden: "You do not have permission for this action.",
+    emptyRules: "There are no saved rules.",
+    emptySource: "No active authorized source is available for this rule.",
+    rulesError: "Could not load saved rules.",
+    historyError: "Could not load rule history.",
+    sourcesError: "Could not load authorized sources.",
+    termsError: "Enter one to twenty terms.",
+    exclusionError: "Enter up to twenty excluded terms.",
+    nameError: "Enter a rule name.",
+    conflict:
+      "The version changed or the name is already in use. Reopen the history and try again.",
+    saved: "The rule version was saved.",
+    failed: "Could not apply the rule. Check its terms and your access.",
+  },
+};
+
 export function MatchingPreview({
   organizationId,
+  canManage,
 }: {
   organizationId: string;
+  canManage: boolean;
 }) {
   const [result, setResult] = useState<Preview>();
-  const [message, setMessage] = useState("");
+  const [language, setLanguage] = useState<"fa" | "en">("fa");
+  const t = words[language];
+  const [message, setMessage] = useState<keyof typeof t>();
+  const [rulesStatus, setRulesStatus] = useState<
+    "loading" | "ready" | "rulesError" | "forbidden"
+  >("loading");
+  const [visibility, setVisibility] = useState<"PERSONAL" | "ORGANIZATION">(
+    "PERSONAL",
+  );
+  const [sources, setSources] =
+    useState<{ id: string; identifier: string }[]>();
+  const [sourceError, setSourceError] = useState<
+    "sourcesError" | "forbidden"
+  >();
+  const [sourceId, setSourceId] = useState("");
   const [pending, setPending] = useState(false);
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [history, setHistory] = useState<History>();
@@ -34,25 +150,86 @@ export function MatchingPreview({
           signal: controller.signal,
           cache: "no-store",
         });
+        if (response.status === 401 || response.status === 403) {
+          if (!controller.signal.aborted) setRulesStatus("forbidden");
+          return;
+        }
         if (!response.ok) throw new Error();
-        setRules(await response.json());
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        setRules(data);
+        setRulesStatus("ready");
       } catch {
-        if (!controller.signal.aborted)
-          setMessage("دریافت قواعد ذخیره‌شده ممکن نشد.");
+        if (!controller.signal.aborted) setRulesStatus("rulesError");
       }
     }
     void load();
     return () => controller.abort();
   }, [base, revision]);
+  useEffect(() => {
+    if (!canManage || visibility !== "ORGANIZATION") return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal, cache: "no-store" as const };
+    async function load() {
+      try {
+        const [sourceReply, connectionReply] = await Promise.all([
+          fetch(base + "/sources", options),
+          fetch(base + "/connections", options),
+        ]);
+        if (
+          [sourceReply, connectionReply].some(
+            ({ status }) => status === 401 || status === 403,
+          )
+        ) {
+          if (!controller.signal.aborted) setSourceError("forbidden");
+          return;
+        }
+        if (!sourceReply.ok || !connectionReply.ok) throw new Error();
+        const allSources: {
+          id: string;
+          identifier: string;
+          connectionId: string;
+          state: string;
+          accessState: string;
+        }[] = await sourceReply.json();
+        const allConnections: { id: string; state: string }[] =
+          await connectionReply.json();
+        const connected = new Set(
+          allConnections
+            .filter(({ state }) => state === "CONNECTED")
+            .map(({ id }) => id),
+        );
+        if (!controller.signal.aborted)
+          setSources(
+            allSources.filter(
+              ({ state, accessState, connectionId }) =>
+                state === "ACTIVE" &&
+                accessState === "AUTHORIZED" &&
+                connected.has(connectionId),
+            ),
+          );
+      } catch {
+        if (!controller.signal.aborted) setSourceError("sourcesError");
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [base, canManage, visibility]);
+
   async function loadHistory(id: string) {
+    setHistory(undefined);
     try {
       const response = await fetch(base + "/saved-rules/" + id + "/versions", {
         cache: "no-store",
       });
+      if (response.status === 401 || response.status === 403) {
+        setMessage("forbidden");
+        return;
+      }
       if (!response.ok) throw new Error();
       setHistory(await response.json());
     } catch {
-      setMessage("دریافت تاریخچه ممکن نشد.");
+      setMessage("historyError");
     }
   }
 
@@ -68,7 +245,7 @@ export function MatchingPreview({
       .map((term) => term.trim())
       .filter(Boolean);
     if (!terms.length || terms.length > 20) {
-      setMessage("یک تا بیست عبارت وارد کنید.");
+      setMessage("termsError");
       return;
     }
     const exact = values.get("exact") === "on";
@@ -84,7 +261,7 @@ export function MatchingPreview({
       .map((term) => term.trim())
       .filter(Boolean);
     if (exclusions.length > 20) {
-      setMessage("حداکثر بیست عبارت مستثنا وارد کنید.");
+      setMessage("exclusionError");
       return;
     }
     const rule = exclusions.length
@@ -109,15 +286,21 @@ export function MatchingPreview({
       : group;
     setPending(true);
     setResult(undefined);
-    setMessage("");
+    setMessage(undefined);
     try {
       if (action === "save" || action === "version") {
         const name = String(values.get("name")).trim();
         if (!name) {
-          setMessage("نام قاعده را وارد کنید.");
+          setMessage("nameError");
           return;
         }
-        if (action === "version" && !history) return;
+        if (action === "version" && !history?.editable) return;
+        if (
+          action === "save" &&
+          visibility === "ORGANIZATION" &&
+          (!canManage || !sourceId)
+        )
+          return;
         const path =
           base +
           "/saved-rules" +
@@ -130,23 +313,27 @@ export function MatchingPreview({
             rule,
             ...(action === "version"
               ? {
-                  expectedVersion: history!.currentVersion,
+                  expectedVersion: history?.currentVersion,
                   active: values.get("active") === "on",
                 }
-              : {}),
+              : visibility === "ORGANIZATION"
+                ? { visibility, sourceId }
+                : {}),
           }),
         });
         if (saved.status === 409) {
-          setMessage(
-            "نسخه تغییر کرده یا نام تکراری است. تاریخچه را دوباره باز کنید.",
-          );
+          setMessage("conflict");
+          return;
+        }
+        if (saved.status === 401 || saved.status === 403) {
+          setMessage("forbidden");
           return;
         }
         if (!saved.ok) throw new Error();
         const record = (await saved.json()) as SavedRule;
         setRevision((value) => value + 1);
         await loadHistory(record.id);
-        setMessage("نسخهٔ قاعده ذخیره شد.");
+        setMessage("saved");
         return;
       }
       const response = await fetch(
@@ -164,9 +351,7 @@ export function MatchingPreview({
       };
       setResult({ text, ...evaluated });
     } catch {
-      setMessage(
-        "ارزیابی قاعده ممکن نشد. عبارت‌ها و مجوز دسترسی را بررسی کنید.",
-      );
+      setMessage("failed");
     } finally {
       setPending(false);
     }
@@ -176,19 +361,39 @@ export function MatchingPreview({
     result.text.slice(start, end),
   );
   return (
-    <section aria-labelledby="matching-preview">
-      <h2 id="matching-preview">آزمون قاعدهٔ تطبیق</h2>
-      <p>
-        قاعده را روی متن خودتان امتحان کنید. فقط نام و ساختار قاعده ذخیره
-        می‌شوند.
-      </p>
+    <section
+      aria-labelledby="matching-preview"
+      lang={language}
+      dir={language === "fa" ? "rtl" : "ltr"}
+    >
+      <h2 id="matching-preview">{t.title}</h2>
+      <p>{t.intro}</p>
+      <label>
+        زبان / Language
+        <select
+          value={language}
+          onChange={(event) =>
+            setLanguage(event.target.value === "en" ? "en" : "fa")
+          }
+        >
+          <option value="fa">فارسی</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      {rulesStatus === "loading" && <p role="status">{t.loading}</p>}
+      {rulesStatus === "ready" && rules.length === 0 && <p>{t.emptyRules}</p>}
+      {(rulesStatus === "forbidden" || rulesStatus === "rulesError") && (
+        <p role="alert">{t[rulesStatus]}</p>
+      )}
       {rules.length > 0 && (
-        <ul aria-label="قواعد شخصی">
+        <ul aria-label={t.rules}>
           {rules.map((rule) => (
             <li key={rule.id}>
               <button type="button" onClick={() => void loadHistory(rule.id)}>
-                {rule.name} · نسخه {rule.currentVersion} ·{" "}
-                {rule.active ? "فعال" : "غیرفعال"}
+                <bdi>{rule.name}</bdi> ·{" "}
+                {rule.visibility === "ORGANIZATION" ? t.shared : t.personal} ·{" "}
+                {t.version} {rule.currentVersion} ·{" "}
+                {rule.active ? t.active : t.inactive}
               </button>
             </li>
           ))}
@@ -196,20 +401,25 @@ export function MatchingPreview({
       )}
       {history && (
         <div>
-          <h3>تاریخچهٔ {history.name}</h3>
+          <h3>
+            {t.history} <bdi>{history.name}</bdi>
+          </h3>
+          {!history.editable && <p>{t.readOnly}</p>}
           <ul>
             {history.versions.map(({ version }) => (
-              <li key={version}>نسخه {version}</li>
+              <li key={version}>
+                {t.version} {version}
+              </li>
             ))}
           </ul>
           <button type="button" onClick={() => setHistory(undefined)}>
-            بستن تاریخچه
+            {t.close}
           </button>
         </div>
       )}
       <form onSubmit={submit}>
         <label>
-          نام قاعده{" "}
+          {t.name}{" "}
           <input
             name="name"
             key={history?.id ?? "new"}
@@ -218,32 +428,80 @@ export function MatchingPreview({
           />
         </label>
         <label>
-          متن آزمون <textarea name="text" maxLength={20000} rows={4} />
+          {t.text} <textarea name="text" maxLength={20000} rows={4} />
         </label>
         <label>
-          عبارت‌ها یا هشتگ‌ها، جداشده با ویرگول{" "}
-          <input name="terms" required maxLength={4000} />
+          {t.terms} <input name="terms" required maxLength={4000} />
         </label>
         <label>
-          شرط تطبیق{" "}
+          {t.operator}{" "}
           <select name="operator">
-            <option value="and">همهٔ عبارت‌ها</option>
-            <option value="or">دست‌کم یک عبارت</option>
+            <option value="and">{t.and}</option>
+            <option value="or">{t.or}</option>
           </select>
         </label>
         <label>
-          عبارت‌های مستثنا <input name="exclude" maxLength={4000} />
+          {t.exclude} <input name="exclude" maxLength={4000} />
         </label>
         <label>
-          <input name="exact" type="checkbox" /> تطبیق دقیق
+          <input name="exact" type="checkbox" /> {t.exact}
         </label>
         <button type="submit" value="preview" disabled={pending}>
-          آزمون قاعده
+          {t.preview}
         </button>
-        <button type="submit" value="save" disabled={pending}>
-          ذخیره قاعدهٔ جدید
+        {canManage && (
+          <label>
+            {t.visibility}
+            <select
+              value={visibility}
+              onChange={(event) => {
+                setVisibility(
+                  event.target.value === "ORGANIZATION"
+                    ? "ORGANIZATION"
+                    : "PERSONAL",
+                );
+                setSources(undefined);
+                setSourceError(undefined);
+                setSourceId("");
+              }}
+            >
+              <option value="PERSONAL">{t.personal}</option>
+              <option value="ORGANIZATION">{t.shared}</option>
+            </select>
+          </label>
+        )}
+        {canManage && visibility === "ORGANIZATION" && (
+          <>
+            <p>{t.scoped}</p>
+            {sourceError && <p role="alert">{t[sourceError]}</p>}
+            {!sourceError && !sources && <p role="status">{t.loading}</p>}
+            {sources?.length === 0 && <p>{t.emptySource}</p>}
+            {sources && sources.length > 0 && (
+              <label>
+                {t.source}
+                <select
+                  value={sourceId}
+                  onChange={(event) => setSourceId(event.target.value)}
+                >
+                  <option value="">{t.choose}</option>
+                  {sources.map((source) => (
+                    <option key={source.id} value={source.id}>
+                      {source.identifier}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </>
+        )}
+        <button
+          type="submit"
+          value="save"
+          disabled={pending || (visibility === "ORGANIZATION" && !sourceId)}
+        >
+          {t.save}
         </button>
-        {history && (
+        {history?.editable && (
           <>
             <label>
               <input
@@ -252,24 +510,25 @@ export function MatchingPreview({
                 type="checkbox"
                 defaultChecked={history.active}
               />{" "}
-              قاعده فعال باشد
+              {t.activate}
             </label>
             <button type="submit" value="version" disabled={pending}>
-              ثبت نسخهٔ بعدی برای قاعدهٔ انتخاب‌شده
+              {t.newVersion}
             </button>
           </>
         )}
       </form>
       <p role="status">
-        {message ||
-          (result
+        {message
+          ? t[message]
+          : result
             ? result.matched
-              ? "قاعده منطبق شد."
-              : "انطباقی پیدا نشد."
-            : "")}
+              ? t.matched
+              : t.notMatched
+            : ""}
       </p>
       {excerpts && excerpts.length > 0 && (
-        <ul aria-label="عبارت‌های منطبق">
+        <ul aria-label={t.excerpts}>
           {excerpts.map((excerpt, index) => (
             <li key={index}>
               <mark>{excerpt}</mark>

@@ -1,0 +1,266 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { createApp } from "../../dist/apps/api/src/app.js";
+import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
+import { Database } from "../../dist/apps/api/src/identity/database.js";
+import { processObservation } from "../../dist/apps/api/src/matching/pipeline.js";
+import { ObservationWriter } from "../../dist/apps/api/src/monitoring/observation-writer.js";
+
+const database = process.env.KAVOSH_TEST_DATABASE_URL;
+test(
+  "organization matching observes current source and connection grants",
+  { skip: !database },
+  async (suite) => {
+    assert.equal(new URL(database).pathname, "/kavosh_test");
+    const origin = "https://matching.example.invalid";
+    process.env.DATABASE_URL = database;
+    process.env.PUBLIC_ORIGIN = origin;
+    const app = await createApp();
+    suite.after(() => app.close());
+    await app.listen(0, "127.0.0.1");
+    const db = app.get(Database);
+    const createOrg = () =>
+      db.organization.create({
+        data: { slug: randomUUID(), name: "Synthetic matching workspace" },
+      });
+    const org = await createOrg();
+    const foreignOrg = await createOrg();
+    await db.permission.upsert({
+      where: { key: "workspace.manage" },
+      create: { key: "workspace.manage" },
+      update: {},
+    });
+    async function actor(organizationId, manager = false) {
+      const role = await db.role.create({
+        data: { organizationId, name: randomUUID() },
+      });
+      if (manager) {
+        await db.rolePermission.create({
+          data: {
+            organizationId,
+            roleId: role.id,
+            permissionKey: "workspace.manage",
+          },
+        });
+      }
+      const user = await db.user.create({
+        data: {
+          email: randomUUID() + "@example.invalid",
+          verifiedAt: new Date(),
+        },
+      });
+      await db.membership.create({
+        data: { organizationId, userId: user.id, roleId: role.id },
+      });
+      const token = issueToken();
+      await db.session.create({
+        data: {
+          userId: user.id,
+          tokenDigest: token.digest,
+          expiresAt: new Date(Date.now() + 120000),
+        },
+      });
+      return { id: user.id, cookie: "__Host-kavosh-session=" + token.value };
+    }
+    const manager = await actor(org.id, true);
+    const member = await actor(org.id);
+    const outsider = await actor(foreignOrg.id, true);
+    const base = (await app.getUrl()) + "/api/v1/organizations/" + org.id;
+    const request = (who, path, method = "GET", data) =>
+      fetch(base + path, {
+        method,
+        headers: {
+          origin,
+          cookie: who.cookie,
+          ...(data ? { "content-type": "application/json" } : {}),
+        },
+        ...(data ? { body: JSON.stringify(data) } : {}),
+      });
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId: org.id,
+        ownerId: manager.id,
+        provider: "INSTAGRAM",
+        externalId: "100",
+        label: "Synthetic shared connection",
+        visibility: "ORGANIZATION",
+        encryptedCredential: "synthetic-envelope",
+      },
+    });
+    const firstSource = (identifier, externalSourceId) =>
+      db.monitoringSource.create({
+        data: {
+          organizationId: org.id,
+          ownerId: manager.id,
+          connectionId: connection.id,
+          provider: "INSTAGRAM",
+          identifier,
+          externalSourceId,
+          visibility: "ORGANIZATION",
+          canonicalUrl: "https://www.instagram.com/" + identifier + "/",
+          accessState: "AUTHORIZED",
+          accessCheckedAt: new Date(),
+        },
+      });
+    const target = await firstSource("matching_fixture", "101");
+    const other = await firstSource("different_fixture", "102");
+    const definition = { kind: "term", value: "fixture" };
+    const sharedInput = {
+      name: "Synthetic shared rule",
+      rule: definition,
+      visibility: "ORGANIZATION",
+      sourceId: target.id,
+    };
+    assert.equal(
+      (await request(member, "/saved-rules", "POST", sharedInput)).status,
+      403,
+    );
+    assert.equal(
+      (await request(outsider, "/saved-rules", "POST", sharedInput)).status,
+      403,
+    );
+    assert.equal(
+      (
+        await request(manager, "/saved-rules", "POST", {
+          ...sharedInput,
+          sourceId: randomUUID(),
+        })
+      ).status,
+      403,
+    );
+    const created = await request(manager, "/saved-rules", "POST", sharedInput);
+    assert.equal(created.status, 201);
+    const shared = await created.json();
+    assert.equal(shared.visibility, "ORGANIZATION");
+    assert.equal(shared.sourceId, target.id);
+    const privateRule = await request(manager, "/saved-rules", "POST", {
+      name: "Synthetic personal rule",
+      rule: definition,
+    });
+    assert.equal(privateRule.status, 201);
+    const personal = await privateRule.json();
+    assert.equal(personal.visibility, "PERSONAL");
+    assert.deepEqual(
+      (await (await request(member, "/saved-rules")).json()).map(
+        ({ id }) => id,
+      ),
+      [shared.id],
+    );
+    assert.equal(
+      (await request(member, "/saved-rules/" + personal.id + "/versions"))
+        .status,
+      403,
+    );
+    const versionPath = "/saved-rules/" + shared.id;
+    const versionInput = {
+      name: shared.name,
+      active: true,
+      expectedVersion: 1,
+      rule: definition,
+    };
+    assert.equal(
+      (await request(member, versionPath, "PATCH", versionInput)).status,
+      403,
+    );
+    assert.equal(
+      (await request(manager, versionPath, "PATCH", versionInput)).status,
+      200,
+    );
+    assert.equal(
+      (await request(manager, versionPath, "PATCH", versionInput)).status,
+      409,
+    );
+    const history = await request(member, versionPath + "/versions");
+    assert.equal(history.status, 200);
+    assert.deepEqual(
+      (await history.json()).versions.map(({ version }) => version),
+      [2, 1],
+    );
+
+    async function write(source, externalId) {
+      const observation = await app.get(ObservationWriter).write({
+        organizationId: org.id,
+        sourceId: source.id,
+        actorId: manager.id,
+        verifiedRemoteId: source.externalSourceId,
+        externalId,
+        observationKey: "organization-matching-" + externalId,
+        observedAt: new Date(),
+        text: "Synthetic fixture",
+      });
+      return db.monitoringOutbox.findUniqueOrThrow({
+        where: {
+          organizationId_observationId: {
+            organizationId: org.id,
+            observationId: observation.observationId,
+          },
+        },
+      });
+    }
+    const event = await write(target, "123");
+    await processObservation(db, event.id);
+    await processObservation(db, event.id);
+    const otherEvent = await write(other, "124");
+    await processObservation(db, otherEvent.id);
+    const matches = await request(member, "/matches");
+    assert.equal(matches.headers.get("cache-control"), "no-store");
+    assert.deepEqual(
+      (await matches.json()).map(({ observationId, ruleId, version }) => ({
+        observationId,
+        ruleId,
+        version,
+      })),
+      [{ observationId: event.observationId, ruleId: shared.id, version: 2 }],
+    );
+    assert.equal(
+      await db.observationMatch.count({ where: { ruleId: shared.id } }),
+      1,
+    );
+    assert.equal(
+      await db.observationMatch.count({ where: { ruleId: personal.id } }),
+      2,
+    );
+    assert.equal(
+      await db.contentObservation.count({ where: { organizationId: org.id } }),
+      2,
+    );
+    assert.equal(
+      await db.collectionRun.count({ where: { organizationId: org.id } }),
+      0,
+    );
+
+    for (const [model, id] of [
+      [db.socialConnection, connection.id],
+      [db.monitoringSource, target.id],
+    ]) {
+      await model.update({ where: { id }, data: { visibility: "PERSONAL" } });
+      assert.equal(
+        (await request(member, versionPath + "/versions")).status,
+        403,
+      );
+      assert.deepEqual(await (await request(member, "/matches")).json(), []);
+      await model.update({
+        where: { id },
+        data: { visibility: "ORGANIZATION" },
+      });
+    }
+    const deactivated = await request(manager, versionPath, "PATCH", {
+      ...versionInput,
+      expectedVersion: 2,
+      active: false,
+    });
+    assert.equal(deactivated.status, 200);
+    assert.deepEqual(await (await request(member, "/matches")).json(), []);
+    assert.equal(
+      await db.auditEvent.count({
+        where: {
+          organizationId: org.id,
+          objectId: shared.id,
+          objectType: "matchingRule",
+        },
+      }),
+      3,
+    );
+  },
+);

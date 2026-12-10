@@ -55,6 +55,7 @@ function fileScope(organizationId: string, caseId: string, userId: string) {
     ...evidenceResourceScope(organizationId, userId),
     caseId,
     detachedAt: null,
+    quarantinedAt: null,
   };
 }
 
@@ -74,6 +75,7 @@ function readScope(
     observationId,
     observation: fileProvenance(organizationId, userId),
     detachedAt: null,
+    quarantinedAt: null,
   };
 }
 
@@ -136,13 +138,18 @@ export class EvidenceFilesController {
             state: true,
             failure: true,
             attempts: true,
+            file: { select: { quarantinedAt: true } },
           },
           orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
         },
       },
     });
     if (!observation) throw new NotFoundException();
-    return observation.telegramMedia;
+    return observation.telegramMedia.map(({ file, ...media }) =>
+      file?.quarantinedAt
+        ? { ...media, state: "FAILED", failure: "FILE_UNAVAILABLE" }
+        : media,
+    );
   }
 
   @Post("review-cases/:caseId/files")
@@ -315,6 +322,7 @@ export class EvidenceFilesController {
     const secret = grantSecret();
     const expiresAt = new Date(Date.now() + grantLifetimeMs);
     await this.db.$transaction(async (tx) => {
+      await lockEvidence(tx, org, fileId);
       if (
         !(await tx.protectedFile.findFirst({
           where: {
@@ -376,6 +384,7 @@ export class EvidenceFilesController {
     if (!validGrant(secret)) throw new NotFoundException();
     const scope = readScope(org, userId, caseId, observationId, sourceId);
     const file = await this.db.$transaction(async (tx) => {
+      await lockEvidence(tx, org, fileId);
       const changed = await tx.protectedFileGrant.updateMany({
         where: {
           digest: grantDigest(secret),

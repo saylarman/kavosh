@@ -52,6 +52,7 @@ model Team {
 }
 
 model User {
+  protectedFileQuarantineEvents ProtectedFileQuarantineEvent[]
   workloadRecipientOffers WorkloadRecipientGrant[] @relation("WorkloadRecipientGrantOwner")
   workloadRecipientConsents WorkloadRecipientGrant[] @relation("WorkloadRecipientGrantRecipient")
   rankingEvaluations RankingEvaluation[]
@@ -106,9 +107,23 @@ model Membership {
   user           User             @relation(fields: [userId], references: [id])
   role           Role             @relation(fields: [organizationId, roleId], references: [organizationId, id])
   teams          TeamMembership[]
+  notificationPreferenceRevisions NotificationPreferenceRevision[]
 
   @@id([organizationId, userId])
   @@index([userId])
+}
+model NotificationPreferenceRevision {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  userId String @db.Uuid
+  version Int
+  caseAssigned Boolean @default(true)
+  reviewDecision Boolean @default(true)
+  workloadReportCompleted Boolean @default(true)
+  instagramCredentialExpiry Boolean @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  membership Membership @relation(fields: [organizationId, userId], references: [organizationId, userId], onDelete: Cascade, onUpdate: NoAction, map: "NotificationPreferenceRevision_membership_fk")
+  @@unique([organizationId, userId, version], map: "NotificationPreferenceRevision_member_version_key")
 }
 
 model TeamMembership {
@@ -279,6 +294,7 @@ model InstagramOAuthAttempt {
 }
 
 model MonitoringSource {
+  boundMatchingRules MatchingRule[]
   recommendationAnchors SourceRecommendationFeedback[] @relation("RecommendationAnchor")
   recommendationCandidates SourceRecommendationFeedback[] @relation("RecommendationCandidate")
   protectedProfileFiles ProtectedFile[]
@@ -378,6 +394,10 @@ model ContentObservation {
 }
 
 model MatchingRule {
+  visibility String @default("PERSONAL")
+  sourceId String? @db.Uuid
+  source MonitoringSource? @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade, map: "MatchingRule_source_fkey")
+  @@index([organizationId, visibility, sourceId, active], map: "MatchingRule_visibility_source_idx")
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ownerId String @db.Uuid
@@ -652,6 +672,9 @@ model ReviewObservationEvidence {
   @@unique([organizationId, caseId, observationId])
 }
 model ProtectedFile {
+  quarantineEvents ProtectedFileQuarantineEvent[]
+  quarantinedAt DateTime? @db.Timestamptz(3)
+  quarantineVersion Int @default(0)
   telegramMedia TelegramMediaCollection?
   storageScanFindings StorageScanFinding[]
   deletion EvidenceDeletion?
@@ -677,6 +700,19 @@ model ProtectedFile {
   @@unique([organizationId, id])
   @@index([organizationId, caseId])
   @@index([organizationId, sourceId, createdAt])
+}
+model ProtectedFileQuarantineEvent {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  fileId String @db.Uuid
+  actorId String? @db.Uuid
+  version Int
+  state String
+  reason String @db.VarChar(500)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  file ProtectedFile @relation(fields: [organizationId, fileId], references: [organizationId, id], onDelete: Restrict, onUpdate: NoAction, map: "ProtectedFileQuarantineEvent_file_fkey")
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  @@unique([organizationId, fileId, version], map: "ProtectedFileQuarantineEvent_file_version_key")
 }
 model TelegramMediaCollection {
   id String @id @default(uuid()) @db.Uuid

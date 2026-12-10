@@ -10,9 +10,12 @@ const url = "http://127.0.0.1:" + port;
 const authenticated = process.env.KAVOSH_AUTH_E2E === "1";
 const apiPort = readPort(process.env.KAVOSH_E2E_API_PORT, 3101);
 const apiOrigin = "http://127.0.0.1:" + apiPort;
+const webMode = process.env.KAVOSH_E2E_BUILT_WEB === "1" ? "start" : "dev";
 const web = {
   command:
-    "node node_modules/next/dist/bin/next dev apps/web --port " +
+    "node node_modules/next/dist/bin/next " +
+    webMode +
+    " apps/web --port " +
     port +
     " --hostname 127.0.0.1",
   url,

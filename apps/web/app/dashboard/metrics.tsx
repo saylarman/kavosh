@@ -126,7 +126,11 @@ export function DashboardMetrics({
 
   useEffect(() => {
     const request = new AbortController();
-    void fetch(path, { cache: "no-store", signal: request.signal })
+    const signal = AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(15_000),
+    ]);
+    void fetch(path, { cache: "no-store", signal })
       .then(async (reply) => {
         const next: Result = reply.ok
           ? { status: "ready", data: await reply.json() }

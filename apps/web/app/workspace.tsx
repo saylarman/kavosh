@@ -252,6 +252,7 @@ export function Workspace({
           <MatchingPreview
             key={"matching-" + selected.organization.id}
             organizationId={selected.organization.id}
+            canManage={canManage(selected.role)}
           />
           <MonitoringRegistry
             key={"registry-" + selected.organization.id}

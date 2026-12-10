@@ -73,6 +73,7 @@ export class StorageReconciliationController {
         bytes: true,
         checksum: true,
         detachedAt: true,
+        caseId: true,
         deletion: { select: { state: true } },
         holds: {
           where: { release: { is: null } },
@@ -117,6 +118,7 @@ export class StorageReconciliationController {
         state,
         detached: row.detachedAt !== null,
         detachedAt: row.detachedAt,
+        quarantineEligible: row.caseId === null && row.detachedAt === null,
         retention: evidenceRetentionWindow(
           row.detachedAt,
           row.holds.length > 0,
