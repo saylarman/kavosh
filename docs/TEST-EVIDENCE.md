@@ -250,3 +250,5 @@ The native Windows command npm.cmd run test:isolated passed all 27 tests with PG
 - Final 056–058 verification passed all 76 isolated integration tests and 22 authenticated Edge scenarios against the optimized web build, with no failures or skips. The organization rule fixture also verifies no new collection runs or observations were created by matching.
 
 - Migration 059 passed Prisma validation and generation, service compilation, production web build, lint, formatting, typecheck, and 77 isolated integration tests with 0 failures or skips. The team matching case exercises membership, publisher downgrade, independent source and connection access, cross-tenant denial, replay and version conflicts. Two targeted authenticated Edge regressions for workspace administration and connection access passed.
+
+- Ranking trend built successfully and its targeted authenticated Edge scenario passed, including rank points, a missing evaluation and clearing data when the API denies access. The initial grep used the feature name instead of the containing scenario name and selected zero tests.

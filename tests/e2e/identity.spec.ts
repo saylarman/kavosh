@@ -1903,6 +1903,7 @@ test("an organization administrator saves a token budget in Persian and reads it
     };
     const baseline = await saveRanking();
     const compared = await saveRanking();
+    const gap = await saveRanking();
     await page.getByText("تاریخچهٔ رتبه‌بندی من", { exact: true }).click();
     const comparison = page.getByRole("region", {
       name: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده",
@@ -1918,6 +1919,40 @@ test("an organization administrator saves a token budget in Persian and reads it
     await expect(
       comparison.getByText("منبع مشترکی میان دو رتبه‌بندی وجود ندارد."),
     ).toBeVisible();
+    const trend = page.getByRole("region", {
+      name: "روند رتبه‌بندی ذخیره‌شده",
+    });
+    const detailsPattern = "**/ranking-evaluations/*";
+    await page.route(detailsPattern, async (route) => {
+      const response = await route.fetch();
+      const evaluation = await response.json();
+      if (evaluation.id === baseline || evaluation.id === compared) {
+        evaluation.result.rankings = [
+          {
+            source: {
+              id: "synthetic-trend-source",
+              identifier: "Synthetic trend source",
+            },
+            position: evaluation.id === baseline ? 2 : 1,
+            score: evaluation.id === baseline ? 7 : 12,
+          },
+        ];
+      }
+      if (evaluation.id === gap) evaluation.result.rankings = [];
+      await route.fulfill({ response, json: evaluation });
+    });
+    await trend.getByLabel("ارزیابی مرجع روند").selectOption(baseline);
+    await trend.getByRole("button", { name: "دریافت روند" }).click();
+    await expect(trend.getByLabel("منبع روند")).toContainText(
+      "Synthetic trend source",
+    );
+    await expect(
+      trend.getByRole("cell", { name: "۱۲", exact: true }),
+    ).toBeVisible();
+    await expect(
+      trend.getByText("در این ارزیابی رتبه‌ای ثبت نشده است"),
+    ).toBeVisible();
+    await page.unroute(detailsPattern);
     await page.route("**/ranking-evaluations/" + compared, (route) =>
       route.fulfill({ status: 404, json: { message: "Not Found" } }),
     );
@@ -1926,6 +1961,9 @@ test("an organization administrator saves a token budget in Persian and reads it
       .click();
     await expect(comparison.getByRole("alert")).toBeVisible();
     await expect(comparison.getByRole("table")).toHaveCount(0);
+    await trend.getByRole("button", { name: "دریافت روند" }).click();
+    await expect(trend.getByRole("alert")).toBeVisible();
+    await expect(trend.getByRole("table")).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }

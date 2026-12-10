@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { RankingTrends } from "./ranking-trends";
 
 type Factors = { posts: number; rules: number; recency: number };
 type Policy = Factors & { version: number; effectiveAt: string };
@@ -640,6 +641,13 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
         )}
         {historyOpen && history && history.evaluations.length >= 2 && (
           <RankingComparison
+            evaluations={history.evaluations}
+            endpoint={evaluationEndpoint}
+            language={language}
+          />
+        )}
+        {historyOpen && history && history.evaluations.length >= 2 && (
+          <RankingTrends
             evaluations={history.evaluations}
             endpoint={evaluationEndpoint}
             language={language}

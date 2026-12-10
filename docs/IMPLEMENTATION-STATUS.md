@@ -151,3 +151,5 @@ Migration 055 adds explicit schedule-owner offers and member consent for schedul
 The next batch adds notification preferences for the four supported in-app kinds, source-bound organization matching rules, and reversible provider file quarantine. Full acceptance remains open across team/topic rules, past observations, expanded delivery, provider media retention, automatic quarantine and native/live execution.
 
 Migration 059 extends the source-bound matching rule and its version history to a selected team. Team rule creation and updates require current team membership, a suitable manager permission and independent source and connection access.
+
+CORE-07 adds saved ranking trends with matching policy, weights, scope and window length. Missing ranks stay unavailable and saved evaluations are reauthorized when the user loads a trend.

@@ -115,3 +115,5 @@ Migrations 056–058 stage per-member in-app notification settings, organization
 Checkpoint 699aca2 completed controlled verification for migrations 056–058 with 76 isolated integration tests, 22 authenticated Edge tests and two public Edge tests passing. Team matching migration 059 remains in progress. Start with current team membership, then independently verify source and connection grants in the API, worker and workspace.
 
 Migration 059 now includes the bilingual team rule workflow. The isolated team scenario passes revocation, source/connection separation, version checks, cross-tenant denial and worker replay. The next CORE-07 slice exposes trends from comparable saved evaluations. Retain topic rules and historical matching in CORE-05.
+
+The CORE-07 trend view uses up to ten comparable private evaluations and clears the series when any selected evaluation is no longer authorized. Next bind matching rules to tenant-scoped topics, preserving source and connection gates before archive facets and historical processing.
