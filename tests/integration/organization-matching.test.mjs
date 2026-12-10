@@ -641,11 +641,47 @@ test(
         );
         assert.equal((await request(member, path)).status, 403);
         assert.equal((await request(outsider, path)).status, 403);
+        const createdAt = new Date("2025-01-01T00:00:00Z");
+        await db.historicalMatchingRun.createMany({
+          data: Array.from({ length: 20 }, () => ({
+            organizationId: org.id,
+            ruleId: rule.id,
+            version: 1,
+            from: createdAt,
+            through: createdAt,
+            createdAt,
+            evaluated: 0,
+            matched: 0,
+            inserted: 0,
+          })),
+        });
+        const firstPageReply = await request(manager, path);
+        const firstPage = await firstPageReply.json();
+        const cursor = firstPageReply.headers.get("x-next-history-cursor");
+        assert.equal(firstPage.length, 20);
+        assert.equal(cursor, firstPage.at(-1).id);
+        const secondPath = path + "?before=" + cursor;
+        const secondPageReply = await request(manager, secondPath);
+        assert.equal(
+          secondPageReply.headers.get("x-next-history-cursor"),
+          null,
+        );
+        const secondPage = await secondPageReply.json();
+        assert.equal(secondPage.length, 2);
+        assert.equal(
+          new Set([...firstPage, ...secondPage].map(({ id }) => id)).size,
+          22,
+        );
+        assert.equal(
+          (await request(manager, path + "?before=" + randomUUID())).status,
+          400,
+        );
         await db.monitoringSource.update({
           where: { id: target.id },
           data: { accessState: "UNVERIFIED" },
         });
         assert.equal((await request(manager, path)).status, 403);
+        assert.equal((await request(manager, secondPath)).status, 403);
         await db.monitoringSource.update({
           where: { id: target.id },
           data: { accessState: "AUTHORIZED" },
@@ -655,6 +691,7 @@ test(
           data: { state: "DISCONNECTED", encryptedCredential: null },
         });
         assert.equal((await request(manager, path)).status, 403);
+        assert.equal((await request(manager, secondPath)).status, 403);
         assert.equal(
           await db.collectionRun.count({ where: { organizationId: org.id } }),
           0,

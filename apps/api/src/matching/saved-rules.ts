@@ -12,6 +12,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   Res,
 } from "@nestjs/common";
@@ -376,11 +377,14 @@ export class SavedRulesController {
   async historicalRuns(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Param("id", ParseUUIDPipe) id: string,
+    @Query("before", new ParseUUIDPipe({ optional: true }))
+    before: string | undefined,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
     const { userId } = await this.access.authenticate(request);
     const scope = historicalRuleScope(organizationId, userId, id);
-    return this.db.$transaction(
+    const page = await this.db.$transaction(
       async (tx) => {
         if (
           !(await tx.matchingRule.findFirst({
@@ -389,8 +393,22 @@ export class SavedRulesController {
           }))
         )
           throw new ForbiddenException();
-        const runs = await tx.historicalMatchingRun.findMany({
-          where: { organizationId, ruleId: id, ruleVersion: { rule: scope } },
+        const where = {
+          organizationId,
+          ruleId: id,
+          ruleVersion: { rule: scope },
+        };
+        if (
+          before &&
+          !(await tx.historicalMatchingRun.findFirst({
+            where: { ...where, id: before },
+            select: { id: true },
+          }))
+        )
+          throw new BadRequestException("Invalid historical run cursor");
+        return tx.historicalMatchingRun.findMany({
+          where,
+          ...(before ? { cursor: { id: before }, skip: 1 } : {}),
           select: {
             id: true,
             version: true,
@@ -402,16 +420,18 @@ export class SavedRulesController {
             createdAt: true,
           },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: 20,
+          take: 21,
         });
-        return runs.map(({ from, through, ...run }) => ({
-          ...run,
-          from: from.toISOString().slice(0, 10),
-          through: through.toISOString().slice(0, 10),
-        }));
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
+    if (page.length > 20)
+      response.setHeader("x-next-history-cursor", page[19].id);
+    return page.slice(0, 20).map(({ from, through, ...run }) => ({
+      ...run,
+      from: from.toISOString().slice(0, 10),
+      through: through.toISOString().slice(0, 10),
+    }));
   }
 
   @Post(":id/historical")

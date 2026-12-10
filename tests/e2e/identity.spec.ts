@@ -249,12 +249,34 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       name: "سابقهٔ بازپردازش",
     });
     await expect(executionHistory.getByRole("listitem")).toHaveCount(1);
+    const storedRule = await db.matchingRule.findFirstOrThrow({
+      where: { organizationId, name: "قاعده آزمایشی موضوع" },
+      select: { id: true },
+    });
+    const earlier = new Date("2025-01-01T00:00:00Z");
+    await db.historicalMatchingRun.createMany({
+      data: Array.from({ length: 20 }, () => ({
+        organizationId,
+        ruleId: storedRule.id,
+        version: 1,
+        from: earlier,
+        through: earlier,
+        createdAt: earlier,
+        evaluated: 0,
+        matched: 0,
+        inserted: 0,
+      })),
+    });
     await page.reload();
     const ruleButton = editor.getByRole("button", {
       name: /قاعده آزمایشی موضوع/u,
     });
     await ruleButton.click();
-    await expect(executionHistory.getByRole("listitem")).toHaveCount(1);
+    await expect(executionHistory.getByRole("listitem")).toHaveCount(20);
+    await executionHistory
+      .getByRole("button", { name: "اجراهای قدیمی‌تر" })
+      .click();
+    await expect(executionHistory.getByRole("listitem")).toHaveCount(21);
     const endpoint = (await reprocessed).url();
     await db.monitoringSource.update({
       where: { id: source.id },

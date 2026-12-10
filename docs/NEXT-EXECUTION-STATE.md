@@ -123,3 +123,5 @@ Migration 060 adds optional, tenant-bound topics to organization rules. Matching
 Bounded historical matching passed 78 isolated integration tests and a targeted production-build Edge flow alongside organization topics and the archive filter. Next persist version-bound historical execution history, with independent current source and connection checks on history reads. Follow with asynchronous larger scopes and remaining CORE/FC queue.
 
 Migration 061 records completed bounded historical runs with their immutable rule version, dates and counts. API history uses the same current rule edit scope and source and connection gates as execution. Next add cursor paging for history beyond the first 20 records, then durable asynchronous processing for larger authorized windows.
+
+Historical execution history now pages by creation time and run ID with an ACL check on every page. Next implement bounded durable historical replay over the existing BullMQ dispatcher.

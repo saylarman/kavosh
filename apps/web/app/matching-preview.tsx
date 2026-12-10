@@ -52,6 +52,7 @@ const words = {
     historicalHistory: "سابقهٔ بازپردازش",
     historicalHistoryEmpty: "سابقهٔ بازپردازشی وجود ندارد.",
     historicalHistoryError: "دریافت سابقهٔ بازپردازش ممکن نشد.",
+    historicalOlder: "اجراهای قدیمی‌تر",
     rules: "قواعد ذخیره‌شده",
     version: "نسخه",
     active: "فعال",
@@ -126,6 +127,7 @@ const words = {
     historicalHistory: "Reprocessing history",
     historicalHistoryEmpty: "No reprocessing history is available.",
     historicalHistoryError: "Could not load reprocessing history.",
+    historicalOlder: "Older runs",
     rules: "Saved rules",
     version: "Version",
     active: "Active",
@@ -208,7 +210,9 @@ function HistoricalMatching({
   const [historyError, setHistoryError] = useState<
     "historicalHistoryError" | "forbidden"
   >();
-  const [historyRevision, setHistoryRevision] = useState(0);
+  const [historyRequest, setHistoryRequest] = useState<{ before?: string }>({});
+  const [nextHistory, setNextHistory] = useState<string>();
+  const [historyPending, setHistoryPending] = useState(true);
   const historyPath =
     base + "/saved-rules/" + encodeURIComponent(rule.id) + "/historical";
 
@@ -218,7 +222,11 @@ function HistoricalMatching({
       controller.signal,
       AbortSignal.timeout(10000),
     ]);
-    void fetch(historyPath, { signal, cache: "no-store" })
+    const before = historyRequest.before;
+    const url = before
+      ? historyPath + "?before=" + encodeURIComponent(before)
+      : historyPath;
+    void fetch(url, { signal, cache: "no-store" })
       .then(async (response) => {
         if (controller.signal.aborted) return;
         if (
@@ -227,25 +235,48 @@ function HistoricalMatching({
           response.status === 404
         ) {
           setExecutions(undefined);
+          setNextHistory(undefined);
           setHistoryError("forbidden");
           return;
         }
         if (!response.ok) throw new Error();
         const history: Execution[] = await response.json();
-        if (!controller.signal.aborted) setExecutions(history);
+        if (controller.signal.aborted) return;
+        setExecutions((current) => {
+          const rows = new Map(
+            (before ? (current ?? []) : []).map((run) => [run.id, run]),
+          );
+          for (const run of history)
+            if (!rows.has(run.id)) rows.set(run.id, run);
+          return [...rows.values()];
+        });
+        const cursor = response.headers.get("x-next-history-cursor");
+        setNextHistory(cursor && cursor !== before ? cursor : undefined);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setExecutions(undefined);
+        setNextHistory(undefined);
         setHistoryError("historicalHistoryError");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setHistoryPending(false);
       });
     return () => controller.abort();
-  }, [historyPath, historyRevision]);
+  }, [historyPath, historyRequest]);
 
   function reloadHistory() {
     setExecutions(undefined);
     setHistoryError(undefined);
-    setHistoryRevision((current) => current + 1);
+    setNextHistory(undefined);
+    setHistoryPending(true);
+    setHistoryRequest({});
+  }
+
+  function loadOlder() {
+    if (!nextHistory || historyPending) return;
+    setHistoryPending(true);
+    setHistoryRequest({ before: nextHistory });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -335,7 +366,7 @@ function HistoricalMatching({
       </form>
       <section aria-label={t.historicalHistory}>
         <h4>{t.historicalHistory}</h4>
-        {!executions && !historyError && <p role="status">{t.loading}</p>}
+        {historyPending && <p role="status">{t.loading}</p>}
         {historyError && <p role="alert">{t[historyError]}</p>}
         {executions?.length === 0 && <p>{t.historicalHistoryEmpty}</p>}
         {executions && executions.length > 0 && (
@@ -370,6 +401,15 @@ function HistoricalMatching({
               </li>
             ))}
           </ol>
+        )}
+        {nextHistory && (
+          <button
+            type="button"
+            onClick={loadOlder}
+            disabled={historyPending || pending}
+          >
+            {t.historicalOlder}
+          </button>
         )}
       </section>
     </>
