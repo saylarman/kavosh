@@ -157,3 +157,5 @@ CORE-07 adds saved ranking trends with matching policy, weights, scope and windo
 Migration 060 adds the organization topic catalog and source-bound organization rule associations. The bilingual editor and archive expose topic filters and saved searches retain them. Team/private topics and authorized historical evaluation remain open.
 
 The historical matching endpoint evaluates existing observations for an active, editable shared rule using its current version and a bounded UTC date window. It records new match rows idempotently and audits requests; detailed execution history and larger asynchronous windows remain open.
+
+Migration 061 persists version-bound historical execution history transactionally with matches and audit. The bilingual editor reloads the history after each execution and handles authorization loss.

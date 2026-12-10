@@ -98,6 +98,19 @@ function historicalDay(value: string) {
   return date;
 }
 
+function historicalRuleScope(
+  organizationId: string,
+  userId: string,
+  id: string,
+) {
+  return {
+    ...editableMatchingRule(organizationId, userId),
+    id,
+    active: true,
+    visibility: { in: ["ORGANIZATION", "TEAM"] },
+  };
+}
+
 const view = {
   id: true,
   name: true,
@@ -358,6 +371,49 @@ export class SavedRulesController {
     });
   }
 
+  @Get(":id/historical")
+  @Header("Cache-Control", "no-store")
+  async historicalRuns(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const scope = historicalRuleScope(organizationId, userId, id);
+    return this.db.$transaction(
+      async (tx) => {
+        if (
+          !(await tx.matchingRule.findFirst({
+            where: scope,
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+        const runs = await tx.historicalMatchingRun.findMany({
+          where: { organizationId, ruleId: id, ruleVersion: { rule: scope } },
+          select: {
+            id: true,
+            version: true,
+            from: true,
+            through: true,
+            evaluated: true,
+            matched: true,
+            inserted: true,
+            createdAt: true,
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 20,
+        });
+        return runs.map(({ from, through, ...run }) => ({
+          ...run,
+          from: from.toISOString().slice(0, 10),
+          through: through.toISOString().slice(0, 10),
+        }));
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
   @Post(":id/historical")
   @Header("Cache-Control", "no-store")
   async historical(
@@ -370,9 +426,8 @@ export class SavedRulesController {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
     const from = historicalDay(input.from);
-    const through = new Date(
-      historicalDay(input.through).getTime() + 86_400_000,
-    );
+    const lastDay = historicalDay(input.through);
+    const through = new Date(lastDay.getTime() + 86_400_000);
     const duration = through.getTime() - from.getTime();
     if (duration <= 0 || duration > 31 * 86_400_000)
       throw new BadRequestException(
@@ -381,12 +436,7 @@ export class SavedRulesController {
 
     return this.mutate(async (tx) => {
       const current = await tx.matchingRule.findFirst({
-        where: {
-          ...editableMatchingRule(organizationId, userId),
-          id,
-          active: true,
-          visibility: { in: ["ORGANIZATION", "TEAM"] },
-        },
+        where: historicalRuleScope(organizationId, userId, id),
         select: { sourceId: true, currentVersion: true },
       });
       if (!current?.sourceId) throw new ForbiddenException();
@@ -454,11 +504,22 @@ export class SavedRulesController {
         id,
         "matching.rule_historical_evaluated",
       );
-      return {
+      const counts = {
         evaluated: observations.length,
         matched: matches.length,
         inserted,
       };
+      await tx.historicalMatchingRun.create({
+        data: {
+          organizationId,
+          ruleId: id,
+          version: current.currentVersion,
+          from,
+          through: lastDay,
+          ...counts,
+        },
+      });
+      return counts;
     });
   }
 

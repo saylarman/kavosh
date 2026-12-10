@@ -121,3 +121,5 @@ The CORE-07 trend view uses up to ten comparable private evaluations and clears 
 Migration 060 adds optional, tenant-bound topics to organization rules. Matching results, archive searches and saved filters can constrain results to a topic while continuing to require current source and connection access. Next implement authorized, bounded historical evaluation with version provenance and replay safety.
 
 Bounded historical matching passed 78 isolated integration tests and a targeted production-build Edge flow alongside organization topics and the archive filter. Next persist version-bound historical execution history, with independent current source and connection checks on history reads. Follow with asynchronous larger scopes and remaining CORE/FC queue.
+
+Migration 061 records completed bounded historical runs with their immutable rule version, dates and counts. API history uses the same current rule edit scope and source and connection gates as execution. Next add cursor paging for history beyond the first 20 records, then durable asynchronous processing for larger authorized windows.

@@ -627,6 +627,34 @@ test(
           }),
           2,
         );
+        const history = await request(manager, path);
+        assert.equal(history.status, 200);
+        assert.equal(history.headers.get("cache-control"), "no-store");
+        const runs = await history.json();
+        assert.equal(runs.length, 2);
+        assert.deepEqual(runs.map(({ inserted }) => inserted).sort(), [0, 3]);
+        assert.ok(
+          runs.every(
+            (run) =>
+              run.from === day && run.through === day && run.version === 1,
+          ),
+        );
+        assert.equal((await request(member, path)).status, 403);
+        assert.equal((await request(outsider, path)).status, 403);
+        await db.monitoringSource.update({
+          where: { id: target.id },
+          data: { accessState: "UNVERIFIED" },
+        });
+        assert.equal((await request(manager, path)).status, 403);
+        await db.monitoringSource.update({
+          where: { id: target.id },
+          data: { accessState: "AUTHORIZED" },
+        });
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: { state: "DISCONNECTED", encryptedCredential: null },
+        });
+        assert.equal((await request(manager, path)).status, 403);
         assert.equal(
           await db.collectionRun.count({ where: { organizationId: org.id } }),
           0,

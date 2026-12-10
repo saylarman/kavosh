@@ -49,6 +49,9 @@ const words = {
     historicalEvaluated: "بررسی‌شده",
     historicalMatched: "منطبق",
     historicalInserted: "انطباق جدید",
+    historicalHistory: "سابقهٔ بازپردازش",
+    historicalHistoryEmpty: "سابقهٔ بازپردازشی وجود ندارد.",
+    historicalHistoryError: "دریافت سابقهٔ بازپردازش ممکن نشد.",
     rules: "قواعد ذخیره‌شده",
     version: "نسخه",
     active: "فعال",
@@ -120,6 +123,9 @@ const words = {
     historicalEvaluated: "Evaluated",
     historicalMatched: "Matched",
     historicalInserted: "New matches",
+    historicalHistory: "Reprocessing history",
+    historicalHistoryEmpty: "No reprocessing history is available.",
+    historicalHistoryError: "Could not load reprocessing history.",
     rules: "Saved rules",
     version: "Version",
     active: "Active",
@@ -174,8 +180,20 @@ function HistoricalMatching({
   language: keyof typeof words;
 }) {
   type Counts = { evaluated: number; matched: number; inserted: number };
+  type Execution = Counts & {
+    id: string;
+    createdAt: string;
+    version: number;
+    from: string;
+    through: string;
+  };
   const t = words[language];
-  const number = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en");
+  const locale = language === "fa" ? "fa-IR" : "en";
+  const number = new Intl.NumberFormat(locale);
+  const timestamp = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   const [pending, setPending] = useState(false);
   const [counts, setCounts] = useState<Counts>();
   const [error, setError] = useState<
@@ -185,6 +203,50 @@ function HistoricalMatching({
     | "conflict"
     | "forbidden"
   >();
+
+  const [executions, setExecutions] = useState<Execution[]>();
+  const [historyError, setHistoryError] = useState<
+    "historicalHistoryError" | "forbidden"
+  >();
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const historyPath =
+    base + "/saved-rules/" + encodeURIComponent(rule.id) + "/historical";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(10000),
+    ]);
+    void fetch(historyPath, { signal, cache: "no-store" })
+      .then(async (response) => {
+        if (controller.signal.aborted) return;
+        if (
+          response.status === 401 ||
+          response.status === 403 ||
+          response.status === 404
+        ) {
+          setExecutions(undefined);
+          setHistoryError("forbidden");
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const history: Execution[] = await response.json();
+        if (!controller.signal.aborted) setExecutions(history);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setExecutions(undefined);
+        setHistoryError("historicalHistoryError");
+      });
+    return () => controller.abort();
+  }, [historyPath, historyRevision]);
+
+  function reloadHistory() {
+    setExecutions(undefined);
+    setHistoryError(undefined);
+    setHistoryRevision((current) => current + 1);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -205,23 +267,21 @@ function HistoricalMatching({
     }
     setPending(true);
     try {
-      const response = await fetch(
-        base + "/saved-rules/" + encodeURIComponent(rule.id) + "/historical",
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            from,
-            through,
-            expectedVersion: rule.currentVersion,
-          }),
-        },
-      );
+      const response = await fetch(historyPath, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          from,
+          through,
+          expectedVersion: rule.currentVersion,
+        }),
+      });
       if (
         response.status === 401 ||
         response.status === 403 ||
         response.status === 404
       ) {
+        reloadHistory();
         setError("forbidden");
         return;
       }
@@ -236,6 +296,7 @@ function HistoricalMatching({
       if (!response.ok) throw new Error();
       const result: Counts = await response.json();
       setCounts(result);
+      reloadHistory();
     } catch {
       setError("historicalError");
     } finally {
@@ -244,33 +305,74 @@ function HistoricalMatching({
   }
 
   return (
-    <form onSubmit={submit}>
-      <fieldset disabled={pending}>
-        <legend>{t.historical}</legend>
-        <p>{t.historicalWindow}</p>
-        <label>
-          {t.historicalFrom}
-          <input type="date" name="from" required />
-        </label>
-        <label>
-          {t.historicalThrough}
-          <input type="date" name="through" required />
-        </label>
-        <button>{t.historicalRun}</button>
-      </fieldset>
-      {pending && <p role="status">{t.loading}</p>}
-      {error && <p role="alert">{t[error]}</p>}
-      {counts && (
-        <dl role="status">
-          <dt>{t.historicalEvaluated}</dt>
-          <dd>{number.format(counts.evaluated)}</dd>
-          <dt>{t.historicalMatched}</dt>
-          <dd>{number.format(counts.matched)}</dd>
-          <dt>{t.historicalInserted}</dt>
-          <dd>{number.format(counts.inserted)}</dd>
-        </dl>
-      )}
-    </form>
+    <>
+      <form onSubmit={submit}>
+        <fieldset disabled={pending}>
+          <legend>{t.historical}</legend>
+          <p>{t.historicalWindow}</p>
+          <label>
+            {t.historicalFrom}
+            <input type="date" name="from" required />
+          </label>
+          <label>
+            {t.historicalThrough}
+            <input type="date" name="through" required />
+          </label>
+          <button>{t.historicalRun}</button>
+        </fieldset>
+        {pending && <p role="status">{t.loading}</p>}
+        {error && <p role="alert">{t[error]}</p>}
+        {counts && (
+          <dl role="status">
+            <dt>{t.historicalEvaluated}</dt>
+            <dd>{number.format(counts.evaluated)}</dd>
+            <dt>{t.historicalMatched}</dt>
+            <dd>{number.format(counts.matched)}</dd>
+            <dt>{t.historicalInserted}</dt>
+            <dd>{number.format(counts.inserted)}</dd>
+          </dl>
+        )}
+      </form>
+      <section aria-label={t.historicalHistory}>
+        <h4>{t.historicalHistory}</h4>
+        {!executions && !historyError && <p role="status">{t.loading}</p>}
+        {historyError && <p role="alert">{t[historyError]}</p>}
+        {executions?.length === 0 && <p>{t.historicalHistoryEmpty}</p>}
+        {executions && executions.length > 0 && (
+          <ol>
+            {executions.map((run) => (
+              <li key={run.id}>
+                <time dateTime={run.createdAt}>
+                  {timestamp.format(new Date(run.createdAt))}
+                </time>
+                {" · "}
+                {t.version} {number.format(run.version)}
+                <dl>
+                  <dt>{t.historicalFrom}</dt>
+                  <dd>
+                    <time dateTime={run.from}>
+                      <bdi>{run.from}</bdi>
+                    </time>
+                  </dd>
+                  <dt>{t.historicalThrough}</dt>
+                  <dd>
+                    <time dateTime={run.through}>
+                      <bdi>{run.through}</bdi>
+                    </time>
+                  </dd>
+                  <dt>{t.historicalEvaluated}</dt>
+                  <dd>{number.format(run.evaluated)}</dd>
+                  <dt>{t.historicalMatched}</dt>
+                  <dd>{number.format(run.matched)}</dd>
+                  <dt>{t.historicalInserted}</dt>
+                  <dd>{number.format(run.inserted)}</dd>
+                </dl>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </>
   );
 }
 

@@ -430,6 +430,7 @@ model MatchingRule {
 }
 
 model MatchingRuleVersion {
+  historicalRuns HistoricalMatchingRun[]
   organizationId String @db.Uuid
   ruleId String @db.Uuid
   version Int
@@ -438,6 +439,21 @@ model MatchingRuleVersion {
   rule MatchingRule @relation(fields: [organizationId, ruleId], references: [organizationId, id], onDelete: Cascade)
   @@id([organizationId, ruleId, version])
   matches ObservationMatch[]
+}
+
+model HistoricalMatchingRun {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  ruleId String @db.Uuid
+  version Int
+  from DateTime @db.Date
+  through DateTime @db.Date
+  evaluated Int
+  matched Int
+  inserted Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  ruleVersion MatchingRuleVersion @relation(fields: [organizationId, ruleId, version], references: [organizationId, ruleId, version], onDelete: Cascade, map: "HistoricalMatchingRun_rule_version_fkey")
+  @@index([organizationId, ruleId, createdAt, id], map: "HistoricalMatchingRun_history_idx")
 }
 
 model MonitoringOutbox {

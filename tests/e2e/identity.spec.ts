@@ -229,8 +229,10 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     const day = new Date().toISOString().slice(0, 10);
     await history.getByLabel("از تاریخ").fill(day);
     await history.getByLabel("تا تاریخ").fill(day);
-    const reprocessed = page.waitForResponse((response) =>
-      response.url().endsWith("/historical"),
+    const reprocessed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/historical") &&
+        response.request().method() === "POST",
     );
     await history
       .getByRole("button", { name: "بازپردازش", exact: true })
@@ -243,6 +245,36 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await expect(
       editor.getByText("انطباق جدید", { exact: true }),
     ).toBeVisible();
+    const executionHistory = editor.getByRole("region", {
+      name: "سابقهٔ بازپردازش",
+    });
+    await expect(executionHistory.getByRole("listitem")).toHaveCount(1);
+    await page.reload();
+    const ruleButton = editor.getByRole("button", {
+      name: /قاعده آزمایشی موضوع/u,
+    });
+    await ruleButton.click();
+    await expect(executionHistory.getByRole("listitem")).toHaveCount(1);
+    const endpoint = (await reprocessed).url();
+    await db.monitoringSource.update({
+      where: { id: source.id },
+      data: { accessState: "UNVERIFIED" },
+    });
+    expect((await page.request.get(endpoint)).status()).toBe(403);
+    await page.reload();
+    await expect(ruleButton).toHaveCount(0);
+    await db.monitoringSource.update({
+      where: { id: source.id },
+      data: { accessState: "AUTHORIZED" },
+    });
+    expect((await page.request.get(endpoint)).ok()).toBe(true);
+    await db.socialConnection.update({
+      where: { id: connection.id },
+      data: { state: "DISCONNECTED", encryptedCredential: null },
+    });
+    expect((await page.request.get(endpoint)).status()).toBe(403);
+    await page.reload();
+    await expect(ruleButton).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }

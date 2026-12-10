@@ -87,3 +87,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-05 extends shared matching to selected teams. Topic associations and authorized historical matching remain dependency-ready. CORE-07 ranking trends can reuse private ranking evaluations.
 
 - CORE-05/08 adds organization topics and source/connection-scoped match and archive filters. Next add authorized historical matching, then broader topic scopes and related ranking.
+
+- CORE-05 now persists bounded historical rule executions and reauthorizes history. Continue history pagination and durable asynchronous replay for larger approved workloads.
