@@ -54,6 +54,7 @@ model Team {
 }
 
 model User {
+  historicalMatchingJobs HistoricalMatchingJob[]
   protectedFileQuarantineEvents ProtectedFileQuarantineEvent[]
   workloadRecipientOffers WorkloadRecipientGrant[] @relation("WorkloadRecipientGrantOwner")
   workloadRecipientConsents WorkloadRecipientGrant[] @relation("WorkloadRecipientGrantRecipient")
@@ -296,6 +297,7 @@ model InstagramOAuthAttempt {
 }
 
 model MonitoringSource {
+  historicalMatchingJobs HistoricalMatchingJob[]
   boundMatchingRules MatchingRule[]
   recommendationAnchors SourceRecommendationFeedback[] @relation("RecommendationAnchor")
   recommendationCandidates SourceRecommendationFeedback[] @relation("RecommendationCandidate")
@@ -430,6 +432,7 @@ model MatchingRule {
 }
 
 model MatchingRuleVersion {
+  historicalMatchingJobs HistoricalMatchingJob[]
   historicalRuns HistoricalMatchingRun[]
   organizationId String @db.Uuid
   ruleId String @db.Uuid
@@ -442,6 +445,8 @@ model MatchingRuleVersion {
 }
 
 model HistoricalMatchingRun {
+  jobId String? @unique(map: "HistoricalMatchingRun_job_key") @db.Uuid
+  job HistoricalMatchingJob? @relation(fields: [jobId], references: [id], onDelete: Cascade, map: "HistoricalMatchingRun_job_fkey")
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   ruleId String @db.Uuid
@@ -454,6 +459,39 @@ model HistoricalMatchingRun {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   ruleVersion MatchingRuleVersion @relation(fields: [organizationId, ruleId, version], references: [organizationId, ruleId, version], onDelete: Cascade, map: "HistoricalMatchingRun_rule_version_fkey")
   @@index([organizationId, ruleId, createdAt, id], map: "HistoricalMatchingRun_history_idx")
+}
+
+model HistoricalMatchingJob {
+  run HistoricalMatchingRun?
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  actorId String @db.Uuid
+  ruleId String @db.Uuid
+  version Int
+  sourceId String @db.Uuid
+  from DateTime @db.Date
+  through DateTime @db.Date
+  key String @db.Uuid
+  correlationId String @db.Uuid
+  observationIds String[] @db.Uuid
+  status String @default("QUEUED")
+  attempts Int @default(0)
+  availableAt DateTime @default(now()) @db.Timestamptz(3)
+  leaseUntil DateTime? @db.Timestamptz(3)
+  leaseToken String? @db.Uuid
+  evaluated Int?
+  matched Int?
+  inserted Int?
+  failureCode String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade, map: "HistoricalMatchingJob_actor_fkey")
+  ruleVersion MatchingRuleVersion @relation(fields: [organizationId, ruleId, version], references: [organizationId, ruleId, version], onDelete: Cascade, map: "HistoricalMatchingJob_version_fkey")
+  source MonitoringSource @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade, map: "HistoricalMatchingJob_source_fkey")
+
+  @@unique([organizationId, actorId, key], map: "HistoricalMatchingJob_request_key")
+  @@index([status, availableAt, leaseUntil], map: "HistoricalMatchingJob_dispatch_idx")
+  @@index([organizationId, actorId, ruleId, createdAt, id], map: "HistoricalMatchingJob_history_idx")
 }
 
 model MonitoringOutbox {

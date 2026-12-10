@@ -277,6 +277,17 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       .getByRole("button", { name: "اجراهای قدیمی‌تر" })
       .click();
     await expect(executionHistory.getByRole("listitem")).toHaveCount(21);
+    const queuedReplay = editor.getByRole("region", {
+      name: "بازپردازش تاریخچه",
+    });
+    await queuedReplay.getByLabel("از (UTC)").fill(day);
+    await queuedReplay.getByLabel("تا (UTC)").fill(day);
+    await queuedReplay
+      .getByRole("button", { name: "درخواست بازپردازش" })
+      .click();
+    await expect(
+      queuedReplay.getByRole("listitem").filter({ hasText: "در صف" }),
+    ).toBeVisible();
     const endpoint = (await reprocessed).url();
     await db.monitoringSource.update({
       where: { id: source.id },

@@ -89,3 +89,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-05/08 adds organization topics and source/connection-scoped match and archive filters. Next add authorized historical matching, then broader topic scopes and related ranking.
 
 - CORE-05 now persists bounded historical rule executions and reauthorizes history. Continue history pagination and durable asynchronous replay for larger approved workloads.
+
+- CORE-05 now queues bounded durable historical replay. Remaining execution work includes cancellation, retry controls, larger windows through resumable batches and native Redis/BullMQ acceptance.

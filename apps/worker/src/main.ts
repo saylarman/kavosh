@@ -12,6 +12,10 @@ import { Queue, Worker } from "bullmq";
 import { readRedisConnection } from "../../../packages/config/redis";
 import { Database } from "../../api/src/identity/database";
 import {
+  dispatchHistoricalMatchingJobs,
+  runHistoricalMatchingJob,
+} from "../../api/src/matching/historical-jobs";
+import {
   dispatchObservations,
   processObservation,
 } from "../../api/src/matching/pipeline";
@@ -40,6 +44,11 @@ const attempts = 5;
 const worker = new Worker(
   "kavosh",
   async (job) => {
+    if (job.name === "replay-historical-matching") {
+      const match = /^([0-9a-f-]{36})-([0-9]{1,10})$/u.exec(job.id ?? "");
+      if (!match) throw new Error("Invalid historical matching job");
+      return runHistoricalMatchingJob(db, match[1], Number(match[2]));
+    }
     if (
       job.name === "collect-telegram-media" ||
       job.name === "collect-provider-media"
@@ -114,6 +123,17 @@ function poll() {
   if (running) return;
   running = Promise.allSettled([
     pollInstagramCredentials(),
+    dispatchHistoricalMatchingJobs(db, (id, generation) =>
+      queue.add(
+        "replay-historical-matching",
+        {},
+        {
+          jobId: id + "-" + generation,
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      ),
+    ),
     dispatchStorageScans(db, (id, generation) =>
       queue.add(
         "scan-protected-storage",

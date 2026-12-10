@@ -5,6 +5,10 @@ import { createApp } from "../../dist/apps/api/src/app.js";
 import { issueToken } from "../../dist/apps/api/src/identity/credentials.js";
 import { Database } from "../../dist/apps/api/src/identity/database.js";
 import { processObservation } from "../../dist/apps/api/src/matching/pipeline.js";
+import {
+  dispatchHistoricalMatchingJobs,
+  runHistoricalMatchingJob,
+} from "../../dist/apps/api/src/matching/historical-jobs.js";
 import { ObservationWriter } from "../../dist/apps/api/src/monitoring/observation-writer.js";
 
 const database = process.env.KAVOSH_TEST_DATABASE_URL;
@@ -692,6 +696,125 @@ test(
         });
         assert.equal((await request(manager, path)).status, 403);
         assert.equal((await request(manager, secondPath)).status, 403);
+        assert.equal(
+          await db.collectionRun.count({ where: { organizationId: org.id } }),
+          0,
+        );
+      },
+    );
+    await suite.test(
+      "durable replay captures input and fences stale or revoked work",
+      async () => {
+        await db.socialConnection.update({
+          where: { id: connection.id },
+          data: {
+            state: "CONNECTED",
+            encryptedCredential: "synthetic-envelope",
+          },
+        });
+        const rule = await db.matchingRule.findFirstOrThrow({
+          where: { organizationId: org.id, name: "Synthetic historical rule" },
+        });
+        const path = "/saved-rules/" + rule.id + "/historical-jobs";
+        const input = {
+          expectedVersion: rule.currentVersion,
+          from: "2025-01-01",
+          through: "2025-01-01",
+          key: randomUUID(),
+        };
+        assert.equal((await request(member, path, "POST", input)).status, 403);
+        assert.equal((await request(outsider, path)).status, 403);
+        const pending = await request(manager, path, "POST", input);
+        assert.equal(pending.status, 201);
+        const job = await pending.json();
+        assert.equal(job.status, "QUEUED");
+        assert.equal(
+          (await (await request(manager, path, "POST", input)).json()).id,
+          job.id,
+        );
+        const dispatched = [];
+        await dispatchHistoricalMatchingJobs(db, (id, generation) =>
+          dispatched.push([id, generation]),
+        );
+        assert.ok(
+          dispatched.some(
+            ([id, generation]) => id === job.id && generation === 0,
+          ),
+        );
+        await runHistoricalMatchingJob(db, job.id, 0);
+        await runHistoricalMatchingJob(db, job.id, 0);
+        const completed = await db.historicalMatchingJob.findUniqueOrThrow({
+          where: { id: job.id },
+        });
+        assert.equal(completed.status, "SUCCEEDED");
+        assert.equal(completed.inserted, 101);
+        assert.equal(
+          await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
+          1,
+        );
+        assert.equal(
+          (await (await request(manager, path)).json())[0].id,
+          job.id,
+        );
+
+        for (const resource of ["source", "connection"]) {
+          const reply = await request(manager, path, "POST", {
+            ...input,
+            key: randomUUID(),
+          });
+          assert.equal(reply.status, 201);
+          const next = await reply.json();
+          if (resource === "source")
+            await db.monitoringSource.update({
+              where: { id: target.id },
+              data: { accessState: "UNVERIFIED" },
+            });
+          else
+            await db.socialConnection.update({
+              where: { id: connection.id },
+              data: { state: "DISCONNECTED", encryptedCredential: null },
+            });
+          assert.equal((await request(manager, path)).status, 403);
+          await runHistoricalMatchingJob(db, next.id, 0);
+          const denied = await db.historicalMatchingJob.findUniqueOrThrow({
+            where: { id: next.id },
+          });
+          assert.equal(denied.status, "FAILED");
+          assert.equal(denied.failureCode, "ACCESS_REVOKED");
+          assert.equal(
+            await db.historicalMatchingRun.count({ where: { jobId: next.id } }),
+            0,
+          );
+          if (resource === "source")
+            await db.monitoringSource.update({
+              where: { id: target.id },
+              data: { accessState: "AUTHORIZED" },
+            });
+          else
+            await db.socialConnection.update({
+              where: { id: connection.id },
+              data: {
+                state: "CONNECTED",
+                encryptedCredential: "synthetic-envelope",
+              },
+            });
+        }
+        const stale = await (
+          await request(manager, path, "POST", { ...input, key: randomUUID() })
+        ).json();
+        await db.matchingRule.update({
+          where: { id: rule.id },
+          data: { currentVersion: { increment: 1 } },
+        });
+        await runHistoricalMatchingJob(db, stale.id, 0);
+        assert.equal(
+          (
+            await db.historicalMatchingJob.findUniqueOrThrow({
+              where: { id: stale.id },
+            })
+          ).failureCode,
+          "RULE_CHANGED",
+        );
         assert.equal(
           await db.collectionRun.count({ where: { organizationId: org.id } }),
           0,

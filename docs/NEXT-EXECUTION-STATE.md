@@ -125,3 +125,5 @@ Bounded historical matching passed 78 isolated integration tests and a targeted 
 Migration 061 records completed bounded historical runs with their immutable rule version, dates and counts. API history uses the same current rule edit scope and source and connection gates as execution. Next add cursor paging for history beyond the first 20 records, then durable asynchronous processing for larger authorized windows.
 
 Historical execution history now pages by creation time and run ID with an ACL check on every page. Next implement bounded durable historical replay over the existing BullMQ dispatcher.
+
+Durable historical replay migration 062 passed 79 isolated integration tests and targeted Edge submission. Next add actor-controlled queued/running cancellation and structured retry controls, then larger multi-batch processing. Native Redis/BullMQ and PostgreSQL runtime acceptance remain open.

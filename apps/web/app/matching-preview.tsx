@@ -1,4 +1,6 @@
 "use client";
+
+import { HistoricalMatchingJobs } from "./historical-matching-jobs";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
@@ -174,10 +176,12 @@ const words = {
 
 function HistoricalMatching({
   base,
+  organizationId,
   rule,
   language,
 }: {
   base: string;
+  organizationId: string;
   rule: History;
   language: keyof typeof words;
 }) {
@@ -412,6 +416,13 @@ function HistoricalMatching({
           </button>
         )}
       </section>
+      <HistoricalMatchingJobs
+        organizationId={organizationId}
+        ruleId={rule.id}
+        expectedVersion={rule.currentVersion}
+        language={language}
+        onFinished={reloadHistory}
+      />
     </>
   );
 }
@@ -833,6 +844,7 @@ export function MatchingPreview({
             (history.visibility === "ORGANIZATION" ||
               history.visibility === "TEAM") && (
               <HistoricalMatching
+                organizationId={organizationId}
                 key={history.id + ":" + history.currentVersion}
                 base={base}
                 rule={history}

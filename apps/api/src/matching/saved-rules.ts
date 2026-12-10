@@ -40,6 +40,11 @@ import {
   teamRulePublisher,
 } from "./scope";
 import { matchContent, parseRule } from "./rules";
+import {
+  enqueueHistoricalMatchingJob,
+  historicalMatchingJobRuleScope,
+  historicalMatchingJobView,
+} from "./historical-jobs";
 
 class TopicInput {
   @IsString()
@@ -87,6 +92,11 @@ class HistoricalInput {
   @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}$/u)
   through!: string;
+}
+
+class HistoricalJobInput extends HistoricalInput {
+  @IsUUID()
+  key!: string;
 }
 
 function historicalDay(value: string) {
@@ -370,6 +380,67 @@ export class SavedRulesController {
       );
       return next[0];
     });
+  }
+
+  @Get(":id/historical-jobs")
+  @Header("Cache-Control", "no-store")
+  async historicalJobs(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId: actorId } = await this.access.authenticate(request);
+    const scope = historicalMatchingJobRuleScope(organizationId, actorId, id);
+    return this.db.$transaction(
+      async (tx) => {
+        if (
+          !(await tx.matchingRule.findFirst({
+            where: scope,
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+        return tx.historicalMatchingJob.findMany({
+          where: {
+            organizationId,
+            actorId,
+            ruleId: id,
+            ruleVersion: { rule: scope },
+          },
+          select: historicalMatchingJobView,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 20,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  @Post(":id/historical-jobs")
+  @Header("Cache-Control", "no-store")
+  async enqueueHistorical(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) ruleId: string,
+    @Body() input: HistoricalJobInput,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId: actorId } = await this.access.authenticate(request);
+    const from = historicalDay(input.from);
+    const through = historicalDay(input.through);
+    return this.mutate((tx) =>
+      enqueueHistoricalMatchingJob(tx, {
+        organizationId,
+        actorId,
+        ruleId,
+        from,
+        through,
+        expectedVersion: input.expectedVersion,
+        key: input.key,
+        correlationId: String(response.getHeader("x-correlation-id")),
+      }),
+    );
   }
 
   @Get(":id/historical")
