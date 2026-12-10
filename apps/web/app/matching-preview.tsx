@@ -8,8 +8,9 @@ type SavedRule = {
   name: string;
   active: boolean;
   currentVersion: number;
-  visibility: "PERSONAL" | "ORGANIZATION";
+  visibility: "PERSONAL" | "ORGANIZATION" | "TEAM";
   sourceId: string | null;
+  teamId: string | null;
 };
 type History = SavedRule & {
   editable: boolean;
@@ -24,6 +25,9 @@ const words = {
       "قاعده را روی متن خودتان امتحان کنید. فقط نام و ساختار قاعده ذخیره می‌شوند.",
     personal: "شخصی",
     shared: "سازمانی",
+    team: "تیمی",
+    teamLabel: "تیم قاعده",
+    chooseTeam: "انتخاب تیم",
     rules: "قواعد ذخیره‌شده",
     version: "نسخه",
     active: "فعال",
@@ -46,7 +50,7 @@ const words = {
     notMatched: "انطباقی پیدا نشد.",
     excerpts: "عبارت‌های منطبق",
     visibility: "دامنهٔ قاعدهٔ جدید",
-    source: "منبع قاعدهٔ سازمانی",
+    source: "منبع قاعدهٔ مشترک",
     choose: "انتخاب منبع",
     scoped:
       "قاعده و نتیجهٔ آن فقط برای اعضایی نمایش داده می‌شود که به منبع و اتصال دسترسی دارند.",
@@ -70,6 +74,9 @@ const words = {
     intro: "Try a rule on your own text. Test text is discarded.",
     personal: "Personal",
     shared: "Organization",
+    team: "Team",
+    teamLabel: "Rule team",
+    chooseTeam: "Select a team",
     rules: "Saved rules",
     version: "Version",
     active: "Active",
@@ -92,7 +99,7 @@ const words = {
     notMatched: "No match found.",
     excerpts: "Matched terms",
     visibility: "New rule visibility",
-    source: "Source for organization rule",
+    source: "Source for shared rule",
     choose: "Select a source",
     scoped:
       "Only members with access to the source and its connection can view this rule and its matches.",
@@ -117,9 +124,11 @@ const words = {
 export function MatchingPreview({
   organizationId,
   canManage,
+  managedTeams,
 }: {
   organizationId: string;
   canManage: boolean;
+  managedTeams: { id: string; name: string }[];
 }) {
   const [result, setResult] = useState<Preview>();
   const [language, setLanguage] = useState<"fa" | "en">("fa");
@@ -128,15 +137,26 @@ export function MatchingPreview({
   const [rulesStatus, setRulesStatus] = useState<
     "loading" | "ready" | "rulesError" | "forbidden"
   >("loading");
-  const [visibility, setVisibility] = useState<"PERSONAL" | "ORGANIZATION">(
-    "PERSONAL",
-  );
+  const [visibility, setVisibility] = useState<
+    "PERSONAL" | "ORGANIZATION" | "TEAM"
+  >("PERSONAL");
   const [sources, setSources] =
     useState<{ id: string; identifier: string }[]>();
   const [sourceError, setSourceError] = useState<
     "sourcesError" | "forbidden"
   >();
   const [sourceId, setSourceId] = useState("");
+  const [teamId, setTeamId] = useState("");
+  const publishingShared =
+    (visibility === "ORGANIZATION" && canManage) ||
+    (visibility === "TEAM" && managedTeams.length > 0);
+  const readyToSave =
+    visibility === "PERSONAL" ||
+    (publishingShared &&
+      !!sourceId &&
+      (visibility !== "TEAM" ||
+        managedTeams.some((team) => team.id === teamId)));
+
   const [pending, setPending] = useState(false);
   const [rules, setRules] = useState<SavedRule[]>([]);
   const [history, setHistory] = useState<History>();
@@ -167,7 +187,7 @@ export function MatchingPreview({
     return () => controller.abort();
   }, [base, revision]);
   useEffect(() => {
-    if (!canManage || visibility !== "ORGANIZATION") return;
+    if (!publishingShared) return;
     const controller = new AbortController();
     const options = { signal: controller.signal, cache: "no-store" as const };
     async function load() {
@@ -214,7 +234,7 @@ export function MatchingPreview({
     }
     void load();
     return () => controller.abort();
-  }, [base, canManage, visibility]);
+  }, [base, publishingShared, visibility]);
 
   async function loadHistory(id: string) {
     setHistory(undefined);
@@ -295,12 +315,7 @@ export function MatchingPreview({
           return;
         }
         if (action === "version" && !history?.editable) return;
-        if (
-          action === "save" &&
-          visibility === "ORGANIZATION" &&
-          (!canManage || !sourceId)
-        )
-          return;
+        if (action === "save" && !readyToSave) return;
         const path =
           base +
           "/saved-rules" +
@@ -316,8 +331,12 @@ export function MatchingPreview({
                   expectedVersion: history?.currentVersion,
                   active: values.get("active") === "on",
                 }
-              : visibility === "ORGANIZATION"
-                ? { visibility, sourceId }
+              : visibility !== "PERSONAL"
+                ? {
+                    visibility,
+                    sourceId,
+                    ...(visibility === "TEAM" ? { teamId } : {}),
+                  }
                 : {}),
           }),
         });
@@ -391,8 +410,12 @@ export function MatchingPreview({
             <li key={rule.id}>
               <button type="button" onClick={() => void loadHistory(rule.id)}>
                 <bdi>{rule.name}</bdi> ·{" "}
-                {rule.visibility === "ORGANIZATION" ? t.shared : t.personal} ·{" "}
-                {t.version} {rule.currentVersion} ·{" "}
+                {rule.visibility === "TEAM"
+                  ? t.team
+                  : rule.visibility === "ORGANIZATION"
+                    ? t.shared
+                    : t.personal}{" "}
+                · {t.version} {rule.currentVersion} ·{" "}
                 {rule.active ? t.active : t.inactive}
               </button>
             </li>
@@ -449,28 +472,51 @@ export function MatchingPreview({
         <button type="submit" value="preview" disabled={pending}>
           {t.preview}
         </button>
-        {canManage && (
+        {(canManage || managedTeams.length > 0) && (
           <label>
             {t.visibility}
             <select
               value={visibility}
               onChange={(event) => {
+                const next = event.target.value;
                 setVisibility(
-                  event.target.value === "ORGANIZATION"
-                    ? "ORGANIZATION"
-                    : "PERSONAL",
+                  next === "TEAM"
+                    ? "TEAM"
+                    : next === "ORGANIZATION"
+                      ? "ORGANIZATION"
+                      : "PERSONAL",
                 );
+                setTeamId("");
                 setSources(undefined);
                 setSourceError(undefined);
                 setSourceId("");
               }}
             >
               <option value="PERSONAL">{t.personal}</option>
-              <option value="ORGANIZATION">{t.shared}</option>
+              {canManage && <option value="ORGANIZATION">{t.shared}</option>}
+              {managedTeams.length > 0 && (
+                <option value="TEAM">{t.team}</option>
+              )}
             </select>
           </label>
         )}
-        {canManage && visibility === "ORGANIZATION" && (
+        {publishingShared && visibility === "TEAM" && (
+          <label>
+            {t.teamLabel}
+            <select
+              value={teamId}
+              onChange={(event) => setTeamId(event.target.value)}
+            >
+              <option value="">{t.chooseTeam}</option>
+              {managedTeams.map((team) => (
+                <option key={team.id} value={team.id}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {publishingShared && (
           <>
             <p>{t.scoped}</p>
             {sourceError && <p role="alert">{t[sourceError]}</p>}
@@ -494,11 +540,7 @@ export function MatchingPreview({
             )}
           </>
         )}
-        <button
-          type="submit"
-          value="save"
-          disabled={pending || (visibility === "ORGANIZATION" && !sourceId)}
-        >
+        <button type="submit" value="save" disabled={pending || !readyToSave}>
           {t.save}
         </button>
         {history?.editable && (

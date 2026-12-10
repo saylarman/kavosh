@@ -7,7 +7,7 @@ type Match = {
   version: number;
   spans: { start: number; end: number }[];
   ruleVersion: {
-    rule: { name: string; visibility: "PERSONAL" | "ORGANIZATION" };
+    rule: { name: string; visibility: "PERSONAL" | "ORGANIZATION" | "TEAM" };
   };
   observation: { version: { text: string } };
 };
@@ -22,6 +22,7 @@ const labels = {
     empty: "نتیجهٔ قابل نمایش وجود ندارد.",
     version: "نسخه",
     shared: "سازمانی",
+    team: "تیمی",
     excerpts: "عبارت‌های منطبق در مشاهده",
   },
   en: {
@@ -33,6 +34,7 @@ const labels = {
     empty: "No matches are available.",
     version: "Version",
     shared: "Organization",
+    team: "Team",
     excerpts: "Matched terms in the observation",
   },
 };
@@ -112,6 +114,7 @@ export function ObservationMatches({
                 <bdi>{result.ruleVersion.rule.name}</bdi>
               </strong>{" "}
               · {t.version} {result.version}
+              {result.ruleVersion.rule.visibility === "TEAM" && " · " + t.team}
               {result.ruleVersion.rule.visibility === "ORGANIZATION" &&
                 " · " + t.shared}
               <p dir="auto">{result.observation.version.text}</p>

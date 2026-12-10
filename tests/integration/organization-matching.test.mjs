@@ -61,7 +61,11 @@ test(
           expiresAt: new Date(Date.now() + 120000),
         },
       });
-      return { id: user.id, cookie: "__Host-kavosh-session=" + token.value };
+      return {
+        id: user.id,
+        roleId: role.id,
+        cookie: "__Host-kavosh-session=" + token.value,
+      };
     }
     const manager = await actor(org.id, true);
     const member = await actor(org.id);
@@ -261,6 +265,164 @@ test(
         },
       }),
       3,
+    );
+    await suite.test(
+      "team matches require current membership, publisher authority and independent source access",
+      async () => {
+        const team = await db.team.create({
+          data: { organizationId: org.id, name: "Synthetic matching team" },
+        });
+        const unrelatedTeam = await db.team.create({
+          data: { organizationId: foreignOrg.id, name: team.name },
+        });
+        const bystander = await actor(org.id);
+        const teamPublisher = await actor(org.id);
+        for (const [memberActor, roleId] of [
+          [teamPublisher, manager.roleId],
+          [member, member.roleId],
+        ]) {
+          await db.teamMembership.create({
+            data: {
+              organizationId: org.id,
+              teamId: team.id,
+              userId: memberActor.id,
+              roleId,
+            },
+          });
+        }
+        const input = {
+          ...sharedInput,
+          visibility: "TEAM",
+          teamId: team.id,
+          name: "Synthetic team rule",
+        };
+        assert.equal(
+          (await request(manager, "/saved-rules", "POST", input)).status,
+          403,
+        );
+        assert.equal(
+          (await request(member, "/saved-rules", "POST", input)).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(teamPublisher, "/saved-rules", "POST", {
+              ...input,
+              teamId: unrelatedTeam.id,
+            })
+          ).status,
+          403,
+        );
+        const created = await request(
+          teamPublisher,
+          "/saved-rules",
+          "POST",
+          input,
+        );
+        assert.equal(created.status, 201);
+        const teamRule = await created.json();
+        assert.equal(teamRule.teamId, team.id);
+        const path = "/saved-rules/" + teamRule.id;
+        const update = {
+          name: teamRule.name,
+          active: true,
+          expectedVersion: 1,
+          rule: definition,
+        };
+        assert.equal(
+          (await request(member, path, "PATCH", update)).status,
+          403,
+        );
+        assert.equal(
+          (await request(teamPublisher, path, "PATCH", update)).status,
+          200,
+        );
+        assert.equal(
+          (await request(teamPublisher, path, "PATCH", update)).status,
+          409,
+        );
+        const history = await request(member, path + "/versions");
+        assert.deepEqual(
+          (await history.json()).versions.map(({ version }) => version),
+          [2, 1],
+        );
+        assert.equal(
+          (await request(bystander, path + "/versions")).status,
+          403,
+        );
+
+        const event = await write(target, "125");
+        await processObservation(db, event.id);
+        await processObservation(db, event.id);
+        assert.equal(
+          await db.observationMatch.count({ where: { ruleId: teamRule.id } }),
+          1,
+        );
+        const memberMatches = () =>
+          request(member, "/matches").then((response) => response.json());
+        assert.ok(
+          (await memberMatches()).some(({ ruleId }) => ruleId === teamRule.id),
+        );
+        assert.deepEqual(
+          await (await request(bystander, "/matches")).json(),
+          [],
+        );
+        for (const [model, id] of [
+          [db.socialConnection, connection.id],
+          [db.monitoringSource, target.id],
+        ]) {
+          await model.update({
+            where: { id },
+            data: { visibility: "PERSONAL" },
+          });
+          assert.equal((await request(member, path + "/versions")).status, 403);
+          assert.deepEqual(await memberMatches(), []);
+          await model.update({
+            where: { id },
+            data: { visibility: "ORGANIZATION" },
+          });
+        }
+        const membershipKey = (userId) => ({
+          organizationId_teamId_userId: {
+            organizationId: org.id,
+            teamId: team.id,
+            userId,
+          },
+        });
+        await db.teamMembership.delete({ where: membershipKey(member.id) });
+        assert.equal((await request(member, path + "/versions")).status, 403);
+        assert.deepEqual(await memberMatches(), []);
+
+        await db.teamMembership.update({
+          where: membershipKey(teamPublisher.id),
+          data: { roleId: member.roleId },
+        });
+        assert.equal(
+          (
+            await request(teamPublisher, path, "PATCH", {
+              ...update,
+              expectedVersion: 2,
+            })
+          ).status,
+          403,
+        );
+        const afterRoleRevocation = await write(target, "126");
+        await processObservation(db, afterRoleRevocation.id);
+        assert.equal(
+          await db.observationMatch.count({ where: { ruleId: teamRule.id } }),
+          1,
+        );
+        assert.equal(
+          await db.auditEvent.count({
+            where: {
+              organizationId: org.id,
+              objectType: "matchingRule",
+              objectId: teamRule.id,
+            },
+          }),
+          2,
+        );
+      },
     );
   },
 );

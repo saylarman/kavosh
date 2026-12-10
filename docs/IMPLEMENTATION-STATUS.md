@@ -149,3 +149,5 @@ Migration 054 adds authorized Instagram professional-account metadata and protec
 Migration 055 adds explicit schedule-owner offers and member consent for scheduled workload reports. The recipient owns a separate artifact and notice. Grant or schedule changes fence pending publication and invalidate access to affected artifacts. Ad hoc delegation and external delivery remain open.
 
 The next batch adds notification preferences for the four supported in-app kinds, source-bound organization matching rules, and reversible provider file quarantine. Full acceptance remains open across team/topic rules, past observations, expanded delivery, provider media retention, automatic quarantine and native/live execution.
+
+Migration 059 extends the source-bound matching rule and its version history to a selected team. Team rule creation and updates require current team membership, a suitable manager permission and independent source and connection access.

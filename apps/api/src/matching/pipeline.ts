@@ -14,7 +14,11 @@ import { SessionAccess } from "../identity/session-access";
 import { organizationMembership } from "../identity/organizations";
 import { matchContent, parseRule } from "./rules";
 import { queueAutomaticAnalysis } from "../intelligence/automatic";
-import { eligibleMatchingSource, readableMatchingRule } from "./scope";
+import {
+  eligibleMatchingSource,
+  readableMatchingRule,
+  teamRulePublisher,
+} from "./scope";
 
 export async function processObservation(db: Database, eventId: string) {
   await db.$transaction(
@@ -62,7 +66,10 @@ export async function processObservation(db: Database, eventId: string) {
             active: true,
             OR: [
               { visibility: "PERSONAL" },
-              { visibility: "ORGANIZATION", sourceId: source.id },
+              {
+                visibility: { in: ["ORGANIZATION", "TEAM"] },
+                sourceId: source.id,
+              },
             ],
           },
           select: {
@@ -70,6 +77,7 @@ export async function processObservation(db: Database, eventId: string) {
             ownerId: true,
             currentVersion: true,
             visibility: true,
+            teamId: true,
           },
           orderBy: { id: "asc" },
           take: 101,
@@ -86,6 +94,19 @@ export async function processObservation(db: Database, eventId: string) {
               },
               select: { userId: true },
             }))
+          )
+            continue;
+          if (
+            rule.visibility === "TEAM" &&
+            (!rule.teamId ||
+              !(await tx.team.findFirst({
+                where: {
+                  organizationId,
+                  id: rule.teamId,
+                  ...teamRulePublisher(rule.ownerId),
+                },
+                select: { id: true },
+              })))
           )
             continue;
           const scope = await tx.monitoringSource.findFirst({

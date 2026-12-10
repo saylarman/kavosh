@@ -253,6 +253,9 @@ export function Workspace({
             key={"matching-" + selected.organization.id}
             organizationId={selected.organization.id}
             canManage={canManage(selected.role)}
+            managedTeams={selected.teams
+              .filter(({ role }) => canManage(selected.role) || canManage(role))
+              .map(({ team }) => team)}
           />
           <MonitoringRegistry
             key={"registry-" + selected.organization.id}

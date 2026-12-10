@@ -37,6 +37,7 @@ model Organization {
 }
 
 model Team {
+  matchingRules MatchingRule[]
   assignedCases ReviewCase[]
   id             String           @id @default(uuid()) @db.Uuid
   organizationId String          @db.Uuid
@@ -394,6 +395,9 @@ model ContentObservation {
 }
 
 model MatchingRule {
+  teamId String? @db.Uuid
+  team Team? @relation(fields: [organizationId, teamId], references: [organizationId, id], onDelete: Cascade, map: "MatchingRule_team_fkey")
+  @@index([organizationId, teamId], map: "MatchingRule_team_idx")
   visibility String @default("PERSONAL")
   sourceId String? @db.Uuid
   source MonitoringSource? @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade, map: "MatchingRule_source_fkey")

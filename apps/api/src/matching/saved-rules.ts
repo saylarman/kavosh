@@ -35,6 +35,7 @@ import {
   editableMatchingRule,
   eligibleMatchingSource,
   readableMatchingRule,
+  teamRulePublisher,
 } from "./scope";
 import { matchContent, parseRule } from "./rules";
 
@@ -48,12 +49,16 @@ class RuleDefinition {
 }
 class NewRule extends RuleDefinition {
   @IsOptional()
-  @IsIn(["PERSONAL", "ORGANIZATION"])
-  visibility?: "PERSONAL" | "ORGANIZATION";
+  @IsIn(["PERSONAL", "ORGANIZATION", "TEAM"])
+  visibility?: "PERSONAL" | "ORGANIZATION" | "TEAM";
 
   @IsOptional()
   @IsUUID()
   sourceId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  teamId?: string;
 }
 class UpdateRule extends RuleDefinition {
   @IsBoolean()
@@ -70,6 +75,7 @@ const view = {
   currentVersion: true,
   visibility: true,
   sourceId: true,
+  teamId: true,
 } as const;
 
 @Controller("organizations/:organizationId/saved-rules")
@@ -135,17 +141,31 @@ export class SavedRulesController {
     return this.mutate(async (tx) => {
       await this.requireMember(tx, organizationId, userId);
       const visibility = input.visibility ?? "PERSONAL";
-      if ((visibility === "ORGANIZATION") !== Boolean(input.sourceId))
-        throw new BadRequestException("Organization rules require a source");
-      if (visibility === "ORGANIZATION") {
-        const [manager, source] = await Promise.all([
-          tx.membership.findFirst({
-            where: {
-              organizationId,
-              ...organizationMembership(userId, "workspace.manage"),
-            },
-            select: { userId: true },
-          }),
+      if (
+        (visibility !== "PERSONAL") !== Boolean(input.sourceId) ||
+        (visibility === "TEAM") !== Boolean(input.teamId)
+      )
+        throw new BadRequestException(
+          "The selected visibility requires a matching source and team scope",
+        );
+      if (visibility !== "PERSONAL") {
+        const [publisher, source] = await Promise.all([
+          visibility === "TEAM"
+            ? tx.team.findFirst({
+                where: {
+                  organizationId,
+                  id: input.teamId,
+                  ...teamRulePublisher(userId),
+                },
+                select: { id: true },
+              })
+            : tx.membership.findFirst({
+                where: {
+                  organizationId,
+                  ...organizationMembership(userId, "workspace.manage"),
+                },
+                select: { userId: true },
+              }),
           tx.monitoringSource.findFirst({
             where: {
               ...eligibleMatchingSource(organizationId, userId),
@@ -154,7 +174,7 @@ export class SavedRulesController {
             select: { id: true },
           }),
         ]);
-        if (!manager || !source) throw new ForbiddenException();
+        if (!publisher || !source) throw new ForbiddenException();
       }
       const record = await tx.matchingRule.create({
         data: {
@@ -163,6 +183,7 @@ export class SavedRulesController {
           name: input.name.trim(),
           visibility,
           sourceId: input.sourceId ?? null,
+          teamId: input.teamId ?? null,
         },
         select: view,
       });

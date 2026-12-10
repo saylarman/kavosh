@@ -22,6 +22,19 @@ export function personalRuleOwnedBy(userId: string) {
   return { ownerId: userId, visibility: "PERSONAL" };
 }
 
+export function teamRulePublisher(userId: string): Prisma.TeamWhereInput {
+  const role = { permissions: { some: { permissionKey: "workspace.manage" } } };
+  return {
+    members: {
+      some: {
+        userId,
+        membership: { user: { disabledAt: null, verifiedAt: { not: null } } },
+        OR: [{ role }, { membership: { role } }],
+      },
+    },
+  };
+}
+
 export function readableMatchingRule(
   organizationId: string,
   userId: string,
@@ -37,6 +50,11 @@ export function readableMatchingRule(
       personalRuleOwnedBy(userId),
       {
         visibility: "ORGANIZATION",
+        source: eligibleMatchingSource(organizationId, userId),
+      },
+      {
+        visibility: "TEAM",
+        team: { members: { some: { userId } } },
         source: eligibleMatchingSource(organizationId, userId),
       },
     ],
@@ -59,6 +77,11 @@ export function editableMatchingRule(
             some: organizationMembership(userId, "workspace.manage"),
           },
         },
+        source: eligibleMatchingSource(organizationId, userId),
+      },
+      {
+        visibility: "TEAM",
+        team: teamRulePublisher(userId),
         source: eligibleMatchingSource(organizationId, userId),
       },
     ],

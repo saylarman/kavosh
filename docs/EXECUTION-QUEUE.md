@@ -83,3 +83,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - FC-02 adds accepted schedule-level delegation with recipient-specific artifacts. Continue notification preferences, broader report catalogs, lifecycle and approved delivery.
 
 - FC-01, CORE-03 and CORE-05 now have provider-file quarantine and source-bound organization rule slices in verification. Continue team rule authorization, topic associations, historical matching, broader lifecycle and repair. FC-02 includes an in-app preference slice. Continue per-channel delivery policy, durable retries and authorized destinations.
+
+- CORE-05 extends shared matching to selected teams. Topic associations and authorized historical matching remain dependency-ready. CORE-07 ranking trends can reuse private ranking evaluations.
