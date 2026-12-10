@@ -34,6 +34,8 @@ const review = {
   },
 };
 const integrationEvidence = {
+  "KAV-07-006":
+    "Controlled personal and organization matching consumes existing observations and creates no collection runs or observations",
   "KAV-07-001":
     "Organization-shared rule versions, authorized source binding, member projections and replay-safe matching in isolated integration",
   "KAV-12-007":
@@ -78,6 +80,8 @@ const integrationEvidence = {
     "Isolated regression covers workload exports and case evidence after access revocation",
 };
 const domainReview = {
+  "KAV-07-006":
+    "Matching reads persisted observations and writes match evidence without collecting additional data. The organization matching regression verifies observation counts and zero collection runs.",
   "KAV-03-009":
     "Original gate: no tokens in localStorage. Repository source inspection found no localStorage-backed application tokens, and the authenticated Edge session assertion checks both properties.",
   "KAV-12-005":

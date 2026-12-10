@@ -11,7 +11,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | 02 | 10 | 1 / 6 / 3 / 0 / 0 (10.00%) | 1 / 6 / 3 / 0 / 0 (10.00%) | 0 / 1 / 7 / 1 / 1 (0.00%) | 0 / 0 / 2 / 7 / 1 (0.00%) |
 | 03 | 10 | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 1 / 9 / 0 / 0 (0.00%) | 0 / 0 / 3 / 7 / 0 (0.00%) |
 | 04 | 17 | 0 / 14 / 3 / 0 / 0 (0.00%) | 0 / 13 / 4 / 0 / 0 (0.00%) | 0 / 2 / 15 / 0 / 0 (0.00%) | 0 / 0 / 7 / 10 / 0 (0.00%) |
-| 05 | 8 | 0 / 6 / 2 / 0 / 0 (0.00%) | 0 / 6 / 2 / 0 / 0 (0.00%) | 0 / 1 / 7 / 0 / 0 (0.00%) | 0 / 0 / 2 / 6 / 0 (0.00%) |
+| 05 | 8 | 1 / 6 / 1 / 0 / 0 (12.50%) | 1 / 6 / 1 / 0 / 0 (12.50%) | 0 / 2 / 6 / 0 / 0 (0.00%) | 0 / 0 / 2 / 6 / 0 (0.00%) |
 | 06 | 8 | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 2 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 4 / 0 (0.00%) |
 | 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 1 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
 | 08 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 3 / 9 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
@@ -20,7 +20,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | 11 | 9 | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
 | 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
 | All | 58 | 1 / 4 / 53 / 0 / 0 (1.72%) | 1 / 3 / 54 / 0 / 0 (1.72%) | 0 / 0 / 57 / 0 / 1 (0.00%) | 0 / 0 / 57 / 0 / 1 (0.00%) |
-| Overall | 189 | 7 / 89 / 93 / 0 / 0 (3.70%) | 6 / 86 / 97 / 0 / 0 (3.17%) | 0 / 21 / 162 / 1 / 5 (0.00%) | 0 / 0 / 114 / 70 / 5 (0.00%) |
+| Overall | 189 | 8 / 89 / 92 / 0 / 0 (4.23%) | 7 / 86 / 96 / 0 / 0 (3.70%) | 0 / 22 / 161 / 1 / 5 (0.00%) | 0 / 0 / 114 / 70 / 5 (0.00%) |
 
 ## Explicit PASS evidence
 
@@ -29,11 +29,13 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-02-004 — ARCHITECTURE.md records assumptions and unresolved infrastructure.
 - KAV-02-005 — Git ancestry from baseline 0da1fde to application checkpoints.
 - KAV-04-007 — PROVIDER-CAPABILITIES.md and ACCEPTANCE.md distinguish official Telegram and Instagram prerequisites, adapter limits and unavailable live evidence.
+- KAV-07-006 — Implementation and verification only. Matching reads persisted observations and writes match evidence without collecting additional data. The organization matching regression verifies observation counts and zero collection runs.
 - KAV-03-009 — Implementation and verification only. Original gate: no tokens in localStorage. Repository source inspection found no localStorage-backed application tokens, and the authenticated Edge session assertion checks both properties.
 - KAV-12-005 — Implementation and verification only. Original gate: recurring workload schedules, XLSX/PDF, Persian RTL, history, expiring private grants, export audit, and formula safety. Migrations 028/031/033; workload execution integration, PDF Edge download, and XLSX structure/formula tests.
 
 ## Explicit PARTIAL integration evidence
 
+- KAV-07-006 — Controlled personal and organization matching consumes existing observations and creates no collection runs or observations.
 - KAV-07-001 — Organization-shared rule versions, authorized source binding, member projections and replay-safe matching in isolated integration.
 - KAV-12-007 — Controlled in-app event suppression and versioned self preferences verified across four notice kinds with default-on behavior and tenant isolation.
 - KAV-03-009 — Authenticated Edge observed an HttpOnly session cookie and verified the current token was absent from local storage.
