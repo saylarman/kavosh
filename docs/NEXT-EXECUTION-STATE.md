@@ -139,3 +139,5 @@ After local commit 0663f59, automatic review blocked the proposed publication of
 Topic statistics are implemented in the existing workspace. The next backend slice is audience-compatible personal/team rule bindings with tenant and ownership fences in persistence; keep archive facets and ranking on the same live ACL boundary.
 
 The owner-authorized 46 commits through 2943415eb55faad852f513fbff03b7f33ce90694 were pushed to master and verified at the same remote SHA with 0 ahead/behind. Migration 066 adds owner/team-compatible topic bindings and versioned association history. Next wire authorized bounded frequency analysis.
+
+Bounded topic frequency is verified after c0cd76d, which GitHub confirmed. Next ship UTC day/week/month trend buckets with missing metric coverage preserved.

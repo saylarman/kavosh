@@ -348,7 +348,7 @@ test(
         externalId,
         observationKey: "organization-matching-" + externalId,
         observedAt: new Date(),
-        text: "Synthetic fixture",
+        text: "Synthetic fixture fixture #کاوش #كاوش",
       });
       return db.monitoringOutbox.findUniqueOrThrow({
         where: {
@@ -378,6 +378,27 @@ test(
     const topicArchive = "/content?topicId=" + topic.id;
     const orgTopicPath = topicPath + "/" + topic.id;
     const statsPath = orgTopicPath + "/statistics";
+    const frequencyPath = orgTopicPath + "/frequency";
+    const frequency = await (
+      await request(member, frequencyPath + "?days=7&network=INSTAGRAM")
+    ).json();
+    assert.equal(frequency.observations, 1);
+    assert.deepEqual(frequency.hashtags, [
+      { term: "#کاوش", occurrences: 2, observations: 1, sources: 1 },
+    ]);
+    assert.equal(
+      frequency.keywords.find(({ term }) => term === "fixture").occurrences,
+      2,
+    );
+    assert.equal((await request(outsider, frequencyPath)).status, 403);
+    assert.equal(
+      (
+        await (
+          await request(member, frequencyPath + "?network=TELEGRAM")
+        ).json()
+      ).observations,
+      0,
+    );
     assert.deepEqual(await (await request(member, statsPath)).json(), {
       matchedObservations: 1,
       matchedSources: 1,
@@ -487,6 +508,10 @@ test(
       assert.deepEqual(await (await request(member, "/matches")).json(), []);
       assert.deepEqual(await (await request(member, topicMatches)).json(), []);
       assert.deepEqual(await (await request(member, topicArchive)).json(), []);
+      assert.equal(
+        (await (await request(member, frequencyPath)).json()).observations,
+        0,
+      );
       assert.deepEqual(await (await request(member, statsPath)).json(), {
         matchedObservations: 0,
         matchedSources: 0,

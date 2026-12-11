@@ -1,0 +1,20 @@
+# Product feature status
+
+Release status is NOT READY. Controlled tests on Windows and PGlite do not satisfy native PostgreSQL, Redis/BullMQ or authorized live-provider acceptance. The requirement matrix retains all 189 original IDs and their individual disposition.
+
+| Capability | Backend and authorization | Frontend | Integration and verification | Remaining / evidence |
+|---|---|---|---|---|
+| Foundation and native development | Native tooling and project baselines | Application entry | Controlled boot/build checks | Native dependency runtime; KAV-00–02 |
+| Identity and organization | Sessions, MFA, audit, member and team scopes | Bilingual organization and account workflows | Controlled authorization and browser checks | Remaining identity and runtime cases; KAV-03, KAV-17 |
+| Social connections | Official Telegram and Instagram adapter slices, rotation and current ACL | Connection and health controls | Controlled transports | Live provider qualification and remaining provider scope; KAV-04 |
+| Sources and schedules | Scoped sources, metadata and incremental collection | Source profiles, schedules, cursor recovery | Controlled provider and queue integration | Native dispatch and provider coverage; KAV-05, KAV-06 |
+| Protected media and retention | Protected grants, media provenance, quarantine and lifecycle slices | Protected preview, storage administration | Controlled access and revocation tests | Broader retention, providers and native reconciliation; KAV-06, KAV-08, KAV-13 |
+| Topics and matching | Scoped topics, compatible rule associations, immutable versions and bounded replay | Bilingual management, history and historical controls | Controlled ACL and version regressions | Wider topic archive filters, ranking, quota and replay beyond 1,000; KAV-07 |
+| Topic statistics and intelligence | Source/connection-filtered counts and bounded normalized frequencies | Statistics and frequency tables | Controlled frequency and revocation fixtures | Exact phrase frequencies, trends, interventions, topic AI, ranking and recommendations; KAV-07, KAV-10 |
+| Archive and search | Current ACL, content history and saved filters | Bilingual archive and source history | Controlled cursor and archive projection tests | Wider topic facets, exports and runtime; KAV-08, KAV-09 |
+| AI and ranking | Budgeted controlled Claude, deterministic results and ranking history | Evaluation comparisons and trends | Controlled provider and authorization tests | Live AI and topic ranking scope; KAV-10 |
+| Collaborative review | Case and task ACL, assignment, protected evidence | Persian-first review board | Controlled integration and Edge | Remaining review and native acceptance; KAV-11 |
+| Dashboard, reports and notifications | Authorized counts, scheduled recipient-specific exports and in-app notices | Dashboards, reports and notification preferences | Controlled export and browser workflow | More catalogs, external delivery and reporting drill-downs; KAV-12 |
+| Operations and release | Security, storage recovery, release controls | Operations and storage workflows | Controlled application verification | Native services, live availability and release gates; KAV-13 and cross-cutting |
+
+See [requirement traceability](REQUIREMENTS-TRACEABILITY.md), [test evidence](TEST-EVIDENCE.md) and [the execution queue](EXECUTION-QUEUE.md) for precise obligations, tests and remaining work.

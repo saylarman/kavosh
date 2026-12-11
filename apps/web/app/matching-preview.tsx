@@ -1,5 +1,7 @@
 "use client";
 
+import { TopicFrequencyPanel } from "./topic-frequency-panel";
+
 import { HistoricalMatchingJobs } from "./historical-matching-jobs";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
@@ -1113,6 +1115,17 @@ export function MatchingPreview({
                       "/" +
                       encodeURIComponent(row.id) +
                       "/statistics"
+                    }
+                    language={language}
+                  />
+                )}
+                {row.status === "ACTIVE" && statisticsTopic === row.id && (
+                  <TopicFrequencyPanel
+                    endpoint={
+                      topicsPath +
+                      "/" +
+                      encodeURIComponent(row.id) +
+                      "/frequency"
                     }
                     language={language}
                   />

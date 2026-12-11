@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   ForbiddenException,
   Get,
@@ -7,6 +8,8 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  PayloadTooLargeException,
+  Query,
   Req,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
@@ -14,6 +17,58 @@ import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { eligibleMatchingSource, readableMatchingRule } from "./scope";
+import {
+  topicFrequency,
+  topicFrequencyObservationLimit,
+} from "./topic-frequency";
+
+async function authorizedTopicMatches(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+  topicId: string,
+  ruleId?: string,
+): Promise<Prisma.ContentObservationWhereInput> {
+  const membership = await tx.membership.findFirst({
+    where: {
+      organizationId,
+      userId,
+      user: { disabledAt: null, verifiedAt: { not: null } },
+    },
+    select: { userId: true },
+  });
+  if (!membership) throw new ForbiddenException();
+  const topic = await tx.matchingTopic.findFirst({
+    where: {
+      id: topicId,
+      organizationId,
+      status: "ACTIVE",
+      OR: [
+        { visibility: "ORGANIZATION" },
+        { visibility: "PERSONAL", ownerId: userId },
+        { visibility: "TEAM", team: { members: { some: { userId } } } },
+      ],
+    },
+    select: { id: true },
+  });
+  if (!topic) throw new NotFoundException();
+  return {
+    organizationId,
+    matches: {
+      some: {
+        ruleVersion: {
+          topicId,
+          rule: {
+            ...readableMatchingRule(organizationId, userId),
+            active: true,
+            topicId,
+            ...(ruleId ? { id: ruleId } : {}),
+          },
+        },
+      },
+    },
+  };
+}
 
 @Controller("organizations/:organizationId/saved-rules/topics")
 export class TopicStatisticsController {
@@ -21,6 +76,90 @@ export class TopicStatisticsController {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
+
+  @Get(":topicId/frequency")
+  @Header("Cache-Control", "no-store")
+  async frequency(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("topicId", ParseUUIDPipe) topicId: string,
+    @Query("days") days: string | undefined,
+    @Query("network") network: string | undefined,
+    @Query("source", new ParseUUIDPipe({ optional: true }))
+    sourceId: string | undefined,
+    @Query("rule", new ParseUUIDPipe({ optional: true }))
+    ruleId: string | undefined,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    if (
+      (days !== undefined && !["7", "30", "90"].includes(days)) ||
+      (network !== undefined && !["TELEGRAM", "INSTAGRAM"].includes(network))
+    )
+      throw new BadRequestException(
+        "Invalid topic frequency window or network",
+      );
+    const through = new Date();
+    const from = new Date(through.getTime() - Number(days ?? 30) * 86_400_000);
+    return this.db.$transaction(
+      async (tx) => {
+        const matched = await authorizedTopicMatches(
+          tx,
+          organizationId,
+          userId,
+          topicId,
+          ruleId,
+        );
+        const source = {
+          ...eligibleMatchingSource(organizationId, userId),
+          ...(sourceId ? { id: sourceId } : {}),
+          ...(network ? { provider: network } : {}),
+        };
+        const rows = await tx.contentObservation.findMany({
+          where: {
+            ...matched,
+            observedAt: { gte: from, lt: through },
+            version: { content: { source } },
+          },
+          select: {
+            id: true,
+            version: {
+              select: { text: true, content: { select: { sourceId: true } } },
+            },
+          },
+          orderBy: [{ observedAt: "desc" }, { id: "desc" }],
+          take: topicFrequencyObservationLimit + 1,
+        });
+        if (
+          rows.length > topicFrequencyObservationLimit ||
+          rows.reduce((total, row) => total + row.version.text.length, 0) >
+            2_000_000
+        )
+          throw new PayloadTooLargeException(
+            "Choose a smaller topic frequency window",
+          );
+        try {
+          return {
+            from,
+            through,
+            ...topicFrequency(
+              rows.map(({ id, version }) => ({
+                id,
+                text: version.text,
+                sourceId: version.content.sourceId,
+              })),
+            ),
+          };
+        } catch (error) {
+          if (error instanceof RangeError)
+            throw new PayloadTooLargeException(
+              "Topic frequency exceeded the text limit",
+            );
+          throw error;
+        }
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
 
   @Get(":topicId/statistics")
   @Header("Cache-Control", "no-store")
@@ -32,46 +171,13 @@ export class TopicStatisticsController {
     const { userId } = await this.access.authenticate(request);
     return this.db.$transaction(
       async (tx) => {
-        const membership = await tx.membership.findFirst({
-          where: {
-            organizationId,
-            userId,
-            user: { disabledAt: null, verifiedAt: { not: null } },
-          },
-          select: { userId: true },
-        });
-        if (!membership) throw new ForbiddenException();
-        const topic = await tx.matchingTopic.findFirst({
-          where: {
-            id: topicId,
-            organizationId,
-            status: "ACTIVE",
-            OR: [
-              { visibility: "ORGANIZATION" },
-              { visibility: "PERSONAL", ownerId: userId },
-              { visibility: "TEAM", team: { members: { some: { userId } } } },
-            ],
-          },
-          select: { id: true },
-        });
-        if (!topic) throw new NotFoundException();
-
-        const source = eligibleMatchingSource(organizationId, userId);
-        const matched: Prisma.ContentObservationWhereInput = {
+        const matched = await authorizedTopicMatches(
+          tx,
           organizationId,
-          matches: {
-            some: {
-              ruleVersion: {
-                topicId,
-                rule: {
-                  ...readableMatchingRule(organizationId, userId),
-                  active: true,
-                  topicId,
-                },
-              },
-            },
-          },
-        };
+          userId,
+          topicId,
+        );
+        const source = eligibleMatchingSource(organizationId, userId);
         const matchedObservations = await tx.contentObservation.count({
           where: { ...matched, version: { content: { source } } },
         });

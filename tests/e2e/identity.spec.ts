@@ -197,6 +197,9 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       .click();
     const topicStatistics = editor.getByRole("region", { name: "آمار موضوع" });
     await expect(
+      editor.getByRole("heading", { name: "فراوانی موضوع", exact: true }),
+    ).toBeVisible();
+    await expect(
       topicStatistics.getByText("مشاهده‌های منطبق", { exact: true }),
     ).toBeVisible();
     await expect(
