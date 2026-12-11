@@ -133,3 +133,7 @@ Migrations 063–064 implement cancellation, frozen-snapshot retries and resumab
 The 064 checkpoint verifies expired lease recovery in isolated PGlite and all 23 authenticated Edge scenarios. Next implement tenant-bound team and personal topic governance, preserving rule audience and independent source/connection access. Native queue acceptance stays open.
 
 The approved continuous implementation directive follows Revision 20. The initial local checkpoint was 5ae894c, with 44 unpublished commits. Read-only GitHub lookup completed without remote branch refs. A combined fetch/push request did not start because automatic review returned HTTP 404. Preserve local history and retry through the authorized review path.
+
+After local commit 0663f59, automatic review blocked the proposed publication of all 45 then-unpublished commits, citing the exact full-history payload approval requirement and potentially sensitive history. This was an approval rejection before command execution. Read-only GitHub lookup had returned no refs. No remote write was attempted.
+
+Topic statistics are implemented in the existing workspace. The next backend slice is audience-compatible personal/team rule bindings with tenant and ownership fences in persistence; keep archive facets and ranking on the same live ACL boundary.

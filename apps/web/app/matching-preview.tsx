@@ -198,6 +198,98 @@ const words = {
   },
 };
 
+function TopicStatistics({
+  path,
+  language,
+}: {
+  path: string;
+  language: "fa" | "en";
+}) {
+  const [values, setValues] = useState<{
+    matchedObservations: number;
+    matchedSources: number;
+  }>();
+  const [issue, setIssue] = useState<"absent" | "denied" | "error">();
+  const fa = language === "fa";
+  const title = fa ? "آمار موضوع" : "Topic statistics";
+  useEffect(() => {
+    const request = new AbortController();
+    const timer = setTimeout(() => {
+      request.abort();
+      setIssue("error");
+    }, 10_000);
+    void (async () => {
+      try {
+        const reply = await fetch(path, {
+          cache: "no-store",
+          signal: request.signal,
+        });
+        if (request.signal.aborted) return;
+        if (reply.status === 401 || reply.status === 403) {
+          setIssue("denied");
+          return;
+        }
+        if (reply.status === 404) {
+          setIssue("absent");
+          return;
+        }
+        if (!reply.ok) throw new Error();
+        const data = await reply.json();
+        if (!request.signal.aborted) setValues(data);
+      } catch {
+        if (!request.signal.aborted) setIssue("error");
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
+  }, [path]);
+  return (
+    <section aria-label={title}>
+      <h3>{title}</h3>
+      {issue === "absent" && (
+        <p role="status">
+          {fa
+            ? "موضوع دیگر در دسترس نیست."
+            : "This topic is no longer available."}
+        </p>
+      )}
+      {issue === "denied" && (
+        <p role="alert">
+          {fa
+            ? "دسترسی به آمار موضوع ندارید."
+            : "You cannot access these statistics."}
+        </p>
+      )}
+      {issue === "error" && (
+        <p role="alert">
+          {fa ? "دریافت آمار ممکن نشد." : "Could not load topic statistics."}
+        </p>
+      )}
+      {!values && !issue && (
+        <p role="status">
+          {fa ? "در حال دریافت آمار…" : "Loading topic statistics…"}
+        </p>
+      )}
+      {values && (
+        <dl>
+          <dt>{fa ? "مشاهده‌های منطبق" : "Matched observations"}</dt>
+          <dd>
+            {values.matchedObservations.toLocaleString(fa ? "fa-IR" : "en-GB")}
+          </dd>
+          <dt>{fa ? "منابع منطبق" : "Matched sources"}</dt>
+          <dd>
+            {values.matchedSources.toLocaleString(fa ? "fa-IR" : "en-GB")}
+          </dd>
+        </dl>
+      )}
+    </section>
+  );
+}
+
 function TopicAudit({
   path,
   language,
@@ -600,6 +692,7 @@ export function MatchingPreview({
     canManage ? "ORGANIZATION" : "PERSONAL",
   );
   const [editingTopic, setEditingTopic] = useState<string>();
+  const [statisticsTopic, setStatisticsTopic] = useState<string>();
   const topic = topics?.find(({ id }) => id === editingTopic);
   const [topicRevision, setTopicRevision] = useState(0);
   const [topicPending, setTopicPending] = useState(false);
@@ -968,6 +1061,31 @@ export function MatchingPreview({
           <ul>
             {topics?.map((row) => (
               <li key={row.id}>
+                {row.status === "ACTIVE" && (
+                  <button
+                    type="button"
+                    aria-expanded={statisticsTopic === row.id}
+                    onClick={() =>
+                      setStatisticsTopic((current) =>
+                        current === row.id ? undefined : row.id,
+                      )
+                    }
+                  >
+                    {language === "fa" ? "آمار موضوع" : "Topic statistics"}
+                  </button>
+                )}
+                {row.status === "ACTIVE" && statisticsTopic === row.id && (
+                  <TopicStatistics
+                    key={topicsPath + row.id}
+                    path={
+                      topicsPath +
+                      "/" +
+                      encodeURIComponent(row.id) +
+                      "/statistics"
+                    }
+                    language={language}
+                  />
+                )}
                 <bdi>{row.name}</bdi> ·{" "}
                 {row.visibility === "TEAM"
                   ? t.team

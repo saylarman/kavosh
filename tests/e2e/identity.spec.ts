@@ -193,6 +193,16 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await editor.getByRole("button", { name: "ایجاد موضوع" }).click();
     await expect(editor.getByText("موضوع ایجاد شد.")).toBeVisible();
     await editor
+      .getByRole("button", { name: "آمار موضوع", exact: true })
+      .click();
+    const topicStatistics = editor.getByRole("region", { name: "آمار موضوع" });
+    await expect(
+      topicStatistics.getByText("مشاهده‌های منطبق", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      topicStatistics.getByRole("definition").filter({ hasText: "۰" }),
+    ).toHaveCount(2);
+    await editor
       .getByRole("combobox", { name: "دامنهٔ قاعدهٔ جدید" })
       .selectOption("ORGANIZATION");
     await editor

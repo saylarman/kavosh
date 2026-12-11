@@ -32,6 +32,7 @@ import { ObservationWriter } from "./monitoring/observation-writer";
 import { ContentArchiveController } from "./monitoring/content-archive";
 import { ObservationMatchesController } from "./matching/pipeline";
 import { SavedRulesController } from "./matching/saved-rules";
+import { TopicStatisticsController } from "./matching/topic-statistics";
 import { RulePreviewController } from "./matching/preview";
 import { TelegramDeliveryController } from "./monitoring/telegram-delivery";
 import { CollectionController } from "./monitoring/collection";
@@ -113,6 +114,7 @@ class HealthController {
     CollectionController,
     RulePreviewController,
     SavedRulesController,
+    TopicStatisticsController,
     ObservationMatchesController,
     ContentArchiveController,
   ],

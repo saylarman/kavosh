@@ -34,6 +34,10 @@ const review = {
   },
 };
 const integrationEvidence = {
+  "KAV-07-003":
+    "Controlled versioned historical replay verifies lease recovery, revoked source and connection fences, cancellation and atomic publication",
+  "KAV-07-005":
+    "Controlled topic management and distinct topic statistics use current authorization; the Persian browser scenario exercises the persisted rule and topic workflow",
   "KAV-07-006":
     "Controlled personal and organization matching consumes existing observations and creates no collection runs or observations",
   "KAV-07-001":

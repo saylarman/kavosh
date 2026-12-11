@@ -327,6 +327,21 @@ test(
     const topicMatches = "/matches?topicId=" + topic.id;
     const topicArchive = "/content?topicId=" + topic.id;
     const orgTopicPath = topicPath + "/" + topic.id;
+    const statsPath = orgTopicPath + "/statistics";
+    assert.deepEqual(await (await request(member, statsPath)).json(), {
+      matchedObservations: 1,
+      matchedSources: 1,
+    });
+    assert.equal((await request(outsider, statsPath)).status, 403);
+    assert.equal(
+      (
+        await request(
+          manager,
+          topicPath + "/" + privateTopic.id + "/statistics",
+        )
+      ).status,
+      404,
+    );
     assert.equal(
       (
         await request(manager, orgTopicPath, "PATCH", {
@@ -337,6 +352,7 @@ test(
       200,
     );
     assert.deepEqual(await (await request(member, topicArchive)).json(), []);
+    assert.equal((await request(member, statsPath)).status, 404);
     assert.deepEqual(
       await (await request(member, "/matches?topicId=" + topic.id)).json(),
       [],
@@ -421,6 +437,10 @@ test(
       assert.deepEqual(await (await request(member, "/matches")).json(), []);
       assert.deepEqual(await (await request(member, topicMatches)).json(), []);
       assert.deepEqual(await (await request(member, topicArchive)).json(), []);
+      assert.deepEqual(await (await request(member, statsPath)).json(), {
+        matchedObservations: 0,
+        matchedSources: 0,
+      });
       await model.update({
         where: { id },
         data: { visibility: "ORGANIZATION" },
@@ -500,6 +520,12 @@ test(
         );
         assert.equal(teamTopicResponse.status, 201);
         const teamTopic = await teamTopicResponse.json();
+        const teamStats = topicPath + "/" + teamTopic.id + "/statistics";
+        assert.deepEqual(await (await request(member, teamStats)).json(), {
+          matchedObservations: 0,
+          matchedSources: 0,
+        });
+        assert.equal((await request(bystander, teamStats)).status, 404);
         assert.ok(
           (await (await request(member, topicPath)).json()).some(
             ({ id }) => id === teamTopic.id,
@@ -604,6 +630,7 @@ test(
           },
         });
         await db.teamMembership.delete({ where: membershipKey(member.id) });
+        assert.equal((await request(member, teamStats)).status, 404);
         assert.ok(
           !(await (await request(member, topicPath)).json()).some(
             ({ id }) => id === teamTopic.id,
