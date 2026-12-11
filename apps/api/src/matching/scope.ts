@@ -2,6 +2,10 @@ import type { Prisma } from "@prisma/client";
 import { organizationMembership } from "../identity/organizations";
 import { readableConnection, sourceVisibility } from "../monitoring/registry";
 
+export const availableMatchingTopic: Prisma.MatchingRuleWhereInput = {
+  AND: [{ OR: [{ topicId: null }, { topic: { status: "ACTIVE" } }] }],
+};
+
 export function eligibleMatchingSource(
   organizationId: string,
   userId: string,

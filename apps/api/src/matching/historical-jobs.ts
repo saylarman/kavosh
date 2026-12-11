@@ -8,7 +8,11 @@ import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import type { Database } from "../identity/database";
 import { matchContent, parseRule } from "./rules";
-import { editableMatchingRule, eligibleMatchingSource } from "./scope";
+import {
+  availableMatchingTopic,
+  editableMatchingRule,
+  eligibleMatchingSource,
+} from "./scope";
 
 const day = 86_400_000;
 const observationLimit = 1000;
@@ -44,6 +48,7 @@ export function historicalMatchingJobRuleScope(
     ...editableMatchingRule(organizationId, actorId),
     id: ruleId,
     active: true,
+    ...availableMatchingTopic,
     visibility: { in: ["ORGANIZATION", "TEAM"] },
   };
 }
@@ -317,6 +322,12 @@ async function lockHistoricalAuthority(
   `;
   const [scope] = scopes;
   if (!scope) throw new HistoricalLeaseLost();
+  await tx.$queryRaw`
+    SELECT t.id FROM "MatchingTopic" t
+    JOIN "MatchingRule" r ON r."organizationId" = t."organizationId" AND r."topicId" = t.id
+    WHERE r."organizationId" = ${organizationId}::uuid AND r.id = ${ruleId}::uuid
+    FOR SHARE OF t
+  `;
   const memberships = await tx.$queryRaw<{ roleId: string }[]>`
     SELECT m."roleId" FROM "Membership" m
     JOIN "User" u ON u."id" = m."userId"

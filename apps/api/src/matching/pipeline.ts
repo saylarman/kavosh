@@ -16,6 +16,7 @@ import { organizationMembership } from "../identity/organizations";
 import { matchContent, parseRule } from "./rules";
 import { queueAutomaticAnalysis } from "../intelligence/automatic";
 import {
+  availableMatchingTopic,
   eligibleMatchingSource,
   readableMatchingRule,
   teamRulePublisher,
@@ -65,6 +66,7 @@ export async function processObservation(db: Database, eventId: string) {
           where: {
             organizationId,
             active: true,
+            ...availableMatchingTopic,
             OR: [
               { visibility: "PERSONAL" },
               {
@@ -204,6 +206,7 @@ export class ObservationMatchesController {
           rule: {
             ...readableMatchingRule(organizationId, userId),
             active: true,
+            ...availableMatchingTopic,
             ...(topicId ? { topicId } : {}),
           },
         },

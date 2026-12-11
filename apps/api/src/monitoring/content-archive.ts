@@ -209,7 +209,12 @@ export class ContentArchiveController {
       if (
         search.filters.topicId &&
         !(await tx.matchingTopic.findFirst({
-          where: { organizationId, id: search.filters.topicId },
+          where: {
+            organizationId,
+            id: search.filters.topicId,
+            visibility: "ORGANIZATION",
+            status: "ACTIVE",
+          },
           select: { id: true },
         }))
       )
@@ -396,6 +401,8 @@ export class ContentArchiveController {
           WHERE om."organizationId" = o."organizationId" AND om."observationId" = o.id
             AND mr.active AND mr.visibility = 'ORGANIZATION'
             AND mr."sourceId" = s.id AND mr."topicId" = ${topicId}::uuid
+            AND EXISTS (SELECT 1 FROM "MatchingTopic" t WHERE t.id = mr."topicId"
+              AND t."organizationId" = mr."organizationId" AND t.status = 'ACTIVE')
         )`,
             ]
           : []),

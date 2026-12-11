@@ -131,3 +131,5 @@ Durable historical replay migration 062 passed 79 isolated integration tests and
 Migrations 063–064 implement cancellation, frozen-snapshot retries and resumable 100-observation steps. Next close controlled restart/expired-lease stress coverage and native runtime acceptance, then continue CORE-05 personal and team topic governance.
 
 The 064 checkpoint verifies expired lease recovery in isolated PGlite and all 23 authenticated Edge scenarios. Next implement tenant-bound team and personal topic governance, preserving rule audience and independent source/connection access. Native queue acceptance stays open.
+
+The approved continuous implementation directive follows Revision 20. The initial local checkpoint was 5ae894c, with 44 unpublished commits. Read-only GitHub lookup completed without remote branch refs. A combined fetch/push request did not start because automatic review returned HTTP 404. Preserve local history and retry through the authorized review path.

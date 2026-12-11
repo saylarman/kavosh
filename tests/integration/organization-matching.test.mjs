@@ -126,7 +126,67 @@ test(
     });
     assert.equal(createdTopic.status, 201);
     const topic = await createdTopic.json();
-    assert.deepEqual(await (await request(member, topicPath)).json(), [topic]);
+    assert.deepEqual(await (await request(member, topicPath)).json(), [
+      { ...topic, canManage: false },
+    ]);
+    const personalResponse = await request(member, topicPath, "POST", {
+      name: topic.name,
+      visibility: "PERSONAL",
+      description: "Synthetic description",
+      tags: ["fixture"],
+      priority: 90,
+    });
+    assert.equal(personalResponse.status, 201);
+    const privateTopic = await personalResponse.json();
+    const privateHistory = topicPath + "/" + privateTopic.id + "/history";
+    assert.equal((await request(manager, privateHistory)).status, 403);
+    assert.equal((await request(outsider, privateHistory)).status, 403);
+    assert.deepEqual(
+      (await (await request(member, privateHistory)).json()).map(
+        ({ action }) => action,
+      ),
+      ["matching.topic_created"],
+    );
+    assert.ok(
+      !(await (await request(manager, topicPath)).json()).some(
+        ({ id }) => id === privateTopic.id,
+      ),
+    );
+    assert.equal(
+      (
+        await request(manager, topicPath + "/" + privateTopic.id, "PATCH", {
+          expectedVersion: 1,
+          status: "ARCHIVED",
+        })
+      ).status,
+      403,
+    );
+    const archived = await request(
+      member,
+      topicPath + "/" + privateTopic.id,
+      "PATCH",
+      { expectedVersion: 1, status: "ARCHIVED" },
+    );
+    assert.equal(archived.status, 200);
+    assert.equal((await archived.json()).version, 2);
+    assert.equal(
+      (
+        await request(member, topicPath + "/" + privateTopic.id, "PATCH", {
+          expectedVersion: 1,
+          status: "ACTIVE",
+        })
+      ).status,
+      409,
+    );
+    assert.equal(
+      (
+        await request(member, topicPath + "/" + privateTopic.id, "PATCH", {
+          expectedVersion: 2,
+          status: "ACTIVE",
+        })
+      ).status,
+      200,
+    );
     assert.equal(
       (await request(manager, topicPath, "POST", { name: topic.name })).status,
       409,
@@ -266,6 +326,30 @@ test(
     );
     const topicMatches = "/matches?topicId=" + topic.id;
     const topicArchive = "/content?topicId=" + topic.id;
+    const orgTopicPath = topicPath + "/" + topic.id;
+    assert.equal(
+      (
+        await request(manager, orgTopicPath, "PATCH", {
+          expectedVersion: 1,
+          status: "ARCHIVED",
+        })
+      ).status,
+      200,
+    );
+    assert.deepEqual(await (await request(member, topicArchive)).json(), []);
+    assert.deepEqual(
+      await (await request(member, "/matches?topicId=" + topic.id)).json(),
+      [],
+    );
+    assert.equal(
+      (
+        await request(manager, orgTopicPath, "PATCH", {
+          expectedVersion: 2,
+          status: "ACTIVE",
+        })
+      ).status,
+      200,
+    );
     assert.deepEqual(
       (await (await request(member, topicArchive)).json()).map(({ id }) => id),
       [event.observationId],
@@ -390,6 +474,42 @@ test(
           teamId: team.id,
           name: "Synthetic team rule",
         };
+        const teamTopicInput = {
+          name: topic.name,
+          visibility: "TEAM",
+          teamId: team.id,
+        };
+        assert.equal(
+          (await request(manager, topicPath, "POST", teamTopicInput)).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(teamPublisher, topicPath, "POST", {
+              ...teamTopicInput,
+              teamId: unrelatedTeam.id,
+            })
+          ).status,
+          403,
+        );
+        const teamTopicResponse = await request(
+          teamPublisher,
+          topicPath,
+          "POST",
+          teamTopicInput,
+        );
+        assert.equal(teamTopicResponse.status, 201);
+        const teamTopic = await teamTopicResponse.json();
+        assert.ok(
+          (await (await request(member, topicPath)).json()).some(
+            ({ id }) => id === teamTopic.id,
+          ),
+        );
+        assert.ok(
+          !(await (await request(bystander, topicPath)).json()).some(
+            ({ id }) => id === teamTopic.id,
+          ),
+        );
         assert.equal(
           (await request(manager, "/saved-rules", "POST", input)).status,
           403,
@@ -484,6 +604,11 @@ test(
           },
         });
         await db.teamMembership.delete({ where: membershipKey(member.id) });
+        assert.ok(
+          !(await (await request(member, topicPath)).json()).some(
+            ({ id }) => id === teamTopic.id,
+          ),
+        );
         assert.equal((await request(member, path + "/versions")).status, 403);
         assert.deepEqual(await memberMatches(), []);
 

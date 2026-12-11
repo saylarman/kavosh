@@ -64,8 +64,19 @@ export function ObservationMatches({
     })
       .then(async (response) => {
         if (response.ok) {
-          const data = await response.json();
-          if (!controller.signal.aborted) setTopics(data);
+          const data: {
+            id: string;
+            name: string;
+            status: string;
+            visibility: string;
+          }[] = await response.json();
+          if (!controller.signal.aborted)
+            setTopics(
+              data.filter(
+                ({ status, visibility }) =>
+                  status === "ACTIVE" && visibility === "ORGANIZATION",
+              ),
+            );
         }
       })
       .catch(() => undefined);

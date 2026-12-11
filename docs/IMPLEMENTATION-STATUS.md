@@ -163,3 +163,5 @@ Migration 061 persists version-bound historical execution history transactionall
 Migration 062 adds queued historical matching for up to 90 UTC days and 250 existing observations. It uses client idempotency keys, lease and generation fences, current rule/source/connection checks, and atomic publication of matches and history.
 
 Migrations 063–064 add scoped cancellation and idempotent retry of eligible historical jobs, plus durable replay in batches of 100 for up to 1,000 observations. Intermediate matches remain private until the final authorized transaction.
+
+Migration 065 adds personal, team and organization topic catalogs with scoped management, versioned metadata, archive/restore and authorized audit history. Existing organization rule associations remain supported. Team and personal rule associations, topic statistics, intelligence and ranking remain open.

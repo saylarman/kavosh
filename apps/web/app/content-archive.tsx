@@ -352,8 +352,19 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
     )
       .then(async (reply) => {
         if (!reply.ok) throw new Error();
-        const available = await reply.json();
-        if (!request.signal.aborted) setTopics(available);
+        const available: {
+          id: string;
+          name: string;
+          status: string;
+          visibility: string;
+        }[] = await reply.json();
+        if (!request.signal.aborted)
+          setTopics(
+            available.filter(
+              ({ status, visibility }) =>
+                status === "ACTIVE" && visibility === "ORGANIZATION",
+            ),
+          );
       })
       .catch(() => {
         if (!request.signal.aborted) setTopicsError(true);

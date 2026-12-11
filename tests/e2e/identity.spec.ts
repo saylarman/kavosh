@@ -188,7 +188,7 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     });
     await page.goto("/management");
     const editor = page.getByRole("region", { name: "آزمون قاعدهٔ تطبیق" });
-    await editor.getByText("موضوع‌های سازمان", { exact: true }).click();
+    await editor.getByText("موضوع‌ها", { exact: true }).click();
     await editor.getByLabel("نام موضوع جدید").fill("موضوع آزمایشی");
     await editor.getByRole("button", { name: "ایجاد موضوع" }).click();
     await expect(editor.getByText("موضوع ایجاد شد.")).toBeVisible();

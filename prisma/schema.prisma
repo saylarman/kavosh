@@ -38,6 +38,7 @@ model Organization {
 }
 
 model Team {
+  matchingTopics MatchingTopic[]
   matchingRules MatchingRule[]
   assignedCases ReviewCase[]
   id             String           @id @default(uuid()) @db.Uuid
@@ -54,6 +55,7 @@ model Team {
 }
 
 model User {
+  matchingTopics MatchingTopic[]
   historicalMatchingJobs HistoricalMatchingJob[]
   protectedFileQuarantineEvents ProtectedFileQuarantineEvent[]
   workloadRecipientOffers WorkloadRecipientGrant[] @relation("WorkloadRecipientGrantOwner")
@@ -401,10 +403,21 @@ model MatchingTopic {
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   name String @db.VarChar(100)
+  description String @default("") @db.VarChar(1000)
+  category String @default("") @db.VarChar(80)
+  priority Int @default(50)
+  tags String[] @default([])
+  status String @default("ACTIVE")
+  version Int @default(1)
+  visibility String @default("ORGANIZATION")
+  ownerId String? @db.Uuid
+  teamId String? @db.Uuid
+  owner User? @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  team Team? @relation(fields: [organizationId, teamId], references: [organizationId, id], onDelete: Cascade)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   rules MatchingRule[]
   @@unique([organizationId, id])
-  @@unique([organizationId, name])
 }
 
 model MatchingRule {

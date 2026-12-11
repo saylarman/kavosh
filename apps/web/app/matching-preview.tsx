@@ -31,7 +31,19 @@ const words = {
     team: "تیمی",
     teamLabel: "تیم قاعده",
     chooseTeam: "انتخاب تیم",
-    topics: "موضوع‌های سازمان",
+    topics: "موضوع‌ها",
+    topicVisibility: "دامنهٔ موضوع",
+    topicDescription: "توضیحات",
+    topicCategory: "دسته",
+    topicPriority: "اولویت",
+    topicTags: "برچسب‌ها (جداشده با ویرگول)",
+    topicEdit: "ویرایش موضوع",
+    topicSave: "ذخیرهٔ موضوع",
+    topicCancel: "انصراف",
+    topicActive: "فعال",
+    topicArchived: "بایگانی‌شده",
+    topicStale: "موضوع تغییر کرده است. فهرست را دوباره بارگیری کنید.",
+    topicSaved: "موضوع ذخیره شد.",
     topic: "موضوع",
     noTopic: "بدون موضوع",
     topicName: "نام موضوع جدید",
@@ -104,7 +116,19 @@ const words = {
     team: "Team",
     teamLabel: "Rule team",
     chooseTeam: "Select a team",
-    topics: "Organization topics",
+    topics: "Topics",
+    topicVisibility: "Topic visibility",
+    topicDescription: "Description",
+    topicCategory: "Category",
+    topicPriority: "Priority",
+    topicTags: "Tags (comma-separated)",
+    topicEdit: "Edit topic",
+    topicSave: "Save topic",
+    topicCancel: "Cancel",
+    topicActive: "Active",
+    topicArchived: "Archived",
+    topicStale: "The topic changed. Reload the list.",
+    topicSaved: "Topic saved.",
     topic: "Topic",
     noTopic: "No topic",
     topicName: "New topic name",
@@ -173,6 +197,109 @@ const words = {
     failed: "Could not apply the rule. Check its terms and your access.",
   },
 };
+
+function TopicAudit({
+  path,
+  language,
+}: {
+  path: string;
+  language: "fa" | "en";
+}) {
+  const [rows, setRows] =
+    useState<{ id: string; action: string; occurredAt: string }[]>();
+  const [issue, setIssue] = useState<"denied" | "error">();
+  const fa = language === "fa";
+  useEffect(() => {
+    const request = new AbortController();
+    const timer = setTimeout(() => {
+      request.abort();
+      setRows(undefined);
+      setIssue("error");
+    }, 10_000);
+    void (async () => {
+      try {
+        const reply = await fetch(path, {
+          cache: "no-store",
+          signal: request.signal,
+        });
+        if (request.signal.aborted) return;
+        if ([401, 403, 404].includes(reply.status)) {
+          setRows(undefined);
+          setIssue("denied");
+          return;
+        }
+        if (!reply.ok) throw new Error();
+        const data = await reply.json();
+        if (!request.signal.aborted) setRows(data);
+      } catch {
+        if (!request.signal.aborted) {
+          setRows(undefined);
+          setIssue("error");
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
+  }, [path]);
+
+  const date = new Intl.DateTimeFormat(fa ? "fa-IR" : "en-GB", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  });
+  return (
+    <section aria-label={fa ? "تاریخچهٔ موضوع" : "Topic history"}>
+      <h3>{fa ? "تاریخچهٔ موضوع" : "Topic history"}</h3>
+      {issue === "denied" && (
+        <p role="alert">
+          {fa
+            ? "دسترسی به تاریخچهٔ موضوع ندارید."
+            : "You cannot access this topic’s history."}
+        </p>
+      )}
+      {issue === "error" && (
+        <p role="alert">
+          {fa ? "دریافت تاریخچه ممکن نشد." : "Could not load topic history."}
+        </p>
+      )}
+      {!rows && !issue && (
+        <p role="status">
+          {fa ? "در حال دریافت تاریخچه…" : "Loading topic history…"}
+        </p>
+      )}
+      {rows?.length === 0 && (
+        <p>{fa ? "رویدادی ثبت نشده است." : "No events have been recorded."}</p>
+      )}
+      {rows && rows.length > 0 && (
+        <ul>
+          {rows.map(({ id, action, occurredAt }) => (
+            <li key={id}>
+              {action === "matching.topic_created"
+                ? fa
+                  ? "موضوع ایجاد شد."
+                  : "Topic created."
+                : action === "matching.topic_versioned"
+                  ? fa
+                    ? "موضوع ویرایش شد."
+                    : "Topic edited."
+                  : fa
+                    ? "موضوع تغییر کرد."
+                    : "Topic changed."}
+              {" · "}
+              <time dateTime={occurredAt}>
+                {date.format(new Date(occurredAt))} UTC
+              </time>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function HistoricalMatching({
   base,
@@ -452,12 +579,37 @@ export function MatchingPreview({
     "sourcesError" | "forbidden"
   >();
   const [sourceId, setSourceId] = useState("");
-  const [topics, setTopics] = useState<{ id: string; name: string }[]>();
+  const [topics, setTopics] = useState<
+    {
+      id: string;
+      name: string;
+      visibility: "PERSONAL" | "TEAM" | "ORGANIZATION";
+      teamId: string | null;
+      description: string | null;
+      category: string | null;
+      priority: number;
+      tags: string[];
+      status: "ACTIVE" | "ARCHIVED";
+      version: number;
+      canManage?: boolean;
+    }[]
+  >();
   const [topicId, setTopicId] = useState("");
   const [topicName, setTopicName] = useState("");
+  const [topicScope, setTopicScope] = useState(
+    canManage ? "ORGANIZATION" : "PERSONAL",
+  );
+  const [editingTopic, setEditingTopic] = useState<string>();
+  const topic = topics?.find(({ id }) => id === editingTopic);
+  const [topicRevision, setTopicRevision] = useState(0);
   const [topicPending, setTopicPending] = useState(false);
   const [topicFeedback, setTopicFeedback] = useState<
-    "topicError" | "topicConflict" | "topicCreated" | "forbidden"
+    | "topicError"
+    | "topicConflict"
+    | "topicCreated"
+    | "topicSaved"
+    | "topicStale"
+    | "forbidden"
   >();
   const [teamId, setTeamId] = useState("");
   const publishingShared =
@@ -567,7 +719,7 @@ export function MatchingPreview({
         if (!controller.signal.aborted) setTopicFeedback("topicError");
       });
     return () => controller.abort();
-  }, [topicsPath]);
+  }, [topicsPath, topicRevision]);
 
   async function createTopic(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -576,25 +728,60 @@ export function MatchingPreview({
     setTopicPending(true);
     setTopicFeedback(undefined);
     try {
-      const response = await fetch(topicsPath, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
+      const values = new FormData(event.currentTarget);
+      const read = (key: string) => String(values.get(key) ?? "").trim();
+      const description = read("description");
+      const category = read("category");
+      const response = await fetch(
+        topic ? topicsPath + "/" + encodeURIComponent(topic.id) : topicsPath,
+        {
+          method: topic ? "PATCH" : "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name,
+            description: description || null,
+            category: category || null,
+            priority: Number(read("priority")),
+            tags: read("tags")
+              .split(/[,،]/u)
+              .map((tag) => tag.trim())
+              .filter(Boolean),
+            ...(topic
+              ? { expectedVersion: topic.version, status: read("status") }
+              : {
+                  visibility: topicScope,
+                  ...(topicScope === "TEAM"
+                    ? { teamId: read("topicTeam") }
+                    : {}),
+                }),
+          }),
+        },
+      );
       if (response.status === 401 || response.status === 403) {
         setTopicFeedback("forbidden");
         return;
       }
       if (response.status === 409) {
-        setTopicFeedback("topicConflict");
+        setTopicFeedback(topic ? "topicStale" : "topicConflict");
+        if (topic) {
+          setEditingTopic(undefined);
+          setTopicName("");
+          setTopicRevision((revision) => revision + 1);
+        }
         return;
       }
       if (!response.ok) throw new Error();
-      const topic = await response.json();
-      setTopics((current) => [...(current ?? []), topic]);
+      const saved = await response.json();
+      setTopics((current) => [
+        ...(current ?? []).filter(({ id }) => id !== saved.id),
+        saved,
+      ]);
       setTopicName("");
-      setTopicId(topic.id);
-      setTopicFeedback("topicCreated");
+      setEditingTopic(undefined);
+      if (saved.visibility === "ORGANIZATION" && saved.status === "ACTIVE")
+        setTopicId(saved.id);
+      else if (topicId === saved.id) setTopicId("");
+      setTopicFeedback(topic ? "topicSaved" : "topicCreated");
     } catch {
       setTopicFeedback("topicError");
     } finally {
@@ -774,11 +961,55 @@ export function MatchingPreview({
       {(rulesStatus === "forbidden" || rulesStatus === "rulesError") && (
         <p role="alert">{t[rulesStatus]}</p>
       )}
-      {canManage && (
+      {
         <details>
           <summary>{t.topics}</summary>
           {!topics && !topicFeedback && <p role="status">{t.loading}</p>}
-          <form onSubmit={createTopic}>
+          <ul>
+            {topics?.map((row) => (
+              <li key={row.id}>
+                <bdi>{row.name}</bdi> ·{" "}
+                {row.visibility === "TEAM"
+                  ? t.team
+                  : row.visibility === "PERSONAL"
+                    ? t.personal
+                    : t.shared}
+                {" · "}
+                {row.status === "ARCHIVED"
+                  ? t.topicArchived
+                  : t.topicActive} · {row.priority}
+                {row.description && <p dir="auto">{row.description}</p>}
+                {(row.category || row.tags.length > 0) && (
+                  <p dir="auto">
+                    {[row.category, ...row.tags].filter(Boolean).join(" · ")}
+                  </p>
+                )}
+                {row.canManage && (
+                  <button
+                    type="button"
+                    disabled={topicPending}
+                    onClick={() => {
+                      setEditingTopic(row.id);
+                      setTopicName(row.name);
+                      setTopicFeedback(undefined);
+                    }}
+                  >
+                    {t.topicEdit}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {topic?.canManage && (
+            <TopicAudit
+              key={topicsPath + topic.id}
+              path={
+                topicsPath + "/" + encodeURIComponent(topic.id) + "/history"
+              }
+              language={language}
+            />
+          )}
+          <form key={topic?.id ?? "new-topic"} onSubmit={createTopic}>
             <label>
               {t.topicName}{" "}
               <input
@@ -788,17 +1019,101 @@ export function MatchingPreview({
                 onChange={(event) => setTopicName(event.target.value)}
               />
             </label>
+            {!topic && (
+              <label>
+                {t.topicVisibility}{" "}
+                <select
+                  value={topicScope}
+                  onChange={(event) => setTopicScope(event.target.value)}
+                >
+                  <option value="PERSONAL">{t.personal}</option>
+                  {managedTeams.length > 0 && (
+                    <option value="TEAM">{t.team}</option>
+                  )}
+                  {canManage && (
+                    <option value="ORGANIZATION">{t.shared}</option>
+                  )}
+                </select>
+              </label>
+            )}
+            {!topic && topicScope === "TEAM" && (
+              <label>
+                {t.teamLabel}{" "}
+                <select name="topicTeam" defaultValue="" required>
+                  <option value="">{t.chooseTeam}</option>
+                  {managedTeams.map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              {t.topicDescription}{" "}
+              <textarea
+                name="description"
+                defaultValue={topic?.description ?? ""}
+              />
+            </label>
+            <label>
+              {t.topicCategory}{" "}
+              <input name="category" defaultValue={topic?.category ?? ""} />
+            </label>
+            <label>
+              {t.topicPriority}{" "}
+              <input
+                name="priority"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                required
+                defaultValue={topic?.priority ?? 50}
+              />
+            </label>
+            <label>
+              {t.topicTags}{" "}
+              <input name="tags" defaultValue={topic?.tags.join(", ") ?? ""} />
+            </label>
+            {topic && (
+              <label>
+                {t.topicActive} / {t.topicArchived}{" "}
+                <select name="status" defaultValue={topic.status}>
+                  <option value="ACTIVE">{t.topicActive}</option>
+                  <option value="ARCHIVED">{t.topicArchived}</option>
+                </select>
+              </label>
+            )}
             <button disabled={topicPending || !topics || !topicName.trim()}>
-              {t.createTopic}
+              {topic ? t.topicSave : t.createTopic}
             </button>
+            {topic && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTopic(undefined);
+                  setTopicName("");
+                }}
+              >
+                {t.topicCancel}
+              </button>
+            )}
           </form>
           {topicFeedback && (
-            <p role={topicFeedback === "topicCreated" ? "status" : "alert"}>
+            <p
+              role={
+                topicFeedback === "topicCreated" ||
+                topicFeedback === "topicSaved"
+                  ? "status"
+                  : "alert"
+              }
+            >
               {t[topicFeedback]}
             </p>
           )}
         </details>
-      )}
+      }
       {rules.length > 0 && (
         <ul aria-label={t.rules}>
           {rules.map((rule) => (
@@ -927,11 +1242,17 @@ export function MatchingPreview({
                 onChange={(event) => setTopicId(event.target.value)}
               >
                 <option value="">{t.noTopic}</option>
-                {topics.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
+                {topics
+                  .filter(
+                    (row) =>
+                      row.visibility === "ORGANIZATION" &&
+                      row.status === "ACTIVE",
+                  )
+                  .map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
               </select>
             </label>
           )}

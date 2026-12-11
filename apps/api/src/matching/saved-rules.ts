@@ -18,6 +18,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import {
+  ArrayMaxSize,
   IsBoolean,
   IsInt,
   IsIn,
@@ -27,6 +28,7 @@ import {
   IsString,
   Matches,
   MaxLength,
+  Max,
   Min,
 } from "class-validator";
 import type { Request, Response } from "express";
@@ -34,6 +36,7 @@ import { Database } from "../identity/database";
 import { organizationMembership } from "../identity/organizations";
 import { SessionAccess } from "../identity/session-access";
 import {
+  availableMatchingTopic,
   editableMatchingRule,
   eligibleMatchingSource,
   readableMatchingRule,
@@ -57,6 +60,102 @@ class TopicInput {
 class RuleDefinition extends TopicInput {
   @IsObject()
   rule!: Record<string, unknown>;
+}
+class TopicMetadata {
+  @IsOptional()
+  @IsString()
+  @Matches(/\S/u)
+  @MaxLength(100)
+  name?: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  description?: string | null;
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  category?: string | null;
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  priority?: number;
+  @IsOptional()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  tags?: string[];
+}
+class NewTopic extends TopicMetadata {
+  @IsOptional()
+  @IsIn(["ORGANIZATION", "PERSONAL", "TEAM"])
+  visibility?: string;
+  @IsOptional()
+  @IsUUID()
+  teamId?: string;
+}
+class UpdateTopic extends TopicMetadata {
+  @IsInt()
+  @Min(1)
+  expectedVersion!: number;
+  @IsOptional()
+  @IsIn(["ACTIVE", "ARCHIVED"])
+  status?: string;
+}
+const topicView = {
+  id: true,
+  name: true,
+  description: true,
+  category: true,
+  priority: true,
+  tags: true,
+  status: true,
+  version: true,
+  visibility: true,
+  ownerId: true,
+  teamId: true,
+  updatedAt: true,
+} as const;
+function topicMetadata(input: TopicMetadata) {
+  return {
+    name: input.name?.trim(),
+    description:
+      input.description === undefined
+        ? undefined
+        : (input.description?.trim() ?? ""),
+    category:
+      input.category === undefined ? undefined : (input.category?.trim() ?? ""),
+    priority: input.priority ?? undefined,
+    tags: input.tags
+      ? [...new Set(input.tags.map((tag) => tag.trim()).filter(Boolean))]
+      : undefined,
+  };
+}
+function topicAudience(
+  actor: string,
+  edit: boolean,
+): Prisma.MatchingTopicWhereInput[] {
+  return [
+    {
+      visibility: "ORGANIZATION",
+      ...(edit
+        ? {
+            organization: {
+              memberships: {
+                some: organizationMembership(actor, "workspace.manage"),
+              },
+            },
+          }
+        : {}),
+    },
+    { visibility: "PERSONAL", ownerId: actor },
+    {
+      visibility: "TEAM",
+      team: edit
+        ? teamRulePublisher(actor)
+        : { members: { some: { userId: actor } } },
+    },
+  ];
 }
 class NewRule extends RuleDefinition {
   @IsOptional()
@@ -124,6 +223,7 @@ function historicalRuleScope(
     ...editableMatchingRule(organizationId, userId),
     id,
     active: true,
+    ...availableMatchingTopic,
     visibility: { in: ["ORGANIZATION", "TEAM"] },
   };
 }
@@ -154,9 +254,10 @@ export class SavedRulesController {
   ) {
     const { userId } = await this.access.authenticate(request);
     await this.requireMember(this.db, organizationId, userId);
-    return this.db.matchingTopic.findMany({
+    const topics = await this.db.matchingTopic.findMany({
       where: {
         organizationId,
+        OR: topicAudience(userId, false),
         organization: {
           memberships: {
             some: {
@@ -166,33 +267,71 @@ export class SavedRulesController {
           },
         },
       },
-      select: { id: true, name: true },
+      select: topicView,
       orderBy: [{ name: "asc" }, { id: "asc" }],
       take: 100,
     });
+    const editable = await this.db.matchingTopic.findMany({
+      where: {
+        organizationId,
+        id: { in: topics.map(({ id }) => id) },
+        OR: topicAudience(userId, true),
+      },
+      select: { id: true },
+    });
+    const managed = new Set(editable.map(({ id }) => id));
+    return topics.map((topic) => ({
+      ...topic,
+      canManage: managed.has(topic.id),
+    }));
   }
 
   @Post("topics")
   async createTopic(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
-    @Body() input: TopicInput,
+    @Body() input: NewTopic,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
     return this.mutate(async (tx) => {
-      const membership = await tx.membership.findFirst({
-        where: {
-          organizationId,
-          ...organizationMembership(userId, "workspace.manage"),
-        },
-        select: { userId: true },
-      });
+      await this.requireMember(tx, organizationId, userId);
+      const visibility = input.visibility ?? "ORGANIZATION";
+      if (!input.name || (visibility === "TEAM") !== Boolean(input.teamId))
+        throw new BadRequestException("Topic name and scope are required");
+      const membership =
+        visibility !== "ORGANIZATION" ||
+        (await tx.membership.findFirst({
+          where: {
+            organizationId,
+            ...organizationMembership(userId, "workspace.manage"),
+          },
+          select: { userId: true },
+        }));
       if (!membership) throw new ForbiddenException();
+      if (
+        visibility === "TEAM" &&
+        !(await tx.team.findFirst({
+          where: {
+            organizationId,
+            id: input.teamId,
+            ...teamRulePublisher(userId),
+          },
+          select: { id: true },
+        }))
+      )
+        throw new ForbiddenException();
       const topic = await tx.matchingTopic.create({
-        data: { organizationId, name: input.name.trim() },
-        select: { id: true, name: true },
+        data: {
+          ...topicMetadata(input),
+          organizationId,
+          name: input.name.trim(),
+          visibility,
+          ownerId: visibility === "PERSONAL" ? userId : null,
+          teamId: input.teamId ?? null,
+        },
+        select: topicView,
       });
       await this.audit(
         tx,
@@ -203,7 +342,79 @@ export class SavedRulesController {
         "matching.topic_created",
         "matchingTopic",
       );
-      return topic;
+      return { ...topic, canManage: true };
+    });
+  }
+
+  @Get("topics/:topicId/history")
+  @Header("Cache-Control", "no-store")
+  async topicHistory(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("topicId", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        await this.requireMember(tx, organizationId, userId);
+        if (
+          !(await tx.matchingTopic.findFirst({
+            where: { organizationId, id, OR: topicAudience(userId, true) },
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+        return tx.auditEvent.findMany({
+          where: { organizationId, objectType: "matchingTopic", objectId: id },
+          select: { id: true, action: true, occurredAt: true },
+          orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+          take: 50,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  @Patch("topics/:topicId")
+  async updateTopic(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("topicId", ParseUUIDPipe) id: string,
+    @Body() input: UpdateTopic,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.mutate(async (tx) => {
+      await this.requireMember(tx, organizationId, userId);
+      const scope = { organizationId, id, OR: topicAudience(userId, true) };
+      if (
+        !(await tx.matchingTopic.findFirst({
+          where: scope,
+          select: { id: true },
+        }))
+      )
+        throw new ForbiddenException();
+      const [topic] = await tx.matchingTopic.updateManyAndReturn({
+        where: { ...scope, version: input.expectedVersion },
+        data: {
+          ...topicMetadata(input),
+          status: input.status ?? undefined,
+          version: { increment: 1 },
+        },
+        select: topicView,
+      });
+      if (!topic) throw new ConflictException("The topic changed");
+      await this.audit(
+        tx,
+        response,
+        organizationId,
+        userId,
+        id,
+        "matching.topic_versioned",
+        "matchingTopic",
+      );
+      return { ...topic, canManage: true };
     });
   }
 
@@ -303,7 +514,12 @@ export class SavedRulesController {
       if (
         input.topicId &&
         !(await tx.matchingTopic.findFirst({
-          where: { organizationId, id: input.topicId },
+          where: {
+            organizationId,
+            id: input.topicId,
+            visibility: "ORGANIZATION",
+            status: "ACTIVE",
+          },
           select: { id: true },
         }))
       )
