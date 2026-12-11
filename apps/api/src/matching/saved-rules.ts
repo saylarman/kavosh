@@ -41,6 +41,7 @@ import {
 } from "./scope";
 import { matchContent, parseRule } from "./rules";
 import {
+  controlHistoricalMatchingJob,
   enqueueHistoricalMatchingJob,
   historicalMatchingJobRuleScope,
   historicalMatchingJobView,
@@ -92,6 +93,11 @@ class HistoricalInput {
   @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}$/u)
   through!: string;
+}
+
+class RetryHistoricalJobInput {
+  @IsUUID()
+  key!: string;
 }
 
 class HistoricalJobInput extends HistoricalInput {
@@ -440,6 +446,59 @@ export class SavedRulesController {
         key: input.key,
         correlationId: String(response.getHeader("x-correlation-id")),
       }),
+    );
+  }
+
+  @Post(":id/historical-jobs/:jobId/cancel")
+  @Header("Cache-Control", "no-store")
+  async cancelHistorical(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) ruleId: string,
+    @Param("jobId", ParseUUIDPipe) jobId: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId: actorId } = await this.access.authenticate(request);
+    return this.mutate((tx) =>
+      controlHistoricalMatchingJob(
+        tx,
+        {
+          organizationId,
+          actorId,
+          ruleId,
+          jobId,
+          correlationId: String(response.getHeader("x-correlation-id")),
+        },
+        { kind: "cancel" },
+      ),
+    );
+  }
+
+  @Post(":id/historical-jobs/:jobId/retry")
+  @Header("Cache-Control", "no-store")
+  async retryHistorical(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) ruleId: string,
+    @Param("jobId", ParseUUIDPipe) jobId: string,
+    @Body() input: RetryHistoricalJobInput,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId: actorId } = await this.access.authenticate(request);
+    return this.mutate((tx) =>
+      controlHistoricalMatchingJob(
+        tx,
+        {
+          organizationId,
+          actorId,
+          ruleId,
+          jobId,
+          correlationId: String(response.getHeader("x-correlation-id")),
+        },
+        { kind: "retry", key: input.key },
+      ),
     );
   }
 

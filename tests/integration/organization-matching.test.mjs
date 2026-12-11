@@ -589,7 +589,7 @@ test(
             select: { contentId: true, versionId: true },
           });
         await db.contentObservation.createMany({
-          data: Array.from({ length: 101 }, (_, index) => ({
+          data: Array.from({ length: 251 }, (_, index) => ({
             organizationId: org.id,
             contentId,
             versionId,
@@ -743,11 +743,58 @@ test(
         );
         await runHistoricalMatchingJob(db, job.id, 0);
         await runHistoricalMatchingJob(db, job.id, 0);
+        const partial = await db.historicalMatchingJob.findUniqueOrThrow({
+          where: { id: job.id },
+        });
+        assert.equal(partial.status, "QUEUED");
+        assert.equal(partial.processed, 100);
+        assert.equal(
+          await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
+          0,
+        );
+        assert.equal(
+          await db.observationMatch.count({ where: { ruleId: rule.id } }),
+          3,
+        );
+        await db.historicalMatchingJob.update({
+          where: { id: job.id },
+          data: {
+            status: "RUNNING",
+            attempts: 1,
+            generation: 2,
+            leaseToken: randomUUID(),
+            leaseUntil: new Date(Date.now() - 1000),
+          },
+        });
+        await runHistoricalMatchingJob(db, job.id, 1);
+        assert.equal(
+          (
+            await db.historicalMatchingJob.findUniqueOrThrow({
+              where: { id: job.id },
+            })
+          ).processed,
+          100,
+        );
+        const recoveredDispatch = [];
+        await dispatchHistoricalMatchingJobs(db, (id, generation) =>
+          recoveredDispatch.push([id, generation]),
+        );
+        assert.ok(
+          recoveredDispatch.some(
+            ([id, generation]) => id === job.id && generation === 2,
+          ),
+        );
+        await runHistoricalMatchingJob(db, job.id, 2);
+        assert.equal(
+          await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
+          0,
+        );
+        await runHistoricalMatchingJob(db, job.id, 3);
         const completed = await db.historicalMatchingJob.findUniqueOrThrow({
           where: { id: job.id },
         });
         assert.equal(completed.status, "SUCCEEDED");
-        assert.equal(completed.inserted, 101);
+        assert.equal(completed.inserted, 251);
         assert.equal(
           await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
           1,
@@ -764,6 +811,7 @@ test(
           });
           assert.equal(reply.status, 201);
           const next = await reply.json();
+          await runHistoricalMatchingJob(db, next.id, 0);
           if (resource === "source")
             await db.monitoringSource.update({
               where: { id: target.id },
@@ -775,7 +823,7 @@ test(
               data: { state: "DISCONNECTED", encryptedCredential: null },
             });
           assert.equal((await request(manager, path)).status, 403);
-          await runHistoricalMatchingJob(db, next.id, 0);
+          await runHistoricalMatchingJob(db, next.id, 1);
           const denied = await db.historicalMatchingJob.findUniqueOrThrow({
             where: { id: next.id },
           });
@@ -798,6 +846,115 @@ test(
                 encryptedCredential: "synthetic-envelope",
               },
             });
+        }
+        for (const status of ["QUEUED", "RUNNING"]) {
+          const created = await request(manager, path, "POST", {
+            ...input,
+            key: randomUUID(),
+          });
+          assert.equal(created.status, 201);
+          const original = await created.json();
+          const control = path + "/" + original.id;
+          if (status === "QUEUED")
+            await runHistoricalMatchingJob(db, original.id, 0);
+          if (status === "RUNNING")
+            await db.historicalMatchingJob.update({
+              where: { id: original.id },
+              data: {
+                status,
+                attempts: 1,
+                leaseToken: randomUUID(),
+                leaseUntil: new Date(Date.now() + 60_000),
+              },
+            });
+          assert.equal(
+            (await request(member, control + "/cancel", "POST", {})).status,
+            403,
+          );
+          await db.monitoringSource.update({
+            where: { id: target.id },
+            data: { accessState: "UNVERIFIED" },
+          });
+          assert.equal(
+            (await request(manager, control + "/cancel", "POST", {})).status,
+            403,
+          );
+          await db.monitoringSource.update({
+            where: { id: target.id },
+            data: { accessState: "AUTHORIZED" },
+          });
+          const cancelled = await request(
+            manager,
+            control + "/cancel",
+            "POST",
+            {},
+          );
+          assert.equal(cancelled.status, 201);
+          assert.equal((await cancelled.json()).status, "CANCELLED");
+          assert.deepEqual(
+            (
+              await db.historicalMatchingJob.findUniqueOrThrow({
+                where: { id: original.id },
+              })
+            ).staged,
+            [],
+          );
+          await runHistoricalMatchingJob(
+            db,
+            original.id,
+            status === "RUNNING" ? 1 : 0,
+          );
+          assert.equal(
+            await db.historicalMatchingRun.count({
+              where: { jobId: original.id },
+            }),
+            0,
+          );
+          const retryInput = { key: randomUUID() };
+          await db.socialConnection.update({
+            where: { id: connection.id },
+            data: { state: "DISCONNECTED", encryptedCredential: null },
+          });
+          assert.equal(
+            (await request(manager, control + "/retry", "POST", retryInput))
+              .status,
+            403,
+          );
+          await db.socialConnection.update({
+            where: { id: connection.id },
+            data: {
+              state: "CONNECTED",
+              encryptedCredential: "synthetic-envelope",
+            },
+          });
+          const retried = await request(
+            manager,
+            control + "/retry",
+            "POST",
+            retryInput,
+          );
+          assert.equal(retried.status, 201);
+          const retry = await retried.json();
+          assert.equal(retry.retryOfId, original.id);
+          assert.equal(
+            (
+              await (
+                await request(manager, control + "/retry", "POST", retryInput)
+              ).json()
+            ).id,
+            retry.id,
+          );
+          await runHistoricalMatchingJob(db, retry.id, 0);
+          await runHistoricalMatchingJob(db, retry.id, 1);
+          await runHistoricalMatchingJob(db, retry.id, 2);
+          assert.equal(
+            (
+              await db.historicalMatchingJob.findUniqueOrThrow({
+                where: { id: retry.id },
+              })
+            ).status,
+            "SUCCEEDED",
+          );
         }
         const stale = await (
           await request(manager, path, "POST", { ...input, key: randomUUID() })

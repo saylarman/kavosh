@@ -161,3 +161,5 @@ The historical matching endpoint evaluates existing observations for an active, 
 Migration 061 persists version-bound historical execution history transactionally with matches and audit. The bilingual editor reloads the history after each execution and handles authorization loss.
 
 Migration 062 adds queued historical matching for up to 90 UTC days and 250 existing observations. It uses client idempotency keys, lease and generation fences, current rule/source/connection checks, and atomic publication of matches and history.
+
+Migrations 063–064 add scoped cancellation and idempotent retry of eligible historical jobs, plus durable replay in batches of 100 for up to 1,000 observations. Intermediate matches remain private until the final authorized transaction.

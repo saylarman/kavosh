@@ -288,6 +288,15 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await expect(
       queuedReplay.getByRole("listitem").filter({ hasText: "در صف" }),
     ).toBeVisible();
+    await queuedReplay.getByRole("button", { name: "لغو اجرا" }).click();
+    const cancelled = queuedReplay
+      .getByRole("listitem")
+      .filter({ hasText: "لغوشده" });
+    await expect(cancelled).toBeVisible();
+    await cancelled.getByRole("button", { name: "تلاش دوباره" }).click();
+    await expect(
+      queuedReplay.getByRole("listitem").filter({ hasText: "در صف" }),
+    ).toHaveCount(1);
     const endpoint = (await reprocessed).url();
     await db.monitoringSource.update({
       where: { id: source.id },

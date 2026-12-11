@@ -91,3 +91,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-05 now persists bounded historical rule executions and reauthorizes history. Continue history pagination and durable asynchronous replay for larger approved workloads.
 
 - CORE-05 now queues bounded durable historical replay. Remaining execution work includes cancellation, retry controls, larger windows through resumable batches and native Redis/BullMQ acceptance.
+
+- CORE-05 can now cancel, retry and resume bounded historical replay. Continue native queue fault recovery and team/personal topic governance.

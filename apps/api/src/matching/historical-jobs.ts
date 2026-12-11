@@ -11,19 +11,22 @@ import { matchContent, parseRule } from "./rules";
 import { editableMatchingRule, eligibleMatchingSource } from "./scope";
 
 const day = 86_400_000;
-const observationLimit = 250;
+const observationLimit = 1000;
+const batchSize = 100;
 const characterLimit = 2_000_000;
 const attemptLimit = 4;
 const actorQueueLimit = 3;
 
 export const historicalMatchingJobView = {
   id: true,
+  retryOfId: true,
   ruleId: true,
   version: true,
   from: true,
   through: true,
   status: true,
   attempts: true,
+  processed: true,
   evaluated: true,
   matched: true,
   inserted: true,
@@ -77,6 +80,7 @@ type HistoricalJobInput = {
 export async function enqueueHistoricalMatchingJob(
   tx: Prisma.TransactionClient,
   input: HistoricalJobInput,
+  retry?: { id: string; observationIds: string[] },
 ) {
   const {
     organizationId,
@@ -116,7 +120,8 @@ export async function enqueueHistoricalMatchingJob(
       existing.ruleId !== ruleId ||
       existing.version !== expectedVersion ||
       existing.from.getTime() !== fromTime ||
-      existing.through.getTime() !== throughTime
+      existing.through.getTime() !== throughTime ||
+      existing.retryOfId !== (retry?.id ?? null)
     )
       throw new ConflictException("Historical job identity was already used");
     return existing;
@@ -134,14 +139,17 @@ export async function enqueueHistoricalMatchingJob(
     where: {
       ...observationScope(organizationId, actorId, rule.sourceId),
       observedAt: { gte: from, lt: new Date(throughTime + day) },
+      ...(retry ? { id: { in: retry.observationIds } } : {}),
     },
     select: { id: true },
     orderBy: [{ observedAt: "asc" }, { id: "asc" }],
     take: observationLimit + 1,
   });
+  if (retry && observations.length !== retry.observationIds.length)
+    throw new ConflictException("The original observations changed");
   if (observations.length > observationLimit)
     throw new PayloadTooLargeException(
-      "Choose a historical window with at most 250 observations",
+      "Choose a historical window with at most 1000 observations",
     );
 
   const job = await tx.historicalMatchingJob.create({
@@ -155,6 +163,7 @@ export async function enqueueHistoricalMatchingJob(
       through,
       key,
       correlationId,
+      retryOfId: retry?.id,
       observationIds: observations.map(({ id }) => id),
     },
     select: historicalMatchingJobView,
@@ -170,6 +179,83 @@ export async function enqueueHistoricalMatchingJob(
     },
   });
   return job;
+}
+
+export async function controlHistoricalMatchingJob(
+  tx: Prisma.TransactionClient,
+  input: {
+    organizationId: string;
+    actorId: string;
+    ruleId: string;
+    jobId: string;
+    correlationId: string;
+  },
+  operation: { kind: "cancel" } | { kind: "retry"; key: string },
+) {
+  const { organizationId, actorId, ruleId, jobId, correlationId } = input;
+  const where = {
+    id: jobId,
+    organizationId,
+    actorId,
+    ruleId,
+    ruleVersion: {
+      rule: historicalMatchingJobRuleScope(organizationId, actorId, ruleId),
+    },
+  };
+  const job = await tx.historicalMatchingJob.findFirst({
+    where,
+    select: { ...historicalMatchingJobView, observationIds: true },
+  });
+  if (!job) throw new ForbiddenException();
+  if (operation.kind === "retry") {
+    if (
+      job.status !== "CANCELLED" &&
+      !(
+        job.status === "FAILED" &&
+        ["PROCESSING_ERROR", "LEASE_EXHAUSTED"].includes(job.failureCode ?? "")
+      )
+    )
+      throw new ConflictException("Historical job cannot be retried");
+    return enqueueHistoricalMatchingJob(
+      tx,
+      {
+        organizationId,
+        actorId,
+        ruleId,
+        correlationId,
+        expectedVersion: job.version,
+        from: job.from,
+        through: job.through,
+        key: operation.key,
+      },
+      { id: job.id, observationIds: job.observationIds },
+    );
+  }
+  const [cancelled] = await tx.historicalMatchingJob.updateManyAndReturn({
+    where: { ...where, status: { in: ["QUEUED", "RUNNING"] } },
+    data: {
+      status: "CANCELLED",
+      finishedAt: new Date(),
+      leaseUntil: null,
+      leaseToken: null,
+      failureCode: null,
+      staged: [],
+    },
+    select: historicalMatchingJobView,
+  });
+  if (!cancelled)
+    throw new ConflictException("Historical job is already finished");
+  await tx.auditEvent.create({
+    data: {
+      organizationId,
+      actorId,
+      correlationId,
+      objectType: "historicalMatchingJob",
+      objectId: jobId,
+      action: "matching.rule_historical_cancelled",
+    },
+  });
+  return cancelled;
 }
 
 function dispatchable(now: Date): Prisma.HistoricalMatchingJobWhereInput {
@@ -191,6 +277,7 @@ export async function dispatchHistoricalMatchingJobs(
     data: {
       status: "FAILED",
       failureCode: "LEASE_EXHAUSTED",
+      staged: [],
       finishedAt: now,
       leaseToken: null,
       leaseUntil: null,
@@ -198,11 +285,11 @@ export async function dispatchHistoricalMatchingJobs(
   });
   const queued = await db.historicalMatchingJob.findMany({
     where: { ...dispatchable(now), attempts: { lt: attemptLimit } },
-    select: { id: true, attempts: true },
+    select: { id: true, generation: true },
     orderBy: [{ availableAt: "asc" }, { id: "asc" }],
     take: 25,
   });
-  for (const job of queued) await send(job.id, job.attempts);
+  for (const job of queued) await send(job.id, job.generation);
 }
 
 async function lockHistoricalAuthority(
@@ -278,11 +365,13 @@ export async function runHistoricalMatchingJob(
     where: {
       id,
       ...dispatchable(now),
-      attempts: { equals: generation, lt: attemptLimit },
+      generation,
+      attempts: { lt: attemptLimit },
     },
     data: {
       status: "RUNNING",
       attempts: { increment: 1 },
+      generation: { increment: 1 },
       failureCode: null,
       leaseToken,
       leaseUntil: new Date(now.getTime() + 90_000),
@@ -308,6 +397,7 @@ export async function runHistoricalMatchingJob(
             where: fence(),
             data: {
               ...data,
+              staged: [],
               finishedAt: new Date(),
               leaseToken: null,
               leaseUntil: null,
@@ -353,35 +443,40 @@ export async function runHistoricalMatchingJob(
             select: { definition: true },
           });
         const rule = parseRule(historicalVersion.definition);
+        const batch = job.observationIds.slice(
+          job.processed,
+          job.processed + batchSize,
+        );
         const observations = await tx.contentObservation.findMany({
           where: {
             ...observationScope(organizationId, actorId, sourceId),
-            id: { in: job.observationIds },
+            id: { in: batch },
           },
           select: { id: true, version: { select: { text: true } } },
         });
-        if (observations.length !== job.observationIds.length) {
+        if (observations.length !== batch.length) {
           await finish({ status: "FAILED", failureCode: "INPUT_CHANGED" });
           return;
         }
-        if (
+        const characters =
+          job.characters +
           observations.reduce(
             (total, row) => total + row.version.text.length,
             0,
-          ) > characterLimit
-        ) {
+          );
+        if (characters > characterLimit) {
           await finish({ status: "FAILED", failureCode: "INPUT_LIMIT" });
           return;
         }
-        const matches: Prisma.ObservationMatchCreateManyInput[] = [];
+        const matches = job.staged as {
+          observationId: string;
+          spans: Prisma.InputJsonValue;
+        }[];
         for (const observation of observations) {
           const result = matchContent(observation.version.text, rule);
           if (result.matched)
             matches.push({
-              organizationId,
               observationId: observation.id,
-              ruleId,
-              version,
               spans: result.spans,
             });
         }
@@ -392,16 +487,49 @@ export async function runHistoricalMatchingJob(
           ruleId,
           sourceId,
         );
+        const processed = job.processed + batch.length;
+        if (processed < job.observationIds.length) {
+          const next = await tx.historicalMatchingJob.updateMany({
+            where: fence(),
+            data: {
+              processed,
+              characters,
+              staged: matches,
+              status: "QUEUED",
+              attempts: 0,
+              availableAt: new Date(),
+              leaseUntil: null,
+              leaseToken: null,
+            },
+          });
+          if (!next.count) throw new HistoricalLeaseLost();
+          return;
+        }
+        const currentCount = await tx.contentObservation.count({
+          where: {
+            ...observationScope(organizationId, actorId, sourceId),
+            id: { in: job.observationIds },
+          },
+        });
+        if (currentCount !== processed) {
+          await finish({ status: "FAILED", failureCode: "INPUT_CHANGED" });
+          return;
+        }
         const inserted = matches.length
           ? (
               await tx.observationMatch.createMany({
-                data: matches,
+                data: matches.map((match) => ({
+                  ...match,
+                  organizationId,
+                  ruleId,
+                  version,
+                })),
                 skipDuplicates: true,
               })
             ).count
           : 0;
         const counts = {
-          evaluated: observations.length,
+          evaluated: processed,
           matched: matches.length,
           inserted,
         };
@@ -426,7 +554,7 @@ export async function runHistoricalMatchingJob(
             action: "matching.rule_historical_completed",
           },
         });
-        await finish({ status: "SUCCEEDED", ...counts });
+        await finish({ status: "SUCCEEDED", processed, characters, ...counts });
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -440,6 +568,7 @@ export async function runHistoricalMatchingJob(
       where: fence(),
       data: {
         status: retry ? "QUEUED" : "FAILED",
+        ...(retry ? {} : { staged: [] }),
         failureCode: "PROCESSING_ERROR",
         availableAt: new Date(Date.now() + 5000 * 2 ** (job.attempts - 1)),
         finishedAt: retry ? null : new Date(),

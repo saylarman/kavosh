@@ -462,6 +462,13 @@ model HistoricalMatchingRun {
 }
 
 model HistoricalMatchingJob {
+  generation Int @default(0)
+  processed Int @default(0)
+  characters Int @default(0)
+  staged Json @default("[]")
+  retryOfId String? @db.Uuid
+  retryOf HistoricalMatchingJob? @relation("HistoricalJobRetries", fields: [retryOfId], references: [id], onDelete: SetNull)
+  retries HistoricalMatchingJob[] @relation("HistoricalJobRetries")
   run HistoricalMatchingRun?
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid

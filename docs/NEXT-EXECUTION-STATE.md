@@ -127,3 +127,7 @@ Migration 061 records completed bounded historical runs with their immutable rul
 Historical execution history now pages by creation time and run ID with an ACL check on every page. Next implement bounded durable historical replay over the existing BullMQ dispatcher.
 
 Durable historical replay migration 062 passed 79 isolated integration tests and targeted Edge submission. Next add actor-controlled queued/running cancellation and structured retry controls, then larger multi-batch processing. Native Redis/BullMQ and PostgreSQL runtime acceptance remain open.
+
+Migrations 063–064 implement cancellation, frozen-snapshot retries and resumable 100-observation steps. Next close controlled restart/expired-lease stress coverage and native runtime acceptance, then continue CORE-05 personal and team topic governance.
+
+The 064 checkpoint verifies expired lease recovery in isolated PGlite and all 23 authenticated Edge scenarios. Next implement tenant-bound team and personal topic governance, preserving rule audience and independent source/connection access. Native queue acceptance stays open.

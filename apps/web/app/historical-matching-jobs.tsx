@@ -7,7 +7,8 @@ type Job = {
   from: string;
   through: string;
   version: number;
-  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
+  processed: number;
+  status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
   evaluated: number | null;
   matched: number | null;
   inserted: number | null;
@@ -16,21 +17,25 @@ type Job = {
 
 const copy = {
   fa: {
+    cancel: "لغو اجرا",
+    retry: "تلاش دوباره",
     title: "بازپردازش تاریخچه",
     from: "از (UTC)",
     through: "تا (UTC)",
     submit: "درخواست بازپردازش",
     refresh: "به‌روزرسانی",
     empty: "درخواستی ثبت نشده است.",
-    limits: "حداکثر ۹۰ روز و ۲۵۰ مشاهده",
+    limits: "حداکثر ۹۰ روز و ۱۰۰۰ مشاهده",
     error: "انجام درخواست ممکن نشد.",
     denied: "دسترسی به بازپردازش وجود ندارد.",
     range: "بازهٔ معتبر تا ۹۰ روز انتخاب کنید.",
     evaluated: "بررسی‌شده",
+    progress: "پیشرفت ذخیره‌شده",
     matched: "منطبق",
     inserted: "ثبت‌شده",
     version: "نسخه",
     statuses: {
+      CANCELLED: "لغوشده",
       QUEUED: "در صف",
       RUNNING: "در حال اجرا",
       SUCCEEDED: "موفق",
@@ -38,21 +43,25 @@ const copy = {
     },
   },
   en: {
+    cancel: "Cancel run",
+    retry: "Retry run",
     title: "Historical matching",
     from: "From (UTC)",
     through: "Through (UTC)",
     submit: "Request reprocessing",
     refresh: "Refresh",
     empty: "No requests yet.",
-    limits: "Up to 90 days and 250 observations",
+    limits: "Up to 90 days and 1,000 observations",
     error: "The request could not be completed.",
     denied: "You do not have access to reprocessing.",
     range: "Choose a valid range of up to 90 days.",
     evaluated: "Evaluated",
+    progress: "Saved progress",
     matched: "Matched",
     inserted: "Inserted",
     version: "Version",
     statuses: {
+      CANCELLED: "Cancelled",
       QUEUED: "Queued",
       RUNNING: "Running",
       SUCCEEDED: "Succeeded",
@@ -97,6 +106,7 @@ function JobPanel({
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const retry = useRef<{ signature: string; key: string }>(null);
+  const retryKeys = useRef(new Map<string, string>());
   const active = useRef(new Set<string>());
   const callback = useRef(onFinished);
   useEffect(() => {
@@ -138,7 +148,9 @@ function JobPanel({
           rows.some(
             ({ id, status }) =>
               active.current.has(id) &&
-              (status === "SUCCEEDED" || status === "FAILED"),
+              (status === "SUCCEEDED" ||
+                status === "FAILED" ||
+                status === "CANCELLED"),
           )
         )
           callback.current?.();
@@ -159,6 +171,43 @@ function JobPanel({
       clearTimeout(timer);
     };
   }, [path, refresh]);
+
+  async function change(job: Job, action: "cancel" | "retry") {
+    const signal = lifecycle.current?.signal;
+    let key = retryKeys.current.get(job.id);
+    if (action === "retry" && !key) {
+      key = crypto.randomUUID();
+      retryKeys.current.set(job.id, key);
+    }
+    setBusy(true);
+    setIssue(undefined);
+    try {
+      const reply = await fetch(
+        path + "/" + encodeURIComponent(job.id) + "/" + action,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal,
+          body: JSON.stringify(action === "retry" ? { key } : {}),
+        },
+      );
+      if (signal?.aborted) return;
+      if ([401, 403, 404].includes(reply.status)) {
+        setJobs(undefined);
+        active.current.clear();
+        setIssue("denied");
+        setRefresh((value) => value + 1);
+        return;
+      }
+      if (!reply.ok) throw new Error();
+      retryKeys.current.delete(job.id);
+      setRefresh((value) => value + 1);
+    } catch {
+      if (!signal?.aborted) setIssue("error");
+    } finally {
+      if (!signal?.aborted) setBusy(false);
+    }
+  }
 
   return (
     <section
@@ -202,6 +251,7 @@ function JobPanel({
             if ([401, 403, 404].includes(reply.status)) {
               setJobs(undefined);
               setIssue("denied");
+              setRefresh((value) => value + 1);
               return;
             }
             if (!reply.ok) throw new Error();
@@ -238,6 +288,13 @@ function JobPanel({
             {t.version} {job.version}
             {" · "}
             {t.statuses[job.status]}
+            {(job.status === "QUEUED" || job.status === "RUNNING") &&
+              job.processed > 0 && (
+                <>
+                  {" · "}
+                  {t.progress} {job.processed.toLocaleString(language)}
+                </>
+              )}
             {job.evaluated !== null && (
               <>
                 {" · "}
@@ -261,6 +318,27 @@ function JobPanel({
                 {" · "}
                 <bdi>{job.failureCode}</bdi>
               </>
+            )}
+            {(job.status === "QUEUED" || job.status === "RUNNING") && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void change(job, "cancel")}
+              >
+                {t.cancel}
+              </button>
+            )}
+            {(job.status === "CANCELLED" ||
+              (job.status === "FAILED" &&
+                (job.failureCode === "PROCESSING_ERROR" ||
+                  job.failureCode === "LEASE_EXHAUSTED"))) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void change(job, "retry")}
+              >
+                {t.retry}
+              </button>
             )}
           </li>
         ))}
