@@ -62,6 +62,7 @@ export class TopicStatisticsController {
           matches: {
             some: {
               ruleVersion: {
+                topicId,
                 rule: {
                   ...readableMatchingRule(organizationId, userId),
                   active: true,

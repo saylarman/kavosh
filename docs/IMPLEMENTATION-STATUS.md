@@ -167,3 +167,5 @@ Migrations 063–064 add scoped cancellation and idempotent retry of eligible hi
 Migration 065 adds personal, team and organization topic catalogs with scoped management, versioned metadata, archive/restore and authorized audit history. Existing organization rule associations remain supported. Team and personal rule associations, topic statistics, intelligence and ranking remain open.
 
 Topic statistics now count distinct matched observations and sources after current topic, rule, source and connection ACLs. The bilingual editor displays the actual counts for active topics, including read-only topics.
+
+Migration 066 enables personal, team and organization rule-to-topic bindings in equivalent scopes. API and browser handle selection and explicit removal, while immutable versions retain historical attribution.

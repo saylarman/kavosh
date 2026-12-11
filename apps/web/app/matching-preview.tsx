@@ -46,6 +46,8 @@ const words = {
     topicSaved: "موضوع ذخیره شد.",
     topic: "موضوع",
     noTopic: "بدون موضوع",
+    keepTopic: "موضوع فعلی را حفظ کن",
+    ruleTopicEdit: "موضوع نسخهٔ جدید قاعده",
     topicName: "نام موضوع جدید",
     createTopic: "ایجاد موضوع",
     topicError: "دریافت یا ذخیرهٔ موضوع ممکن نشد.",
@@ -131,6 +133,8 @@ const words = {
     topicSaved: "Topic saved.",
     topic: "Topic",
     noTopic: "No topic",
+    keepTopic: "Keep current topic",
+    ruleTopicEdit: "Topic for the new rule version",
     topicName: "New topic name",
     createTopic: "Create topic",
     topicError: "Could not load or save topics.",
@@ -966,12 +970,31 @@ export function MatchingPreview({
           base +
           "/saved-rules" +
           (action === "version" ? "/" + history!.id : "");
+        const versionTopic = values.get("versionTopic");
+        const binding =
+          action === "version"
+            ? versionTopic === "clear"
+              ? { topicId: null }
+              : typeof versionTopic === "string" &&
+                  versionTopic &&
+                  history &&
+                  matchingTopics(history.visibility, history.teamId).some(
+                    ({ id }) => id === versionTopic,
+                  )
+                ? { topicId: versionTopic }
+                : {}
+            : matchingTopics(visibility, teamId).some(
+                  ({ id }) => id === topicId,
+                )
+              ? { topicId }
+              : {};
         const saved = await fetch(path, {
           method: action === "version" ? "PATCH" : "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             name,
             rule,
+            ...binding,
             ...(action === "version"
               ? {
                   expectedVersion: history?.currentVersion,
@@ -982,9 +1005,6 @@ export function MatchingPreview({
                     visibility,
                     sourceId,
                     ...(visibility === "TEAM" ? { teamId } : {}),
-                    ...(visibility === "ORGANIZATION" && topicId
-                      ? { topicId }
-                      : {}),
                   }
                 : {}),
           }),
@@ -1025,6 +1045,17 @@ export function MatchingPreview({
     }
   }
 
+  function matchingTopics(
+    ruleScope: SavedRule["visibility"],
+    ruleTeam: string | null,
+  ) {
+    return (topics ?? []).filter(
+      (row) =>
+        row.status === "ACTIVE" &&
+        row.visibility === ruleScope &&
+        (ruleScope !== "TEAM" || (!!ruleTeam && row.teamId === ruleTeam)),
+    );
+  }
   const topicNames = new Map((topics ?? []).map(({ id, name }) => [id, name]));
   const excerpts = result?.spans.map(({ start, end }) =>
     result.text.slice(start, end),
@@ -1246,14 +1277,12 @@ export function MatchingPreview({
                 · {t.version} {rule.currentVersion} ·{" "}
                 {rule.active ? t.active : t.inactive}
               </button>
-              {rule.visibility === "ORGANIZATION" &&
-                rule.topicId &&
-                topicNames.has(rule.topicId) && (
-                  <span>
-                    {" "}
-                    · {t.topic} <bdi>{topicNames.get(rule.topicId)}</bdi>
-                  </span>
-                )}
+              {rule.topicId && topicNames.has(rule.topicId) && (
+                <span>
+                  {" "}
+                  · {t.topic} <bdi>{topicNames.get(rule.topicId)}</bdi>
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -1336,6 +1365,7 @@ export function MatchingPreview({
                       : "PERSONAL",
                 );
                 setTeamId("");
+                setTopicId("");
                 setSources(undefined);
                 setSourceError(undefined);
                 setSourceId("");
@@ -1349,37 +1379,57 @@ export function MatchingPreview({
             </select>
           </label>
         )}
-        {canManage &&
-          visibility === "ORGANIZATION" &&
-          topics &&
-          topics.length > 0 && (
-            <label>
-              {t.topic}
-              <select
-                value={topicId}
-                onChange={(event) => setTopicId(event.target.value)}
-              >
-                <option value="">{t.noTopic}</option>
-                {topics
-                  .filter(
-                    (row) =>
-                      row.visibility === "ORGANIZATION" &&
-                      row.status === "ACTIVE",
-                  )
-                  .map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
+        {matchingTopics(visibility, teamId).length > 0 && (
+          <label>
+            {t.topic}
+            <select
+              value={
+                matchingTopics(visibility, teamId).some(
+                  ({ id }) => id === topicId,
+                )
+                  ? topicId
+                  : ""
+              }
+              onChange={(event) => setTopicId(event.target.value)}
+            >
+              <option value="">{t.noTopic}</option>
+              {matchingTopics(visibility, teamId).map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {history?.editable && (
+          <label>
+            {t.ruleTopicEdit}{" "}
+            <select
+              key={history.id + ":" + history.currentVersion}
+              name="versionTopic"
+              defaultValue=""
+            >
+              <option value="">{t.keepTopic}</option>
+              <option value="clear">{t.noTopic}</option>
+              {matchingTopics(history.visibility, history.teamId).map(
+                ({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+        )}
         {publishingShared && visibility === "TEAM" && (
           <label>
             {t.teamLabel}
             <select
               value={teamId}
-              onChange={(event) => setTeamId(event.target.value)}
+              onChange={(event) => {
+                setTeamId(event.target.value);
+                setTopicId("");
+              }}
             >
               <option value="">{t.chooseTeam}</option>
               {managedTeams.map((team) => (

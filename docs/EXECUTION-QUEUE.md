@@ -97,3 +97,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-05 extends topic management to three scopes. Next add authorized topic statistics and bind team and personal rules to topics with compatible audiences. Preserve independent source and connection gates.
 
 - Topic statistics now expose protected observation and source counts. Next bind personal/team rules to audience-compatible topics, then add term/hashtag frequencies, trends, ranking and authorized recommendations.
+
+- CORE-05 now binds matching audiences across all topic scopes. Continue authorized frequency and trend analysis, topic ranking and quota-aware larger historical operations.

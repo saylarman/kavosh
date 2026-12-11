@@ -218,7 +218,57 @@ test(
           topicId: topic.id,
         })
       ).status,
-      400,
+      403,
+    );
+    const ownTopicReply = await request(manager, topicPath, "POST", {
+      name: "Own private topic",
+      visibility: "PERSONAL",
+    });
+    assert.equal(ownTopicReply.status, 201);
+    const ownTopic = await ownTopicReply.json();
+    const personalInput = {
+      name: "Synthetic scoped personal rule",
+      rule: { kind: "term", value: "nonmatchingfixture" },
+    };
+    assert.equal(
+      (
+        await request(manager, "/saved-rules", "POST", {
+          ...personalInput,
+          topicId: privateTopic.id,
+        })
+      ).status,
+      403,
+    );
+    const personalReply = await request(manager, "/saved-rules", "POST", {
+      ...personalInput,
+      topicId: ownTopic.id,
+    });
+    assert.equal(personalReply.status, 201);
+    const boundPersonal = await personalReply.json();
+    assert.equal(boundPersonal.topicId, ownTopic.id);
+    const detachInput = {
+      ...personalInput,
+      active: true,
+      expectedVersion: 1,
+      topicId: null,
+    };
+    const personalPath = "/saved-rules/" + boundPersonal.id;
+    assert.equal(
+      (await request(member, personalPath, "PATCH", detachInput)).status,
+      403,
+    );
+    const detached = await request(manager, personalPath, "PATCH", detachInput);
+    assert.equal(detached.status, 200);
+    assert.equal((await detached.json()).topicId, null);
+    assert.equal(
+      (await request(manager, personalPath, "PATCH", detachInput)).status,
+      409,
+    );
+    assert.deepEqual(
+      (
+        await (await request(manager, personalPath + "/versions")).json()
+      ).versions.map(({ topicId }) => topicId),
+      [null, ownTopic.id],
     );
     assert.equal(
       (await request(member, "/saved-rules", "POST", sharedInput)).status,
@@ -520,6 +570,23 @@ test(
         );
         assert.equal(teamTopicResponse.status, 201);
         const teamTopic = await teamTopicResponse.json();
+        const foreignTeamTopic = await db.matchingTopic.create({
+          data: {
+            organizationId: foreignOrg.id,
+            name: "Foreign team topic",
+            visibility: "TEAM",
+            teamId: unrelatedTeam.id,
+          },
+        });
+        assert.equal(
+          (
+            await request(teamPublisher, "/saved-rules", "POST", {
+              ...input,
+              topicId: foreignTeamTopic.id,
+            })
+          ).status,
+          403,
+        );
         const teamStats = topicPath + "/" + teamTopic.id + "/statistics";
         assert.deepEqual(await (await request(member, teamStats)).json(), {
           matchedObservations: 0,
@@ -553,12 +620,10 @@ test(
           ).status,
           403,
         );
-        const created = await request(
-          teamPublisher,
-          "/saved-rules",
-          "POST",
-          input,
-        );
+        const created = await request(teamPublisher, "/saved-rules", "POST", {
+          ...input,
+          topicId: teamTopic.id,
+        });
         assert.equal(created.status, 201);
         const teamRule = await created.json();
         assert.equal(teamRule.teamId, team.id);

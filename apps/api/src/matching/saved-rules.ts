@@ -175,6 +175,9 @@ class NewRule extends RuleDefinition {
   topicId?: string;
 }
 class UpdateRule extends RuleDefinition {
+  @IsOptional()
+  @IsUUID()
+  topicId?: string | null;
   @IsBoolean()
   active!: boolean;
   @IsInt()
@@ -447,7 +450,12 @@ export class SavedRulesController {
       select: {
         ...view,
         versions: {
-          select: { version: true, definition: true, createdAt: true },
+          select: {
+            version: true,
+            definition: true,
+            createdAt: true,
+            topicId: true,
+          },
           orderBy: { version: "desc" },
           take: 50,
         },
@@ -474,8 +482,6 @@ export class SavedRulesController {
     return this.mutate(async (tx) => {
       await this.requireMember(tx, organizationId, userId);
       const visibility = input.visibility ?? "PERSONAL";
-      if (input.topicId && visibility !== "ORGANIZATION")
-        throw new BadRequestException("Topics require organization rules");
       if (
         (visibility !== "PERSONAL") !== Boolean(input.sourceId) ||
         (visibility === "TEAM") !== Boolean(input.teamId)
@@ -517,7 +523,9 @@ export class SavedRulesController {
           where: {
             organizationId,
             id: input.topicId,
-            visibility: "ORGANIZATION",
+            visibility,
+            ...(visibility === "PERSONAL" ? { ownerId: userId } : {}),
+            ...(visibility === "TEAM" ? { teamId: input.teamId } : {}),
             status: "ACTIVE",
           },
           select: { id: true },
@@ -537,7 +545,13 @@ export class SavedRulesController {
         select: view,
       });
       await tx.matchingRuleVersion.create({
-        data: { organizationId, ruleId: record.id, version: 1, definition },
+        data: {
+          organizationId,
+          ruleId: record.id,
+          version: 1,
+          definition,
+          topicId: record.topicId,
+        },
       });
       await this.audit(
         tx,
@@ -570,6 +584,23 @@ export class SavedRulesController {
       if (!current) throw new ForbiddenException();
       if (current.currentVersion !== input.expectedVersion)
         throw new ConflictException("The rule changed. Reload before editing.");
+      if (
+        input.topicId &&
+        !(await tx.matchingTopic.findFirst({
+          where: {
+            id: input.topicId,
+            organizationId,
+            status: "ACTIVE",
+            visibility: current.visibility,
+            ...(current.visibility === "PERSONAL" ? { ownerId: userId } : {}),
+            ...(current.visibility === "TEAM"
+              ? { teamId: current.teamId }
+              : {}),
+          },
+          select: { id: true },
+        }))
+      )
+        throw new ForbiddenException();
       const next = await tx.matchingRule.updateManyAndReturn({
         where: {
           ...editableMatchingRule(organizationId, userId),
@@ -579,6 +610,7 @@ export class SavedRulesController {
         data: {
           name: input.name.trim(),
           active: input.active,
+          topicId: input.topicId,
           currentVersion: { increment: 1 },
         },
         select: view,
@@ -590,6 +622,7 @@ export class SavedRulesController {
           ruleId: id,
           version: next[0].currentVersion,
           definition,
+          topicId: next[0].topicId,
         },
       });
       await this.audit(

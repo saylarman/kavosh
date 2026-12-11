@@ -445,6 +445,7 @@ model MatchingRule {
 }
 
 model MatchingRuleVersion {
+  topicId String? @db.Uuid
   historicalMatchingJobs HistoricalMatchingJob[]
   historicalRuns HistoricalMatchingRun[]
   organizationId String @db.Uuid

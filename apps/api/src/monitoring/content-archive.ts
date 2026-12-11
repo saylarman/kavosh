@@ -398,9 +398,11 @@ export class ContentArchiveController {
               Prisma.sql`s."state" = 'ACTIVE' AND EXISTS (
           SELECT 1 FROM "ObservationMatch" om
           JOIN "MatchingRule" mr ON mr."organizationId" = om."organizationId" AND mr.id = om."ruleId"
+          JOIN "MatchingRuleVersion" rv ON rv."organizationId" = om."organizationId" AND rv."ruleId" = om."ruleId" AND rv.version = om.version
           WHERE om."organizationId" = o."organizationId" AND om."observationId" = o.id
             AND mr.active AND mr.visibility = 'ORGANIZATION'
             AND mr."sourceId" = s.id AND mr."topicId" = ${topicId}::uuid
+            AND rv."topicId" = mr."topicId"
             AND EXISTS (SELECT 1 FROM "MatchingTopic" t WHERE t.id = mr."topicId"
               AND t."organizationId" = mr."organizationId" AND t.status = 'ACTIVE')
         )`,

@@ -209,6 +209,9 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       .getByRole("combobox", { name: "منبع قاعدهٔ مشترک" })
       .selectOption(source.id);
     await editor
+      .getByRole("combobox", { name: "موضوع", exact: true })
+      .selectOption({ label: "موضوع آزمایشی" });
+    await editor
       .getByLabel("نام قاعده", { exact: true })
       .fill("قاعده آزمایشی موضوع");
     await editor

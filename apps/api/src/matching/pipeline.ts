@@ -203,6 +203,7 @@ export class ObservationMatchesController {
       where: {
         organizationId,
         ruleVersion: {
+          ...(topicId ? { topicId } : {}),
           rule: {
             ...readableMatchingRule(organizationId, userId),
             active: true,
