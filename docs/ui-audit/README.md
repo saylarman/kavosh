@@ -74,3 +74,14 @@ Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organiza
 5. Prioritize direct acceptance for account action, automatic analysis and ranking history. Require browser assertions against production route handlers and an explicit denied state, where applicable, before moving their visual coverage classifications.
 
 Reproduce on Windows with `npm.cmd run build:web`, then `node node_modules/@playwright/test/cli.js test --config=playwright.ui-audit.config.ts`. The audit binds port 43291 and writes captures to ignored `test-results/ui-audit`. Review captures before copying any into tracked documentation.
+
+### Authenticated management captures
+
+Both captures use the optimized build based on `096e1bc` plus the scoped trend filter and timestamp update in the commit containing these images. Edge ran against the real API and PGlite with a synthetic organization manager. The viewport was the default 1280 × 720, with Persian RTL and light theme. The images are cropped to the verified panels.
+
+| Screen | Route and verified state |
+|---|---|
+| [Topic ranking comparison](evidence/topic-ranking-comparison-fa.png) | `/management`. Two evaluations saved through the UI are selectable after reload. The evaluation titles preserve milliseconds. The empty-source comparison and effective policy are displayed. |
+| [Historical quota](evidence/historical-replay-quota-fa.png) | `/management`. Manager changes active and running limits, and the panel shows the resulting values. |
+
+To reproduce with the optimized API and web build, set `KAVOSH_CAPTURE_UI_EVIDENCE=1` and use the authenticated PGlite Edge harness with `--grep 'binds a Persian topic'`. Captures are saved to the browser runner output directory. Review before publishing.

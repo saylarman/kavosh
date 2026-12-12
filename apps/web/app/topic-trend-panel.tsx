@@ -35,6 +35,10 @@ const copy = {
     title: "روند موضوع",
     days: "بازهٔ روند (روز)",
     interval: "دورهٔ تجمیع",
+    network: "شبکهٔ روند",
+    source: "منبع روند",
+    rule: "قاعدهٔ روند",
+    all: "همه",
     day: "روزانه",
     week: "هفتگی از دوشنبه",
     month: "ماهانه میلادی",
@@ -54,6 +58,10 @@ const copy = {
     title: "Topic trend",
     days: "Trend period (days)",
     interval: "Aggregation interval",
+    network: "Trend network",
+    source: "Trend source",
+    rule: "Trend rule",
+    all: "All",
     day: "Daily",
     week: "Weekly from Monday",
     month: "Monthly (Gregorian)",
@@ -75,6 +83,8 @@ export function TopicTrendPanel(props: {
   endpoint: string;
   organizationId: string;
   topicId: string;
+  sources: { id: string; identifier: string }[];
+  rules: { id: string; name: string }[];
   language: "fa" | "en";
 }) {
   return <TrendPanel key={props.endpoint} {...props} />;
@@ -84,11 +94,17 @@ function TrendPanel({
   endpoint,
   organizationId,
   topicId,
+  sources,
+  rules,
   language,
 }: Parameters<typeof TopicTrendPanel>[0]) {
   const t = copy[language];
   const [days, setDays] = useState("30");
   const [interval, setInterval] = useState("day");
+  const [filters, setFilters] = useState({ network: "", source: "", rule: "" });
+  const filterQuery = new URLSearchParams(
+    Object.entries(filters).filter(([, value]) => value),
+  ).toString();
   const [data, setData] = useState<Trend>();
   const [bucket, setBucket] = useState<Bucket>();
   const [cursor, setCursor] = useState("");
@@ -99,10 +115,9 @@ function TrendPanel({
   useEffect(() => {
     if (!bucket) return;
     const controller = new AbortController();
-    const query = new URLSearchParams({
-      from: bucket.evidenceFrom,
-      through: bucket.evidenceThrough,
-    });
+    const query = new URLSearchParams(filterQuery);
+    query.set("from", bucket.evidenceFrom);
+    query.set("through", bucket.evidenceThrough);
     if (cursor) query.set("after", cursor);
     void fetch(endpoint + "/evidence?" + query, {
       cache: "no-store",
@@ -120,7 +135,7 @@ function TrendPanel({
         }
       });
     return () => controller.abort();
-  }, [bucket, endpoint, cursor]);
+  }, [bucket, endpoint, cursor, filterQuery]);
   const [issue, setIssue] = useState<"denied" | "error">();
   const locale = language === "fa" ? "fa-IR" : "en-GB";
   const number = new Intl.NumberFormat(locale);
@@ -137,7 +152,9 @@ function TrendPanel({
     }, 10_000);
     async function load() {
       try {
-        const query = new URLSearchParams({ days, interval });
+        const query = new URLSearchParams(filterQuery);
+        query.set("days", days);
+        query.set("interval", interval);
         const response = await fetch(
           endpoint + (endpoint.includes("?") ? "&" : "?") + query,
           {
@@ -163,7 +180,7 @@ function TrendPanel({
       clearTimeout(timer);
       request.abort();
     };
-  }, [endpoint, days, interval]);
+  }, [endpoint, days, interval, filterQuery]);
 
   function clear() {
     setBucket(undefined);
@@ -220,6 +237,37 @@ function TrendPanel({
           ))}
         </select>
       </label>
+      {(
+        [
+          [
+            "network",
+            [
+              ["TELEGRAM", "Telegram"],
+              ["INSTAGRAM", "Instagram"],
+            ],
+          ],
+          ["source", sources.map(({ id, identifier }) => [id, identifier])],
+          ["rule", rules.map(({ id, name }) => [id, name])],
+        ] as const
+      ).map(([field, options]) => (
+        <label key={field}>
+          {t[field]}{" "}
+          <select
+            value={filters[field]}
+            onChange={(event) => {
+              clear();
+              setFilters({ ...filters, [field]: event.target.value });
+            }}
+          >
+            <option value="">{t.all}</option>
+            {options.map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ))}
       {issue && <p role="alert">{t[issue]}</p>}
       {!data && !issue && <p role="status">{t.loading}</p>}
       {data && (

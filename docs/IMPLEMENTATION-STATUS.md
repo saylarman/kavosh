@@ -177,3 +177,5 @@ Topic trend comparison and paged evidence share the current topic, rule, source 
 Source inventory identified 18 frontend route patterns, eight static and ten dynamic. Edge verifies the Persian topic controls and selected bilingual workflows. Full per-route responsive, dark-mode, accessibility and screenshot evidence remains open.
 
 Migrations 068–069 add durable actor-private topic rankings and segmented historical replay. Topic policies may replace organization defaults at their effective time. Private evaluations keep immutable scoring provenance and are withheld when any supporting observation or matched rule is no longer authorized. Replay stores selected IDs and intermediate matches in segments of at most 100. Organization managers can inspect and set active and concurrent operation caps. Final publication commits matches, run history and audit together.
+
+Current/prior topic trends and evidence drill-down share the same optional network, source and rule filters. Evidence paging binds the cursor to actor, organization, topic, bounds and filters, and rechecks the cursor observation under the same authorization query.

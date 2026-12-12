@@ -677,12 +677,87 @@ test(
       ),
       [priorEvent.observationId],
     );
+    const filters = new URLSearchParams({
+      network: "INSTAGRAM",
+      source: target.id,
+      rule: shared.id,
+    });
+    const filteredTrend = await (
+      await request(member, trendPath + "?days=7&" + filters)
+    ).json();
+    assert.equal(filteredTrend.previous.buckets[0].observations, 1);
+    const wrongNetwork = new URLSearchParams(filters);
+    wrongNetwork.set("network", "TELEGRAM");
+    assert.deepEqual(
+      (await (await request(member, trendPath + "?" + wrongNetwork)).json())
+        .buckets,
+      [],
+    );
+    const wrongRule = new URLSearchParams(filters);
+    wrongRule.set("rule", personal.id);
+    assert.deepEqual(
+      (await (await request(member, priorEvidence + "&" + wrongRule)).json())
+        .entries,
+      [],
+    );
+    const priorSnapshot = await db.contentObservation.findUniqueOrThrow({
+      where: { id: priorEvent.observationId },
+      select: { contentId: true, versionId: true, observedAt: true },
+    });
+    const pageIds = Array.from({ length: 20 }, () => randomUUID());
+    await db.contentObservation.createMany({
+      data: pageIds.map((id) => ({
+        ...priorSnapshot,
+        id,
+        organizationId: org.id,
+        observationKey: "trend-evidence-" + id,
+      })),
+    });
+    await db.observationMatch.createMany({
+      data: pageIds.map((observationId) => ({
+        organizationId: org.id,
+        observationId,
+        ruleId: shared.id,
+        version: 2,
+        spans: [],
+      })),
+    });
+    const filteredEvidence = priorEvidence + "&" + filters;
+    const firstEvidence = await (
+      await request(member, filteredEvidence)
+    ).json();
+    assert.equal(firstEvidence.entries.length, 20);
+    const after = "&after=" + encodeURIComponent(firstEvidence.next);
+    const lastEvidence = await (
+      await request(member, filteredEvidence + after)
+    ).json();
+    assert.equal(lastEvidence.next, null);
+    assert.equal(
+      new Set(
+        [...firstEvidence.entries, ...lastEvidence.entries].map(({ id }) => id),
+      ).size,
+      21,
+    );
+    assert.equal(
+      (await request(manager, filteredEvidence + after)).status,
+      400,
+    );
+    assert.equal(
+      (await request(member, priorEvidence + "&" + wrongNetwork + after))
+        .status,
+      400,
+    );
+
     for (const [model, id] of [
       [db.socialConnection, connection.id],
       [db.monitoringSource, target.id],
     ]) {
       await model.update({ where: { id }, data: { visibility: "PERSONAL" } });
       assert.equal((await request(member, evaluationDetail)).status, 404);
+      assert.equal(
+        (await request(member, filteredEvidence + after)).status,
+        404,
+      );
       assert.deepEqual(
         (await (await request(member, evaluationPath + topicQuery)).json())
           .evaluations,

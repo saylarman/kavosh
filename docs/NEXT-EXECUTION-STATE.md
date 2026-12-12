@@ -149,3 +149,7 @@ From d68f01d, topic trends compare equal rolling windows and each UTC bucket ope
 The dashboard metric grid and first Edge audit batch are verified. Continue dynamic route workflows with controlled authenticated fixtures, and preserve the screenshot provenance in docs/ui-audit/README.md. Ranking evaluation migration 068 and segmented replay migration 069 are the active implementation workstreams.
 
 Migrations 068–069 implement topic ranking evaluation history with current evidence ACL, versioned topic policy, and historical jobs with tenant-scoped durable segments and configurable concurrency limits. Next add keyword and hashtag ranking, separate popularity and relevance metrics, arbitrary analysis dates and filters, remaining authenticated UI coverage and native queue acceptance.
+
+GitHub verified master at 096e1bc849141db1ccadb5a4df3b261160ea32f5, with no ahead or behind commits after publication of the dashboard audit and migrations 068–069. The next batch binds period evidence pagination to the actor, organization, topic, time bounds and analytical filters.
+
+Filtered trend comparison and both evidence windows share network, source and rule filters. Verification covered 79 isolated integration tests, 23 authenticated Edge scenarios, and the controlled authenticated comparison and quota captures. Next add observation/publication date and term filters, keyword and hashtag rankings, and independently reported popularity metrics. The next visual batch is authenticated populated and revoked source evidence.

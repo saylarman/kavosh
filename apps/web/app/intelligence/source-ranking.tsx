@@ -138,6 +138,15 @@ const copy = {
 
 const factors = ["posts", "rules", "recency"] as const;
 const defaults = { posts: 4, rules: 2, recency: 1 };
+const evaluationTimestamp = {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  fractionalSecondDigits: 3,
+} satisfies Intl.DateTimeFormatOptions;
 
 function RankingComparison({
   evaluations,
@@ -158,10 +167,7 @@ function RankingComparison({
   const locale = language === "fa" ? "fa-IR" : "en";
   const number = new Intl.NumberFormat(locale);
   const delta = new Intl.NumberFormat(locale, { signDisplay: "exceptZero" });
-  const timestamp = new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium",
-    timeStyle: "medium",
-  });
+  const timestamp = new Intl.DateTimeFormat(locale, evaluationTimestamp);
 
   async function compare() {
     setPending(true);
@@ -437,7 +443,7 @@ export function SourceRanking({
   const displayed = selected?.result ?? results;
   const evaluationDate = new Intl.DateTimeFormat(
     language === "fa" ? "fa-IR" : "en",
-    { dateStyle: "medium", timeStyle: "short" },
+    evaluationTimestamp,
   );
 
   async function loadEvaluations(older = false) {

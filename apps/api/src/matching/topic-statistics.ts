@@ -13,7 +13,9 @@ import {
   Req,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { isUUID } from "class-validator";
 import type { Request } from "express";
+import { createHash } from "node:crypto";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { rankingPolicyFor, rankSources } from "../intelligence/ranking";
@@ -52,6 +54,25 @@ async function authorizedTopicMatches(
       some: rankingTopicMatch(organizationId, userId, topicId, ruleId),
     },
   };
+}
+
+function topicSourceScope(
+  organizationId: string,
+  userId: string,
+  network?: string,
+  sourceId?: string,
+) {
+  if (
+    network !== undefined &&
+    network !== "TELEGRAM" &&
+    network !== "INSTAGRAM"
+  )
+    throw new BadRequestException("Unknown topic analysis network");
+  return {
+    ...eligibleMatchingSource(organizationId, userId),
+    id: sourceId,
+    provider: network,
+  } satisfies Prisma.MonitoringSourceWhereInput;
 }
 
 @Controller("organizations/:organizationId/saved-rules/topics")
@@ -138,10 +159,16 @@ export class TopicStatisticsController {
     @Param("topicId", ParseUUIDPipe) topicId: string,
     @Query("days") days: string | undefined,
     @Query("interval") interval: string | undefined,
+    @Query("network") network: string | undefined,
+    @Query("source", new ParseUUIDPipe({ optional: true }))
+    sourceId: string | undefined,
+    @Query("rule", new ParseUUIDPipe({ optional: true }))
+    ruleId: string | undefined,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
     const grouping = interval ?? "day";
+    const source = topicSourceScope(organizationId, userId, network, sourceId);
     if (
       (days !== undefined && !["7", "30", "90"].includes(days)) ||
       (grouping !== "day" && grouping !== "week" && grouping !== "month")
@@ -157,8 +184,8 @@ export class TopicStatisticsController {
           organizationId,
           userId,
           topicId,
+          ruleId,
         );
-        const source = eligibleMatchingSource(organizationId, userId);
         const read = (start: Date, end: Date) =>
           tx.contentObservation.findMany({
             where: {
@@ -278,11 +305,16 @@ export class TopicStatisticsController {
     @Param("topicId", ParseUUIDPipe) topicId: string,
     @Query("from") from: string,
     @Query("through") through: string,
-    @Query("after", new ParseUUIDPipe({ optional: true }))
-    after: string | undefined,
+    @Query("network") network: string | undefined,
+    @Query("source", new ParseUUIDPipe({ optional: true }))
+    sourceId: string | undefined,
+    @Query("rule", new ParseUUIDPipe({ optional: true }))
+    ruleId: string | undefined,
+    @Query("after") after: string | undefined,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
+    const source = topicSourceScope(organizationId, userId, network, sourceId);
     const start = new Date(from);
     const end = new Date(through);
     if (
@@ -294,6 +326,30 @@ export class TopicStatisticsController {
       +end - +start > 31 * 86_400_000
     )
       throw new BadRequestException("Invalid evidence interval");
+    const cursorScope = createHash("sha256")
+      .update(
+        JSON.stringify([
+          organizationId,
+          userId,
+          topicId,
+          from,
+          through,
+          network,
+          sourceId,
+          ruleId,
+        ]),
+      )
+      .digest("hex");
+    let cursor: string | undefined;
+    if (after !== undefined) {
+      const [id, scope, extra] =
+        typeof after === "string" && after.length === 101
+          ? after.split(".")
+          : [];
+      if (!id || !isUUID(id) || scope !== cursorScope || extra !== undefined)
+        throw new BadRequestException("Invalid evidence cursor");
+      cursor = id;
+    }
     return this.db.$transaction(
       async (tx) => {
         const matched = await authorizedTopicMatches(
@@ -301,25 +357,24 @@ export class TopicStatisticsController {
           organizationId,
           userId,
           topicId,
+          ruleId,
         );
         const where = {
           ...matched,
           observedAt: { gte: start, lt: end },
-          version: {
-            content: { source: eligibleMatchingSource(organizationId, userId) },
-          },
+          version: { content: { source } },
         };
         if (
-          after &&
+          cursor &&
           !(await tx.contentObservation.findFirst({
-            where: { ...where, id: after },
+            where: { ...where, id: cursor },
             select: { id: true },
           }))
         )
           throw new NotFoundException();
         const rows = await tx.contentObservation.findMany({
           where,
-          ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
           orderBy: [{ observedAt: "desc" }, { id: "desc" }],
           take: 21,
           select: {
@@ -338,7 +393,7 @@ export class TopicStatisticsController {
           },
         });
         return {
-          next: rows[20] ? rows[19].id : null,
+          next: rows[20] ? rows[19].id + "." + cursorScope : null,
           entries: rows.slice(0, 20).map(({ id, observedAt, version }) => ({
             id,
             observedAt,
@@ -383,11 +438,12 @@ export class TopicStatisticsController {
           topicId,
           ruleId,
         );
-        const source = {
-          ...eligibleMatchingSource(organizationId, userId),
-          ...(sourceId ? { id: sourceId } : {}),
-          ...(network ? { provider: network } : {}),
-        };
+        const source = topicSourceScope(
+          organizationId,
+          userId,
+          network,
+          sourceId,
+        );
         const rows = await tx.contentObservation.findMany({
           where: {
             ...matched,

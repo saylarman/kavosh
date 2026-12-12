@@ -155,7 +155,7 @@ test("a report recipient consents privately and observes schedule-owner revocati
 
 test("an organization manager binds a Persian topic to a source rule", async ({
   page,
-}) => {
+}, testInfo) => {
   const db = new PrismaClient({
     adapter: new PrismaPg({
       connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
@@ -201,6 +201,13 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     const currentStart = await firstBound.getAttribute("datetime");
     await trend.getByRole("checkbox", { name: "نمایش دورهٔ قبلی" }).check();
     await expect(firstBound).not.toHaveAttribute("datetime", currentStart!);
+    const filteredTrend = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname.endsWith("/trend") &&
+        new URL(response.url()).searchParams.get("network") === "TELEGRAM",
+    );
+    await trend.getByLabel("شبکهٔ روند").selectOption("TELEGRAM");
+    expect((await filteredTrend).ok()).toBe(true);
     await expect(
       editor.getByRole("region", { name: "رتبه‌بندی موضوع" }),
     ).toBeVisible();
@@ -303,12 +310,22 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     });
     await compare.getByLabel("مبنای مقایسه").selectOption(evaluationIds[0]);
     await compare.getByLabel("رتبه‌بندی دوم").selectOption(evaluationIds[1]);
+    const comparisonOptions = await compare
+      .getByLabel("مبنای مقایسه")
+      .getByRole("option")
+      .allTextContents();
+    expect(comparisonOptions.slice(1)).toHaveLength(2);
+    expect(new Set(comparisonOptions.slice(1)).size).toBe(2);
     await compare
       .getByRole("button", { name: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده" })
       .click();
     await expect(
       compare.getByRole("table", { name: "بازهٔ ارزیابی" }),
     ).toBeVisible();
+    if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
+      await topicRanking.screenshot({
+        path: testInfo.outputPath("topic-ranking-comparison-fa.png"),
+      });
 
     const archive = page.getByRole("region", { name: "مشاهده‌های اخیر" });
     await archive
@@ -400,6 +417,10 @@ test("an organization manager binds a Persian topic to a source rule", async ({
           )?.activeLimit,
       )
       .toBe(5);
+    if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
+      await queuedReplay.screenshot({
+        path: testInfo.outputPath("historical-replay-quota-fa.png"),
+      });
     await queuedReplay.getByLabel("از (UTC)").fill(day);
     await queuedReplay.getByLabel("تا (UTC)").fill(day);
     await queuedReplay

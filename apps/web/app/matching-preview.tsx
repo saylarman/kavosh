@@ -1135,6 +1135,10 @@ export function MatchingPreview({
                   <TopicTrendPanel
                     organizationId={organizationId}
                     topicId={row.id}
+                    sources={sources ?? []}
+                    rules={rules.filter(
+                      (rule) => rule.active && rule.topicId === row.id,
+                    )}
                     endpoint={
                       topicsPath + "/" + encodeURIComponent(row.id) + "/trend"
                     }
