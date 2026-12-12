@@ -15,11 +15,110 @@ import {
 } from "./scope";
 
 const day = 86_400_000;
-const observationLimit = 2000;
+const observationLimit = 5000;
 const batchSize = 100;
 const characterLimit = 2_000_000;
 const attemptLimit = 4;
 const actorQueueLimit = 3;
+function configuredLimit(
+  value: string | undefined,
+  fallback: number,
+  maximum: number,
+) {
+  if (value === undefined) return fallback;
+  const parsed = Number(value);
+  if (
+    !/^\d+$/u.test(value) ||
+    !Number.isSafeInteger(parsed) ||
+    parsed < 1 ||
+    parsed > maximum
+  )
+    throw new RangeError("Invalid historical matching quota");
+  return parsed;
+}
+
+async function lockAdmission(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+) {
+  await tx.$executeRaw`
+    INSERT INTO "HistoricalMatchingAdmission" ("organizationId", "revision")
+    VALUES (${organizationId}::uuid, 1)
+    ON CONFLICT ("organizationId") DO UPDATE
+      SET "revision" = "HistoricalMatchingAdmission"."revision" + 1
+  `;
+}
+
+export async function historicalMatchingQuota(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  now = new Date(),
+) {
+  const config = await tx.historicalMatchingAdmission.findUnique({
+    where: { organizationId },
+    select: { activeLimit: true, runningLimit: true, configVersion: true },
+  });
+  const activeLimit =
+    config?.activeLimit ??
+    configuredLimit(process.env.KAVOSH_HISTORICAL_ACTIVE_LIMIT, 12, 1000);
+  const runningLimit = Math.min(
+    activeLimit,
+    config?.runningLimit ??
+      configuredLimit(process.env.KAVOSH_HISTORICAL_RUNNING_LIMIT, 2, 100),
+  );
+  const active = await tx.historicalMatchingJob.count({
+    where: { organizationId, status: { in: ["QUEUED", "RUNNING"] } },
+  });
+  const running = await tx.historicalMatchingJob.count({
+    where: { organizationId, status: "RUNNING", leaseUntil: { gt: now } },
+  });
+  return {
+    active,
+    running,
+    activeLimit,
+    runningLimit,
+    version: config?.configVersion ?? 0,
+  };
+}
+
+export async function updateHistoricalMatchingQuota(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  input: { expectedVersion: number; activeLimit: number; runningLimit: number },
+) {
+  if (input.runningLimit > input.activeLimit)
+    throw new BadRequestException("Running limit cannot exceed active limit");
+  await lockAdmission(tx, organizationId);
+  const changed = await tx.historicalMatchingAdmission.updateMany({
+    where: { organizationId, configVersion: input.expectedVersion },
+    data: {
+      activeLimit: input.activeLimit,
+      runningLimit: input.runningLimit,
+      configVersion: { increment: 1 },
+    },
+  });
+  if (changed.count !== 1)
+    throw new ConflictException("Historical matching quota changed");
+  return historicalMatchingQuota(tx, organizationId);
+}
+
+function slices<T>(items: readonly T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let offset = 0; offset < items.length; offset += size)
+    result.push(items.slice(offset, offset + size));
+  return result;
+}
+
+async function clearSegments(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  jobId: string,
+) {
+  await tx.historicalMatchingSegment.updateMany({
+    where: { organizationId, jobId },
+    data: { matches: [] },
+  });
+}
 
 export const historicalMatchingJobView = {
   id: true,
@@ -31,6 +130,7 @@ export const historicalMatchingJobView = {
   status: true,
   attempts: true,
   processed: true,
+  selectedCount: true,
   evaluated: true,
   matched: true,
   inserted: true,
@@ -132,12 +232,19 @@ export async function enqueueHistoricalMatchingJob(
     return existing;
   }
 
+  await lockAdmission(tx, organizationId);
+  const active = { organizationId, status: { in: ["QUEUED", "RUNNING"] } };
   const pending = await tx.historicalMatchingJob.count({
-    where: { organizationId, actorId, status: { in: ["QUEUED", "RUNNING"] } },
+    where: { ...active, actorId },
   });
   if (pending >= actorQueueLimit)
     throw new ConflictException(
       "Wait for queued historical matching jobs before submitting more",
+    );
+  const quota = await historicalMatchingQuota(tx, organizationId);
+  if (quota.active >= quota.activeLimit)
+    throw new ConflictException(
+      "The organization's historical matching queue is full",
     );
 
   const observations = await tx.contentObservation.findMany({
@@ -169,10 +276,21 @@ export async function enqueueHistoricalMatchingJob(
       key,
       correlationId,
       retryOfId: retry?.id,
-      observationIds: observations.map(({ id }) => id),
+      selectedCount: observations.length,
+      observationIds: [],
     },
     select: historicalMatchingJobView,
   });
+  if (observations.length)
+    await tx.historicalMatchingSegment.createMany({
+      data: slices(observations, batchSize).map((batch, index) => ({
+        organizationId,
+        jobId: job.id,
+        offset: index * batchSize,
+        observationIds: batch.map(({ id }) => id),
+        matches: [],
+      })),
+    });
   await tx.auditEvent.create({
     data: {
       organizationId,
@@ -209,7 +327,11 @@ export async function controlHistoricalMatchingJob(
   };
   const job = await tx.historicalMatchingJob.findFirst({
     where,
-    select: { ...historicalMatchingJobView, observationIds: true },
+    select: {
+      ...historicalMatchingJobView,
+      observationIds: true,
+      selectedCount: true,
+    },
   });
   if (!job) throw new ForbiddenException();
   if (operation.kind === "retry") {
@@ -233,7 +355,19 @@ export async function controlHistoricalMatchingJob(
         through: job.through,
         key: operation.key,
       },
-      { id: job.id, observationIds: job.observationIds },
+      {
+        id: job.id,
+        observationIds:
+          job.selectedCount === null
+            ? job.observationIds
+            : (
+                await tx.historicalMatchingSegment.findMany({
+                  where: { organizationId, jobId },
+                  select: { observationIds: true },
+                  orderBy: { offset: "asc" },
+                })
+              ).flatMap((segment) => segment.observationIds),
+      },
     );
   }
   const [cancelled] = await tx.historicalMatchingJob.updateManyAndReturn({
@@ -250,6 +384,7 @@ export async function controlHistoricalMatchingJob(
   });
   if (!cancelled)
     throw new ConflictException("Historical job is already finished");
+  await clearSegments(tx, organizationId, jobId);
   await tx.auditEvent.create({
     data: {
       organizationId,
@@ -277,7 +412,7 @@ export async function dispatchHistoricalMatchingJobs(
   send: (id: string, generation: number) => Promise<unknown>,
 ) {
   const now = new Date();
-  await db.historicalMatchingJob.updateMany({
+  const exhausted = await db.historicalMatchingJob.updateManyAndReturn({
     where: { ...dispatchable(now), attempts: { gte: attemptLimit } },
     data: {
       status: "FAILED",
@@ -287,7 +422,10 @@ export async function dispatchHistoricalMatchingJobs(
       leaseToken: null,
       leaseUntil: null,
     },
+    select: { id: true, organizationId: true },
   });
+  for (const job of exhausted)
+    await clearSegments(db, job.organizationId, job.id);
   const queued = await db.historicalMatchingJob.findMany({
     where: { ...dispatchable(now), attempts: { lt: attemptLimit } },
     select: { id: true, generation: true },
@@ -372,22 +510,41 @@ export async function runHistoricalMatchingJob(
 ) {
   const now = new Date();
   const leaseToken = randomUUID();
-  const [job] = await db.historicalMatchingJob.updateManyAndReturn({
-    where: {
-      id,
-      ...dispatchable(now),
-      generation,
-      attempts: { lt: attemptLimit },
+  const job = await db.$transaction(
+    async (tx) => {
+      const candidate = await tx.historicalMatchingJob.findFirst({
+        where: {
+          id,
+          ...dispatchable(now),
+          generation,
+          attempts: { lt: attemptLimit },
+        },
+        select: { organizationId: true },
+      });
+      if (!candidate) return;
+      await lockAdmission(tx, candidate.organizationId);
+      const quota = await historicalMatchingQuota(tx, candidate.organizationId);
+      if (quota.running >= quota.runningLimit) return;
+      const [claimed] = await tx.historicalMatchingJob.updateManyAndReturn({
+        where: {
+          id,
+          ...dispatchable(now),
+          generation,
+          attempts: { lt: attemptLimit },
+        },
+        data: {
+          status: "RUNNING",
+          attempts: { increment: 1 },
+          generation: { increment: 1 },
+          failureCode: null,
+          leaseToken,
+          leaseUntil: new Date(now.getTime() + 90_000),
+        },
+      });
+      return claimed;
     },
-    data: {
-      status: "RUNNING",
-      attempts: { increment: 1 },
-      generation: { increment: 1 },
-      failureCode: null,
-      leaseToken,
-      leaseUntil: new Date(now.getTime() + 90_000),
-    },
-  });
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+  );
   if (!job) return;
   const fence = () => ({
     id,
@@ -401,6 +558,11 @@ export async function runHistoricalMatchingJob(
   try {
     await db.$transaction(
       async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM "HistoricalMatchingJob"
+          WHERE id = ${id}::uuid AND "organizationId" = ${organizationId}::uuid
+          FOR NO KEY UPDATE
+        `;
         async function finish(
           data: Prisma.HistoricalMatchingJobUpdateManyMutationInput,
         ) {
@@ -415,6 +577,7 @@ export async function runHistoricalMatchingJob(
             },
           });
           if (updated.count !== 1) throw new HistoricalLeaseLost();
+          await clearSegments(tx, organizationId, id);
         }
         if (
           !(await tx.historicalMatchingJob.findFirst({
@@ -454,10 +617,22 @@ export async function runHistoricalMatchingJob(
             select: { definition: true },
           });
         const rule = parseRule(historicalVersion.definition);
-        const batch = job.observationIds.slice(
-          job.processed,
-          job.processed + batchSize,
-        );
+        const total = job.selectedCount ?? job.observationIds.length;
+        const segment =
+          job.selectedCount !== null && job.processed < total
+            ? await tx.historicalMatchingSegment.findUniqueOrThrow({
+                where: {
+                  organizationId_jobId_offset: {
+                    organizationId,
+                    jobId: id,
+                    offset: job.processed,
+                  },
+                },
+              })
+            : null;
+        const batch =
+          segment?.observationIds ??
+          job.observationIds.slice(job.processed, job.processed + batchSize);
         const observations = await tx.contentObservation.findMany({
           where: {
             ...observationScope(organizationId, actorId, sourceId),
@@ -479,10 +654,13 @@ export async function runHistoricalMatchingJob(
           await finish({ status: "FAILED", failureCode: "INPUT_LIMIT" });
           return;
         }
-        const matches = job.staged as {
+        type StagedMatch = {
           observationId: string;
           spans: Prisma.InputJsonValue;
-        }[];
+        };
+        const matches: StagedMatch[] = segment
+          ? []
+          : (job.staged as StagedMatch[]);
         for (const observation of observations) {
           const result = matchContent(observation.version.text, rule);
           if (result.matched)
@@ -499,13 +677,24 @@ export async function runHistoricalMatchingJob(
           sourceId,
         );
         const processed = job.processed + batch.length;
-        if (processed < job.observationIds.length) {
+        if (segment)
+          await tx.historicalMatchingSegment.update({
+            where: {
+              organizationId_jobId_offset: {
+                organizationId,
+                jobId: id,
+                offset: segment.offset,
+              },
+            },
+            data: { matches },
+          });
+        if (processed < total) {
           const next = await tx.historicalMatchingJob.updateMany({
             where: fence(),
             data: {
               processed,
               characters,
-              staged: matches,
+              ...(segment ? {} : { staged: matches }),
               status: "QUEUED",
               attempts: 0,
               availableAt: new Date(),
@@ -516,32 +705,55 @@ export async function runHistoricalMatchingJob(
           if (!next.count) throw new HistoricalLeaseLost();
           return;
         }
-        const currentCount = await tx.contentObservation.count({
-          where: {
-            ...observationScope(organizationId, actorId, sourceId),
-            id: { in: job.observationIds },
-          },
-        });
-        if (currentCount !== processed) {
+        const segments =
+          job.selectedCount === null
+            ? []
+            : await tx.historicalMatchingSegment.findMany({
+                where: { organizationId, jobId: id },
+                select: { observationIds: true, matches: true },
+                orderBy: { offset: "asc" },
+              });
+        const frozen =
+          job.selectedCount === null
+            ? job.observationIds
+            : segments.flatMap((row) => row.observationIds);
+        let currentCount = 0;
+        for (const ids of slices(frozen, 500))
+          currentCount += await tx.contentObservation.count({
+            where: {
+              ...observationScope(organizationId, actorId, sourceId),
+              id: { in: ids },
+            },
+          });
+        if (
+          currentCount !== processed ||
+          new Set(frozen).size !== processed ||
+          processed !== total
+        ) {
           await finish({ status: "FAILED", failureCode: "INPUT_CHANGED" });
           return;
         }
-        const inserted = matches.length
-          ? (
-              await tx.observationMatch.createMany({
-                data: matches.map((match) => ({
-                  ...match,
-                  organizationId,
-                  ruleId,
-                  version,
-                })),
-                skipDuplicates: true,
-              })
-            ).count
-          : 0;
+        const finalMatches =
+          job.selectedCount === null
+            ? matches
+            : segments.flatMap((row) => row.matches as StagedMatch[]);
+        let inserted = 0;
+        for (const finalBatch of slices(finalMatches, 500)) {
+          inserted += (
+            await tx.observationMatch.createMany({
+              data: finalBatch.map((match) => ({
+                ...match,
+                organizationId,
+                ruleId,
+                version,
+              })),
+              skipDuplicates: true,
+            })
+          ).count;
+        }
         const counts = {
           evaluated: processed,
-          matched: matches.length,
+          matched: finalMatches.length,
           inserted,
         };
         await tx.historicalMatchingRun.create({
@@ -575,7 +787,7 @@ export async function runHistoricalMatchingJob(
   } catch (error) {
     if (error instanceof HistoricalLeaseLost) return;
     const retry = job.attempts < attemptLimit;
-    await db.historicalMatchingJob.updateMany({
+    const updated = await db.historicalMatchingJob.updateMany({
       where: fence(),
       data: {
         status: retry ? "QUEUED" : "FAILED",
@@ -587,5 +799,6 @@ export async function runHistoricalMatchingJob(
         leaseUntil: null,
       },
     });
+    if (!retry && updated.count) await clearSegments(db, organizationId, id);
   }
 }

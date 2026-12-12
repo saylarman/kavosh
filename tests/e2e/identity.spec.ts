@@ -237,6 +237,79 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await expect(
       editor.getByRole("listitem").filter({ hasText: "قاعده آزمایشی موضوع" }),
     ).toContainText("موضوع آزمایشی");
+    await editor.getByText("موضوع‌ها", { exact: true }).click();
+    await editor
+      .getByRole("button", { name: "آمار موضوع", exact: true })
+      .click();
+    const topicRanking = editor.getByRole("region", {
+      name: "رتبه‌بندی موضوع",
+    });
+    await topicRanking
+      .getByText("سیاست رتبه‌بندی موضوع", { exact: true })
+      .click();
+    await topicRanking
+      .getByLabel("وزن · مطالب یکتا", { exact: true })
+      .last()
+      .fill("5");
+    const publishedPolicy = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/ranking-policies") &&
+        response.request().method() === "POST",
+    );
+    await topicRanking
+      .getByRole("button", { name: "انتشار نسخهٔ جدید" })
+      .click();
+    const policyResponse = await publishedPolicy;
+    expect(policyResponse.status()).toBe(201);
+    const policy = await db.rankingPolicyVersion.findFirstOrThrow({
+      where: { organizationId, topicId: { not: null }, posts: 5 },
+      select: { version: true, topicId: true },
+    });
+    const evaluationIds: string[] = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const saved = page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname.endsWith("/ranking-evaluations") &&
+          new URL(response.url()).searchParams.has("topicId") &&
+          response.request().method() === "POST",
+      );
+      await topicRanking
+        .getByRole("button", { name: "محاسبه و ذخیرهٔ رتبه‌بندی" })
+        .click();
+      expect((await saved).status()).toBe(201);
+      const evaluation = await db.rankingEvaluation.findFirstOrThrow({
+        where: {
+          organizationId,
+          topicId: policy.topicId,
+          id: { notIn: evaluationIds },
+        },
+        select: { id: true, result: true },
+      });
+      expect(evaluation.result).toMatchObject({
+        policyVersion: policy.version,
+      });
+      evaluationIds.push(evaluation.id);
+    }
+    await page.reload();
+    await editor.getByText("موضوع‌ها", { exact: true }).click();
+    await editor
+      .getByRole("button", { name: "آمار موضوع", exact: true })
+      .click();
+    await topicRanking
+      .getByText("تاریخچهٔ رتبه‌بندی من", { exact: true })
+      .click();
+    const compare = topicRanking.getByRole("region", {
+      name: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده",
+    });
+    await compare.getByLabel("مبنای مقایسه").selectOption(evaluationIds[0]);
+    await compare.getByLabel("رتبه‌بندی دوم").selectOption(evaluationIds[1]);
+    await compare
+      .getByRole("button", { name: "مقایسهٔ رتبه‌بندی‌های ذخیره‌شده" })
+      .click();
+    await expect(
+      compare.getByRole("table", { name: "بازهٔ ارزیابی" }),
+    ).toBeVisible();
+
     const archive = page.getByRole("region", { name: "مشاهده‌های اخیر" });
     await archive
       .getByRole("combobox", { name: "موضوع", exact: true })
@@ -307,6 +380,26 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     const queuedReplay = editor.getByRole("region", {
       name: "بازپردازش تاریخچه",
     });
+    await queuedReplay
+      .getByText("سهمیهٔ بازپردازش سازمان", { exact: true })
+      .click();
+    await queuedReplay
+      .getByLabel("کارهای فعال شامل در صف و در حال اجرا")
+      .fill("5");
+    await queuedReplay
+      .getByLabel("کارهای در حال اجرا", { exact: true })
+      .fill("1");
+    await queuedReplay.getByRole("button", { name: "ذخیرهٔ سهمیه" }).click();
+    await expect
+      .poll(
+        async () =>
+          (
+            await db.historicalMatchingAdmission.findUnique({
+              where: { organizationId },
+            })
+          )?.activeLimit,
+      )
+      .toBe(5);
     await queuedReplay.getByLabel("از (UTC)").fill(day);
     await queuedReplay.getByLabel("تا (UTC)").fill(day);
     await queuedReplay

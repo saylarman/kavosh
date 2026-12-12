@@ -8,11 +8,20 @@ type Job = {
   through: string;
   version: number;
   processed: number;
+  selectedCount?: number | null;
   status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELLED";
   evaluated: number | null;
   matched: number | null;
   inserted: number | null;
   failureCode: string | null;
+};
+
+type Quota = {
+  active: number;
+  running: number;
+  activeLimit: number;
+  runningLimit: number;
+  version: number;
 };
 
 const copy = {
@@ -25,12 +34,16 @@ const copy = {
     submit: "درخواست بازپردازش",
     refresh: "به‌روزرسانی",
     empty: "درخواستی ثبت نشده است.",
-    limits: "حداکثر ۹۰ روز و ۲۰۰۰ مشاهده",
+    limits: "حداکثر ۹۰ روز و ۵۰۰۰ مشاهده",
     error: "انجام درخواست ممکن نشد.",
     denied: "دسترسی به بازپردازش وجود ندارد.",
     range: "بازهٔ معتبر تا ۹۰ روز انتخاب کنید.",
     evaluated: "بررسی‌شده",
     progress: "پیشرفت ذخیره‌شده",
+    quota: "سهمیهٔ بازپردازش سازمان",
+    activeQuota: "کارهای فعال شامل در صف و در حال اجرا",
+    runningQuota: "کارهای در حال اجرا",
+    saveQuota: "ذخیرهٔ سهمیه",
     matched: "منطبق",
     inserted: "ثبت‌شده",
     version: "نسخه",
@@ -51,12 +64,16 @@ const copy = {
     submit: "Request reprocessing",
     refresh: "Refresh",
     empty: "No requests yet.",
-    limits: "Up to 90 days and 2,000 observations",
+    limits: "Up to 90 days and 5,000 observations",
     error: "The request could not be completed.",
     denied: "You do not have access to reprocessing.",
     range: "Choose a valid range of up to 90 days.",
     evaluated: "Evaluated",
     progress: "Saved progress",
+    quota: "Organization reprocessing quota",
+    activeQuota: "Active jobs including queued and running",
+    runningQuota: "Running jobs",
+    saveQuota: "Save quota",
     matched: "Matched",
     inserted: "Inserted",
     version: "Version",
@@ -84,6 +101,131 @@ export function HistoricalMatchingJobs(props: {
       }
       {...props}
     />
+  );
+}
+
+function HistoricalQuota({
+  organizationId,
+  language,
+  refresh,
+}: {
+  organizationId: string;
+  language: keyof typeof copy;
+  refresh: number;
+}) {
+  const t = copy[language];
+  const format = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en");
+  const path =
+    "/api/v1/organizations/" +
+    encodeURIComponent(organizationId) +
+    "/saved-rules/historical-quota";
+  const [quota, setQuota] = useState<Quota>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function read() {
+      try {
+        const response = await fetch(path, {
+          cache: "no-store",
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(10_000),
+          ]),
+        });
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          setQuota(undefined);
+          return;
+        }
+        if (!response.ok) throw new Error();
+        const value: Quota = await response.json();
+        if (!controller.signal.aborted)
+          setQuota((current) =>
+            !current || value.version >= current.version ? value : current,
+          );
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+    }
+    void read();
+    return () => controller.abort();
+  }, [path, refresh]);
+
+  if (!quota) return failed ? <p role="alert">{t.error}</p> : null;
+  return (
+    <details>
+      <summary>{t.quota}</summary>
+      <p>
+        {t.activeQuota}{" "}
+        <bdi>
+          {format.format(quota.active)} / {format.format(quota.activeLimit)}
+        </bdi>
+      </p>
+      <p>
+        {t.runningQuota}{" "}
+        <bdi>
+          {format.format(quota.running)} / {format.format(quota.runningLimit)}
+        </bdi>
+      </p>
+      <form
+        key={quota.version}
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          setBusy(true);
+          setFailed(false);
+          try {
+            const response = await fetch(path, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              signal: AbortSignal.timeout(10_000),
+              body: JSON.stringify({
+                expectedVersion: quota.version,
+                activeLimit: Number(data.get("activeLimit")),
+                runningLimit: Number(data.get("runningLimit")),
+              }),
+            });
+            if (!response.ok) {
+              if (response.status === 401 || response.status === 403)
+                setQuota(undefined);
+              throw new Error();
+            }
+            setQuota(await response.json());
+          } catch {
+            setFailed(true);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <label>
+          {t.activeQuota}{" "}
+          <input
+            name="activeLimit"
+            type="number"
+            min={1}
+            max={1000}
+            defaultValue={quota.activeLimit}
+            required
+          />
+        </label>
+        <label>
+          {t.runningQuota}{" "}
+          <input
+            name="runningLimit"
+            type="number"
+            min={1}
+            max={100}
+            defaultValue={quota.runningLimit}
+            required
+          />
+        </label>
+        <button disabled={busy}>{t.saveQuota}</button>
+      </form>
+      {failed && <p role="alert">{t.error}</p>}
+    </details>
   );
 }
 
@@ -216,6 +358,11 @@ function JobPanel({
       aria-label={t.title}
     >
       <h3>{t.title}</h3>
+      <HistoricalQuota
+        organizationId={organizationId}
+        language={language}
+        refresh={refresh}
+      />
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -289,10 +436,15 @@ function JobPanel({
             {" · "}
             {t.statuses[job.status]}
             {(job.status === "QUEUED" || job.status === "RUNNING") &&
-              job.processed > 0 && (
+              (job.processed > 0 || job.selectedCount != null) && (
                 <>
                   {" · "}
-                  {t.progress} {job.processed.toLocaleString(language)}
+                  {t.progress}{" "}
+                  <bdi>
+                    {job.processed.toLocaleString(language)}
+                    {job.selectedCount != null &&
+                      " / " + job.selectedCount.toLocaleString(language)}
+                  </bdi>
                 </>
               )}
             {job.evaluated !== null && (

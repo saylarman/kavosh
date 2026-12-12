@@ -16,8 +16,9 @@ import type { Prisma } from "@prisma/client";
 import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
-import { rankSources } from "../intelligence/ranking";
-import { eligibleMatchingSource, readableMatchingRule } from "./scope";
+import { rankingPolicyFor, rankSources } from "../intelligence/ranking";
+import { eligibleMatchingSource } from "./scope";
+import { rankingTopicMatch, visibleTopic } from "./topic-access";
 import {
   topicFrequency,
   topicFrequencyObservationLimit,
@@ -41,33 +42,14 @@ async function authorizedTopicMatches(
   });
   if (!membership) throw new ForbiddenException();
   const topic = await tx.matchingTopic.findFirst({
-    where: {
-      id: topicId,
-      organizationId,
-      status: "ACTIVE",
-      OR: [
-        { visibility: "ORGANIZATION" },
-        { visibility: "PERSONAL", ownerId: userId },
-        { visibility: "TEAM", team: { members: { some: { userId } } } },
-      ],
-    },
+    where: visibleTopic(organizationId, userId, topicId),
     select: { id: true },
   });
   if (!topic) throw new NotFoundException();
   return {
     organizationId,
     matches: {
-      some: {
-        ruleVersion: {
-          topicId,
-          rule: {
-            ...readableMatchingRule(organizationId, userId),
-            active: true,
-            topicId,
-            ...(ruleId ? { id: ruleId } : {}),
-          },
-        },
-      },
+      some: rankingTopicMatch(organizationId, userId, topicId, ruleId),
     },
   };
 }
@@ -125,11 +107,12 @@ export class TopicStatisticsController {
         });
         if (rows.length > 1000)
           throw new PayloadTooLargeException("Choose a smaller ranking window");
-        const policy = await tx.rankingPolicyVersion.findFirst({
-          where: { organizationId, effectiveAt: { lte: through } },
-          orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
-          select: { posts: true, rules: true, recency: true, version: true },
-        });
+        const policy = await rankingPolicyFor(
+          tx,
+          organizationId,
+          through,
+          topicId,
+        );
         return {
           from,
           through,

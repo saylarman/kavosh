@@ -42,12 +42,15 @@ import {
   readableMatchingRule,
   teamRulePublisher,
 } from "./scope";
+import { topicAudience } from "./topic-access";
 import { matchContent, parseRule } from "./rules";
 import {
   controlHistoricalMatchingJob,
   enqueueHistoricalMatchingJob,
   historicalMatchingJobRuleScope,
   historicalMatchingJobView,
+  historicalMatchingQuota,
+  updateHistoricalMatchingQuota,
 } from "./historical-jobs";
 
 class TopicInput {
@@ -131,32 +134,6 @@ function topicMetadata(input: TopicMetadata) {
       : undefined,
   };
 }
-function topicAudience(
-  actor: string,
-  edit: boolean,
-): Prisma.MatchingTopicWhereInput[] {
-  return [
-    {
-      visibility: "ORGANIZATION",
-      ...(edit
-        ? {
-            organization: {
-              memberships: {
-                some: organizationMembership(actor, "workspace.manage"),
-              },
-            },
-          }
-        : {}),
-    },
-    { visibility: "PERSONAL", ownerId: actor },
-    {
-      visibility: "TEAM",
-      team: edit
-        ? teamRulePublisher(actor)
-        : { members: { some: { userId: actor } } },
-    },
-  ];
-}
 class NewRule extends RuleDefinition {
   @IsOptional()
   @IsIn(["PERSONAL", "ORGANIZATION", "TEAM"])
@@ -200,6 +177,23 @@ class HistoricalInput {
 class RetryHistoricalJobInput {
   @IsUUID()
   key!: string;
+}
+
+class HistoricalQuotaInput {
+  @IsInt()
+  @Min(0)
+  @Max(2147483646)
+  expectedVersion!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  activeLimit!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  runningLimit!: number;
 }
 
 class HistoricalJobInput extends HistoricalInput {
@@ -565,6 +559,52 @@ export class SavedRulesController {
     });
   }
 
+  @Get("historical-quota")
+  @Header("Cache-Control", "no-store")
+  async historicalQuota(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        await this.requireHistoricalQuotaManager(tx, organizationId, userId);
+        return historicalMatchingQuota(tx, organizationId);
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+  }
+
+  @Patch("historical-quota")
+  @Header("Cache-Control", "no-store")
+  async configureHistoricalQuota(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+    @Body() input: HistoricalQuotaInput,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    return this.mutate(async (tx) => {
+      await this.requireHistoricalQuotaManager(tx, organizationId, userId);
+      const quota = await updateHistoricalMatchingQuota(
+        tx,
+        organizationId,
+        input,
+      );
+      await this.audit(
+        tx,
+        response,
+        organizationId,
+        userId,
+        organizationId,
+        "matching.historical_quota_updated",
+        "historicalMatchingAdmission",
+      );
+      return quota;
+    });
+  }
+
   @Patch(":id")
   async update(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
@@ -920,6 +960,23 @@ export class SavedRulesController {
       });
       return counts;
     });
+  }
+
+  private async requireHistoricalQuotaManager(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+  ) {
+    if (
+      !(await tx.membership.findFirst({
+        where: {
+          organizationId,
+          ...organizationMembership(userId, "workspace.manage"),
+        },
+        select: { userId: true },
+      }))
+    )
+      throw new ForbiddenException();
   }
 
   private async requireMember(

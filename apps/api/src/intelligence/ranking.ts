@@ -13,13 +13,22 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { IsInt, Max, Min } from "class-validator";
+import {
+  IsInt,
+  IsISO8601,
+  IsOptional,
+  IsUUID,
+  Matches,
+  Max,
+  Min,
+} from "class-validator";
 import type { Request } from "express";
 import { organizationMembership } from "../identity/organizations";
-import { personalRuleOwnedBy } from "../matching/scope";
+import { eligibleMatchingSource, personalRuleOwnedBy } from "../matching/scope";
 import { Database } from "../identity/database";
+import { rankingTopicMatch, visibleTopic } from "../matching/topic-access";
 import { normalizeContent } from "../matching/rules";
 import { SessionAccess } from "../identity/session-access";
 import { readableConnection, sourceVisibility } from "../monitoring/registry";
@@ -27,6 +36,15 @@ import { readableConnection, sourceVisibility } from "../monitoring/registry";
 const rankingWeights = { posts: 4, rules: 2, recency: 1 };
 
 class RankingPolicyInput {
+  @IsOptional()
+  @IsUUID()
+  topicId?: string;
+
+  @IsOptional()
+  @IsISO8601({ strict: true, strictSeparator: true })
+  @Matches(/T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/u)
+  effectiveAt?: string;
+
   @IsInt()
   @Min(0)
   @Max(20)
@@ -44,6 +62,7 @@ class RankingPolicyInput {
 }
 
 const policySelect = {
+  topicId: true,
   version: true,
   posts: true,
   rules: true,
@@ -51,6 +70,43 @@ const policySelect = {
   effectiveAt: true,
   publishedAt: true,
 } as const;
+
+export async function rankingPolicyFor(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  effectiveAt: Date,
+  topicId?: string,
+) {
+  function find(topicId: string | null) {
+    return tx.rankingPolicyVersion.findFirst({
+      where: { organizationId, topicId, effectiveAt: { lte: effectiveAt } },
+      orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
+      select: policySelect,
+    });
+  }
+  return (topicId ? await find(topicId) : null) ?? find(null);
+}
+
+const evidenceMatchSelect = { ruleId: true, version: true } as const;
+
+const evaluationScopeSelect = {
+  sourceIds: true,
+  topicId: true,
+  observationIds: true,
+  evidenceHash: true,
+} satisfies Prisma.RankingEvaluationSelect;
+
+function topicEvidenceHash(
+  rows: readonly {
+    id: string;
+    matches: readonly { ruleId: string; version: number }[];
+  }[],
+) {
+  const tuples = rows.flatMap(({ id, matches }) =>
+    matches.map(({ ruleId, version }) => id + ":" + ruleId + ":" + version),
+  );
+  return createHash("sha256").update(tuples.sort().join("\n")).digest("hex");
+}
 
 function boundedInteger(
   value: unknown,
@@ -150,18 +206,10 @@ export class IntelligenceController {
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Req() request: Request,
     @Query("before") requestedBefore?: string,
+    @Query("topicId", new ParseUUIDPipe({ optional: true })) topicId?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
-    if (
-      !(await this.db.membership.findFirst({
-        where: {
-          organizationId,
-          ...organizationMembership(userId, "workspace.manage"),
-        },
-        select: { userId: true },
-      }))
-    )
-      throw new ForbiddenException();
+    await this.requirePolicyPublisher(this.db, organizationId, userId, topicId);
     const before =
       requestedBefore === undefined ? undefined : Number(requestedBefore);
     if (
@@ -172,6 +220,7 @@ export class IntelligenceController {
     const rows = await this.db.rankingPolicyVersion.findMany({
       where: {
         organizationId,
+        topicId: topicId ?? null,
         version: before === undefined ? undefined : { lt: before },
       },
       select: policySelect,
@@ -199,18 +248,20 @@ export class IntelligenceController {
         "At least one ranking weight must be positive",
       );
     return this.db.$transaction(async (tx) => {
-      if (
-        !(await tx.membership.findFirst({
-          where: {
-            organizationId,
-            ...organizationMembership(userId, "workspace.manage"),
-          },
-          select: { userId: true },
-        }))
-      )
-        throw new ForbiddenException();
+      await this.requirePolicyPublisher(
+        tx,
+        organizationId,
+        userId,
+        input.topicId,
+      );
+      const now = new Date();
+      const effectiveAt = input.effectiveAt ? new Date(input.effectiveAt) : now;
+      if (effectiveAt < now)
+        throw new BadRequestException(
+          "The policy effective date cannot be in the past",
+        );
       const policy = await tx.rankingPolicyVersion.create({
-        data: { organizationId, ...input, effectiveAt: new Date() },
+        data: { organizationId, ...input, effectiveAt },
         select: policySelect,
       });
       await tx.auditEvent.create({
@@ -238,55 +289,70 @@ export class IntelligenceController {
     @Query("postsWeight") postsWeight?: string,
     @Query("rulesWeight") rulesWeight?: string,
     @Query("recencyWeight") recencyWeight?: string,
+    @Query("topicId", new ParseUUIDPipe({ optional: true })) topicId?: string,
   ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
-    return this.db.$transaction(async (tx) => {
-      const result = await this.calculateRanking(tx, organizationId, userId, {
-        source,
-        days,
-        network,
-        postsWeight,
-        rulesWeight,
-        recencyWeight,
-      });
-      const sourceIds = [
-        ...new Set([
-          ...(source ? [source] : []),
-          ...result.rankings.map((row) => row.source.id),
-        ]),
-      ];
-      const visible = await tx.monitoringSource.count({
-        where: {
-          ...authorizedSource(organizationId, userId),
-          id: { in: sourceIds },
-        },
-      });
-      if (visible !== sourceIds.length) throw new NotFoundException();
-      await this.requireRankingMembership(tx, organizationId, userId);
-      const id = randomUUID();
-      await tx.rankingEvaluation.create({
-        data: {
-          id,
+    return this.db.$transaction(
+      async (tx) => {
+        const { result, evidence } = await this.calculateRanking(
+          tx,
           organizationId,
-          actorId: userId,
-          calculatedAt: new Date(result.calculatedAt),
-          sourceIds,
-          result,
-        },
-      });
-      await tx.auditEvent.create({
-        data: {
-          organizationId,
-          actorId: userId,
-          action: "intelligence.ranking_evaluation_saved",
-          objectType: "rankingEvaluation",
-          objectId: id,
-          correlationId: String(request.res?.getHeader("x-correlation-id")),
-        },
-      });
-      return { id, result };
-    });
+          userId,
+          {
+            topicId,
+            source,
+            days,
+            network,
+            postsWeight,
+            rulesWeight,
+            recencyWeight,
+          },
+        );
+        const sourceIds = [
+          ...new Set([
+            ...(source ? [source] : []),
+            ...result.rankings.map((row) => row.source.id),
+          ]),
+        ];
+        const sourceScope = topicId
+          ? eligibleMatchingSource(organizationId, userId)
+          : authorizedSource(organizationId, userId);
+        const visible = await tx.monitoringSource.count({
+          where: {
+            ...sourceScope,
+            id: { in: sourceIds },
+          },
+        });
+        if (visible !== sourceIds.length) throw new NotFoundException();
+        await this.requireRankingMembership(tx, organizationId, userId);
+        const id = randomUUID();
+        await tx.rankingEvaluation.create({
+          data: {
+            id,
+            organizationId,
+            actorId: userId,
+            calculatedAt: new Date(result.calculatedAt),
+            sourceIds,
+            topicId,
+            ...evidence,
+            result,
+          },
+        });
+        await tx.auditEvent.create({
+          data: {
+            organizationId,
+            actorId: userId,
+            action: "intelligence.ranking_evaluation_saved",
+            objectType: "rankingEvaluation",
+            objectId: id,
+            correlationId: String(request.res?.getHeader("x-correlation-id")),
+          },
+        });
+        return { id, result };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   @Get("ranking-evaluations")
@@ -295,45 +361,71 @@ export class IntelligenceController {
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Req() request: Request,
     @Query("before", new ParseUUIDPipe({ optional: true })) before?: string,
+    @Query("topicId", new ParseUUIDPipe({ optional: true })) topicId?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.requireRankingMembership(this.db, organizationId, userId);
-    const scope = { organizationId, actorId: userId };
-    const cursor = before
-      ? await this.db.rankingEvaluation.findFirst({
-          where: { ...scope, id: before },
-          select: { id: true },
-        })
-      : null;
-    if (before && !cursor) throw new NotFoundException();
-    const rows = await this.db.rankingEvaluation.findMany({
-      where: scope,
-      cursor: cursor ?? undefined,
-      skip: cursor ? 1 : 0,
-      take: 11,
-      orderBy: [{ calculatedAt: "desc" }, { id: "desc" }],
-      select: { id: true, sourceIds: true, calculatedAt: true },
-    });
-    const page = rows.slice(0, 10);
-    const sourceIds = [...new Set(page.flatMap((row) => row.sourceIds))];
-    const visible = new Set(
-      (
-        await this.db.monitoringSource.findMany({
-          where: {
-            ...authorizedSource(organizationId, userId),
-            id: { in: sourceIds },
-          },
-          select: { id: true },
-        })
-      ).map((row) => row.id),
+    return this.db.$transaction(
+      async (tx) => {
+        await this.requireRankingMembership(tx, organizationId, userId);
+        if (topicId)
+          await this.requireTopic(tx, organizationId, userId, topicId);
+        const scope = { organizationId, actorId: userId, topicId };
+        let scanCursor = before;
+        if (before) {
+          const cursor = await tx.rankingEvaluation.findFirst({
+            where: { ...scope, id: before },
+            select: evaluationScopeSelect,
+          });
+          if (
+            !cursor ||
+            !(await this.canReadEvaluation(tx, organizationId, userId, cursor))
+          )
+            throw new NotFoundException();
+        }
+        const evaluations: {
+          id: string;
+          calculatedAt: Date;
+          topicId?: string;
+        }[] = [];
+        while (evaluations.length < 11) {
+          const candidates = await tx.rankingEvaluation.findMany({
+            where: scope,
+            cursor: scanCursor ? { id: scanCursor } : undefined,
+            skip: scanCursor ? 1 : 0,
+            take: 20,
+            orderBy: [{ calculatedAt: "desc" }, { id: "desc" }],
+            select: { id: true, calculatedAt: true, ...evaluationScopeSelect },
+          });
+          for (const candidate of candidates) {
+            if (
+              !(await this.canReadEvaluation(
+                tx,
+                organizationId,
+                userId,
+                candidate,
+              ))
+            )
+              continue;
+            evaluations.push({
+              id: candidate.id,
+              calculatedAt: candidate.calculatedAt,
+              ...(candidate.topicId ? { topicId: candidate.topicId } : {}),
+            });
+            if (evaluations.length === 11) break;
+          }
+          if (candidates.length < 20) break;
+          scanCursor = candidates.at(-1)?.id;
+        }
+        return {
+          evaluations: evaluations.slice(0, 10),
+          nextCursor: evaluations.length === 11 ? evaluations[9].id : null,
+        };
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+        timeout: 10_000,
+      },
     );
-    await this.requireRankingMembership(this.db, organizationId, userId);
-    return {
-      evaluations: page
-        .filter((row) => row.sourceIds.every((id) => visible.has(id)))
-        .map(({ id, calculatedAt }) => ({ id, calculatedAt })),
-      nextCursor: rows.length === 11 ? page.at(-1)?.id : null,
-    };
   }
 
   @Get("ranking-evaluations/:evaluationId")
@@ -344,21 +436,27 @@ export class IntelligenceController {
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
-    await this.requireRankingMembership(this.db, organizationId, userId);
-    const evaluation = await this.db.rankingEvaluation.findFirst({
-      where: { organizationId, actorId: userId, id },
-      select: { id: true, sourceIds: true, result: true },
-    });
-    if (!evaluation) throw new NotFoundException();
-    const visible = await this.db.monitoringSource.count({
-      where: {
-        ...authorizedSource(organizationId, userId),
-        id: { in: evaluation.sourceIds },
+    return this.db.$transaction(
+      async (tx) => {
+        await this.requireRankingMembership(tx, organizationId, userId);
+        const evaluation = await tx.rankingEvaluation.findFirst({
+          where: { organizationId, actorId: userId, id },
+          select: { id: true, result: true, ...evaluationScopeSelect },
+        });
+        if (
+          !evaluation ||
+          !(await this.canReadEvaluation(
+            tx,
+            organizationId,
+            userId,
+            evaluation,
+          ))
+        )
+          throw new NotFoundException();
+        return { id, result: evaluation.result };
       },
-    });
-    if (visible !== evaluation.sourceIds.length) throw new NotFoundException();
-    await this.requireRankingMembership(this.db, organizationId, userId);
-    return { id, result: evaluation.result };
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
   }
 
   @Get("rankings")
@@ -372,16 +470,23 @@ export class IntelligenceController {
     @Query("postsWeight") postsWeight?: string,
     @Query("rulesWeight") rulesWeight?: string,
     @Query("recencyWeight") recencyWeight?: string,
+    @Query("topicId", new ParseUUIDPipe({ optional: true })) topicId?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
-    return this.calculateRanking(this.db, organizationId, userId, {
-      source,
-      days: requestedDays,
-      network,
-      postsWeight,
-      rulesWeight,
-      recencyWeight,
-    });
+    const { result } = await this.db.$transaction(
+      (tx) =>
+        this.calculateRanking(tx, organizationId, userId, {
+          source,
+          topicId,
+          days: requestedDays,
+          network,
+          postsWeight,
+          rulesWeight,
+          recencyWeight,
+        }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+    );
+    return result;
   }
 
   private async requireRankingMembership(
@@ -402,11 +507,98 @@ export class IntelligenceController {
       throw new ForbiddenException();
   }
 
+  private async requireTopic(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+    topicId: string,
+    edit = false,
+  ) {
+    if (
+      !(await tx.matchingTopic.findFirst({
+        where: visibleTopic(organizationId, userId, topicId, edit),
+        select: { id: true },
+      }))
+    )
+      throw new NotFoundException();
+  }
+
+  private async requirePolicyPublisher(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+    topicId?: string,
+  ) {
+    if (topicId) {
+      await this.requireRankingMembership(tx, organizationId, userId);
+      await this.requireTopic(tx, organizationId, userId, topicId, true);
+      return;
+    }
+    if (
+      !(await tx.membership.findFirst({
+        where: {
+          organizationId,
+          ...organizationMembership(userId, "workspace.manage"),
+        },
+        select: { userId: true },
+      }))
+    )
+      throw new ForbiddenException();
+  }
+
+  private async canReadEvaluation(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+    row: {
+      sourceIds: string[];
+      topicId: string | null;
+      observationIds: string[];
+      evidenceHash: string | null;
+    },
+  ) {
+    const sourceScope = row.topicId
+      ? eligibleMatchingSource(organizationId, userId)
+      : authorizedSource(organizationId, userId);
+    if (
+      row.sourceIds.length &&
+      (await tx.monitoringSource.count({
+        where: { ...sourceScope, id: { in: row.sourceIds } },
+      })) !== row.sourceIds.length
+    )
+      return false;
+    if (!row.topicId) return true;
+    const topic = await tx.matchingTopic.findFirst({
+      where: visibleTopic(organizationId, userId, row.topicId),
+      select: { id: true },
+    });
+    if (!topic || !row.evidenceHash) return false;
+    const matches = rankingTopicMatch(organizationId, userId, row.topicId);
+    const observations = await tx.contentObservation.findMany({
+      where: {
+        organizationId,
+        id: { in: row.observationIds },
+        version: {
+          content: { source: eligibleMatchingSource(organizationId, userId) },
+        },
+      },
+      select: {
+        id: true,
+        matches: { where: matches, select: evidenceMatchSelect },
+      },
+    });
+    return (
+      observations.length === row.observationIds.length &&
+      topicEvidenceHash(observations) === row.evidenceHash
+    );
+  }
+
   private async calculateRanking(
     tx: Prisma.TransactionClient,
     organizationId: string,
     userId: string,
     options: {
+      topicId?: string;
       source?: string;
       days?: string;
       network?: string;
@@ -416,6 +608,7 @@ export class IntelligenceController {
     },
   ) {
     const {
+      topicId,
       source,
       days: requestedDays,
       network,
@@ -424,6 +617,7 @@ export class IntelligenceController {
       recencyWeight,
     } = options;
     await this.requireRankingMembership(tx, organizationId, userId);
+    if (topicId) await this.requireTopic(tx, organizationId, userId, topicId);
     const days = boundedInteger(requestedDays, 30, 1, 90);
     if (
       network !== undefined &&
@@ -432,11 +626,12 @@ export class IntelligenceController {
     )
       throw new BadRequestException("Unknown ranking network");
     const now = Date.now();
-    const policy = await tx.rankingPolicyVersion.findFirst({
-      where: { organizationId, effectiveAt: { lte: new Date(now) } },
-      orderBy: [{ effectiveAt: "desc" }, { version: "desc" }],
-      select: policySelect,
-    });
+    const policy = await rankingPolicyFor(
+      tx,
+      organizationId,
+      new Date(now),
+      topicId,
+    );
     const defaults = policy ?? rankingWeights;
     const weights = {
       posts: boundedInteger(postsWeight, defaults.posts, 0, 20),
@@ -447,7 +642,12 @@ export class IntelligenceController {
       throw new BadRequestException(
         "At least one ranking weight must be positive",
       );
-    const matchScope = { ruleVersion: { rule: personalRuleOwnedBy(userId) } };
+    const matchScope = topicId
+      ? rankingTopicMatch(organizationId, userId, topicId)
+      : { ruleVersion: { rule: personalRuleOwnedBy(userId) } };
+    const sourceScope = topicId
+      ? eligibleMatchingSource(organizationId, userId)
+      : authorizedSource(organizationId, userId);
     const rows = await tx.contentObservation.findMany({
       where: {
         organizationId,
@@ -459,7 +659,7 @@ export class IntelligenceController {
         version: {
           content: {
             source: {
-              ...authorizedSource(organizationId, userId),
+              ...sourceScope,
               id: source,
               ...(network && { provider: network }),
             },
@@ -467,9 +667,10 @@ export class IntelligenceController {
         },
       },
       select: {
+        id: true,
         contentId: true,
         observedAt: true,
-        matches: { where: matchScope, select: { ruleId: true } },
+        matches: { where: matchScope, select: evidenceMatchSelect },
         version: {
           select: {
             content: {
@@ -481,7 +682,18 @@ export class IntelligenceController {
       orderBy: [{ observedAt: "desc" }, { id: "desc" }],
       take: 1001,
     });
-    return {
+    const ranked = rows.slice(0, 1000);
+    const evidenceBySource = new Map<string, string[]>();
+    if (topicId) {
+      for (const row of ranked) {
+        const source = row.version.content.source.id;
+        const ids = evidenceBySource.get(source) ?? [];
+        if (ids.length < 5) ids.push(row.id);
+        evidenceBySource.set(source, ids);
+      }
+    }
+    const result = {
+      topicId: topicId ?? null,
       method: "DETERMINISTIC",
       algorithmVersion: 1,
       calculatedAt: new Date(now).toISOString(),
@@ -489,17 +701,39 @@ export class IntelligenceController {
       sourceId: source ?? null,
       network: network ?? null,
       policyVersion: policy?.version ?? null,
+      policyScope: policy?.topicId
+        ? "TOPIC"
+        : policy
+          ? "ORGANIZATION"
+          : "DEFAULT",
       days,
       weights,
       truncated: rows.length > 1000,
       rankings: rankSources(
-        rows.slice(0, 1000).map(({ version, ...row }) => ({
+        ranked.map(({ version, ...row }) => ({
           ...row,
           source: version.content.source,
         })),
         now,
         weights,
-      ).map((row, index) => ({ ...row, position: index + 1 })),
+      ).map((row, index) => ({
+        ...row,
+        position: index + 1,
+        ...(topicId
+          ? {
+              evidenceObservationIds: evidenceBySource.get(row.source.id) ?? [],
+            }
+          : {}),
+      })),
+    };
+    return {
+      result,
+      evidence: topicId
+        ? {
+            observationIds: ranked.map(({ id }) => id),
+            evidenceHash: topicEvidenceHash(ranked),
+          }
+        : undefined,
     };
   }
 

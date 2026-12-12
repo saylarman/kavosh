@@ -403,6 +403,99 @@ test(
       ]),
       [[target.id, 1]],
     );
+    const rankingPolicies = "/intelligence/ranking-policies";
+    const scopedPolicies = rankingPolicies + "?topicId=" + topic.id;
+    const topicQuery = "?topicId=" + topic.id;
+    const baseWeights = { posts: 4, rules: 2, recency: 1 };
+    const topicWeights = { posts: 9, rules: 0, recency: 0 };
+    const basePolicy = await request(
+      manager,
+      rankingPolicies,
+      "POST",
+      baseWeights,
+    );
+    assert.equal(basePolicy.status, 201);
+    assert.equal(
+      (
+        await request(member, rankingPolicies, "POST", {
+          ...topicWeights,
+          topicId: topic.id,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await request(manager, rankingPolicies, "POST", {
+          ...topicWeights,
+          topicId: foreignTopic.id,
+        })
+      ).status,
+      404,
+    );
+    const scopedPolicy = await request(manager, rankingPolicies, "POST", {
+      ...topicWeights,
+      topicId: topic.id,
+    });
+    assert.equal(scopedPolicy.status, 201);
+    const policy = await scopedPolicy.json();
+    assert.equal(
+      (await (await request(manager, scopedPolicies)).json()).versions[0]
+        .version,
+      policy.version,
+    );
+    assert.equal((await request(member, scopedPolicies)).status, 404);
+    assert.equal(
+      (await (await request(manager, rankingPolicies)).json()).versions[0]
+        .topicId,
+      null,
+    );
+    assert.equal(
+      (await (await request(member, topicRanking)).json()).policyVersion,
+      policy.version,
+    );
+    const scheduledPolicy = await request(manager, rankingPolicies, "POST", {
+      ...topicWeights,
+      posts: 10,
+      topicId: topic.id,
+      effectiveAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    assert.equal(scheduledPolicy.status, 201);
+    assert.equal(
+      (await (await request(member, topicRanking)).json()).policyVersion,
+      policy.version,
+    );
+    const evaluationPath = "/intelligence/ranking-evaluations";
+    const savedTopicRanking = await request(
+      member,
+      evaluationPath + topicQuery,
+      "POST",
+    );
+    assert.equal(savedTopicRanking.status, 201);
+    const evaluation = await savedTopicRanking.json();
+    const evaluationDetail = evaluationPath + "/" + evaluation.id;
+    assert.equal(evaluation.result.policyVersion, policy.version);
+    assert.equal(evaluation.result.topicId, topic.id);
+    assert.equal(evaluation.result.rankings[0].score, 9);
+    assert.deepEqual(evaluation.result.rankings[0].evidenceObservationIds, [
+      event.observationId,
+    ]);
+    assert.deepEqual(
+      await (await request(member, evaluationDetail)).json(),
+      evaluation,
+    );
+    assert.equal((await request(manager, evaluationDetail)).status, 404);
+    assert.equal(
+      (await request(member, evaluationPath + "?topicId=" + foreignTopic.id))
+        .status,
+      404,
+    );
+    assert.deepEqual(
+      (
+        await (await request(member, evaluationPath + topicQuery)).json()
+      ).evaluations.map(({ id }) => id),
+      [evaluation.id],
+    );
     const trendResult = await (await request(member, trendPath)).json();
     assert.equal(trendResult.comparison.previous, null);
     assert.equal(trendResult.comparison.change, null);
@@ -589,6 +682,12 @@ test(
       [db.monitoringSource, target.id],
     ]) {
       await model.update({ where: { id }, data: { visibility: "PERSONAL" } });
+      assert.equal((await request(member, evaluationDetail)).status, 404);
+      assert.deepEqual(
+        (await (await request(member, evaluationPath + topicQuery)).json())
+          .evaluations,
+        [],
+      );
       assert.equal(
         (await request(member, versionPath + "/versions")).status,
         403,
@@ -631,6 +730,7 @@ test(
       active: false,
     });
     assert.equal(deactivated.status, 200);
+    assert.equal((await request(member, evaluationDetail)).status, 404);
     assert.deepEqual(await (await request(member, "/matches")).json(), []);
     assert.equal(
       await db.auditEvent.count({
@@ -935,7 +1035,7 @@ test(
             select: { contentId: true, versionId: true },
           });
         await db.contentObservation.createMany({
-          data: Array.from({ length: 1051 }, (_, index) => ({
+          data: Array.from({ length: 2051 }, (_, index) => ({
             organizationId: org.id,
             contentId,
             versionId,
@@ -1094,6 +1194,15 @@ test(
         });
         assert.equal(partial.status, "QUEUED");
         assert.equal(partial.processed, 100);
+        assert.equal(partial.selectedCount, 2051);
+        assert.deepEqual(partial.observationIds, []);
+        const segments = await db.historicalMatchingSegment.findMany({
+          where: { organizationId: org.id, jobId: job.id },
+          orderBy: { offset: "asc" },
+        });
+        assert.equal(segments.length, 21);
+        assert.equal(segments[0].matches.length, 100);
+        assert.equal(segments[20].observationIds.length, 51);
         assert.equal(
           await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
           0,
@@ -1135,19 +1244,29 @@ test(
           await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
           0,
         );
-        for (let generation = 3; generation <= 10; generation++) {
+        for (let generation = 3; generation <= 20; generation++) {
           await runHistoricalMatchingJob(db, job.id, generation);
           assert.equal(
             await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
             0,
           );
         }
-        await runHistoricalMatchingJob(db, job.id, 11);
+        await runHistoricalMatchingJob(db, job.id, 21);
         const completed = await db.historicalMatchingJob.findUniqueOrThrow({
           where: { id: job.id },
         });
         assert.equal(completed.status, "SUCCEEDED");
-        assert.equal(completed.inserted, 1051);
+        assert.equal(completed.inserted, 2051);
+        assert.equal(
+          await db.historicalMatchingSegment.count({
+            where: {
+              organizationId: org.id,
+              jobId: job.id,
+              matches: { equals: [] },
+            },
+          }),
+          21,
+        );
         assert.equal(
           await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
           1,
@@ -1157,6 +1276,160 @@ test(
           job.id,
         );
 
+        const quotaFixtures = Array.from({ length: 11 }, () => ({
+          id: randomUUID(),
+          organizationId: org.id,
+          actorId: member.id,
+          ruleId: rule.id,
+          version: rule.currentVersion,
+          sourceId: target.id,
+          from: new Date("2025-01-02T00:00:00Z"),
+          through: new Date("2025-01-02T00:00:00Z"),
+          key: randomUUID(),
+          correlationId: randomUUID(),
+          observationIds: [],
+        }));
+        await db.historicalMatchingJob.createMany({ data: quotaFixtures });
+        const contenders = await Promise.all(
+          [randomUUID(), randomUUID()].map((key) =>
+            request(manager, path, "POST", {
+              ...input,
+              from: "2025-01-02",
+              through: "2025-01-02",
+              key,
+            }),
+          ),
+        );
+        assert.deepEqual(
+          contenders.map(({ status }) => status).sort(),
+          [201, 409],
+        );
+        const admitted = await contenders
+          .find(({ status }) => status === 201)
+          .json();
+        assert.equal(
+          (
+            await request(
+              manager,
+              path + "/" + admitted.id + "/cancel",
+              "POST",
+              {},
+            )
+          ).status,
+          201,
+        );
+        const reopened = await request(manager, path, "POST", {
+          ...input,
+          from: "2025-01-02",
+          through: "2025-01-02",
+          key: randomUUID(),
+        });
+        assert.equal(reopened.status, 201);
+        const reopenedJob = await reopened.json();
+        assert.equal(
+          (
+            await request(
+              manager,
+              path + "/" + reopenedJob.id + "/cancel",
+              "POST",
+              {},
+            )
+          ).status,
+          201,
+        );
+        await db.historicalMatchingJob.deleteMany({
+          where: {
+            organizationId: org.id,
+            id: { in: quotaFixtures.map(({ id }) => id) },
+          },
+        });
+
+        const quotaPath = "/saved-rules/historical-quota";
+        const config = { expectedVersion: 0, activeLimit: 2, runningLimit: 1 };
+        assert.equal((await request(member, quotaPath)).status, 403);
+        assert.equal(
+          (await request(outsider, quotaPath, "PATCH", config)).status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(manager, quotaPath, "PATCH", {
+              ...config,
+              runningLimit: 3,
+            })
+          ).status,
+          400,
+        );
+        const quotaChanged = await request(manager, quotaPath, "PATCH", config);
+        assert.equal(quotaChanged.status, 200);
+        assert.deepEqual(await quotaChanged.json(), {
+          active: 0,
+          running: 0,
+          activeLimit: 2,
+          runningLimit: 1,
+          version: 1,
+        });
+        assert.equal(
+          (await request(manager, quotaPath, "PATCH", config)).status,
+          409,
+        );
+        const controlledJobs = [];
+        for (let index = 0; index < 2; index++) {
+          const queued = await request(manager, path, "POST", {
+            ...input,
+            from: "2025-01-02",
+            through: "2025-01-02",
+            key: randomUUID(),
+          });
+          assert.equal(queued.status, 201);
+          controlledJobs.push(await queued.json());
+        }
+        assert.equal(
+          (
+            await request(manager, path, "POST", {
+              ...input,
+              key: randomUUID(),
+            })
+          ).status,
+          409,
+        );
+        const [leased, waiting] = controlledJobs;
+        await db.historicalMatchingJob.update({
+          where: { id: leased.id },
+          data: {
+            status: "RUNNING",
+            attempts: 1,
+            generation: 1,
+            leaseToken: randomUUID(),
+            leaseUntil: new Date(Date.now() + 60_000),
+          },
+        });
+        await runHistoricalMatchingJob(db, waiting.id, 0);
+        const getJob = (id) =>
+          db.historicalMatchingJob.findUniqueOrThrow({ where: { id } });
+        assert.equal((await getJob(waiting.id)).status, "QUEUED");
+        assert.equal(
+          (await (await request(manager, quotaPath)).json()).running,
+          1,
+        );
+        await db.historicalMatchingJob.update({
+          where: { id: leased.id },
+          data: { leaseUntil: new Date(Date.now() - 1000) },
+        });
+        await runHistoricalMatchingJob(db, waiting.id, 0);
+        assert.equal((await getJob(waiting.id)).status, "SUCCEEDED");
+        assert.equal(
+          (
+            await request(
+              manager,
+              path + "/" + leased.id + "/cancel",
+              "POST",
+              {},
+            )
+          ).status,
+          201,
+        );
+
         for (const resource of ["source", "connection"]) {
           const reply = await request(manager, path, "POST", {
             ...input,
@@ -1164,7 +1437,13 @@ test(
           });
           assert.equal(reply.status, 201);
           const next = await reply.json();
-          await runHistoricalMatchingJob(db, next.id, 0);
+          const beforeRevocation = resource === "connection" ? 20 : 1;
+          for (let generation = 0; generation < beforeRevocation; generation++)
+            await runHistoricalMatchingJob(db, next.id, generation);
+          assert.equal(
+            await db.historicalMatchingRun.count({ where: { jobId: next.id } }),
+            0,
+          );
           if (resource === "source")
             await db.monitoringSource.update({
               where: { id: target.id },
@@ -1176,7 +1455,7 @@ test(
               data: { state: "DISCONNECTED", encryptedCredential: null },
             });
           assert.equal((await request(manager, path)).status, 403);
-          await runHistoricalMatchingJob(db, next.id, 1);
+          await runHistoricalMatchingJob(db, next.id, beforeRevocation);
           const denied = await db.historicalMatchingJob.findUniqueOrThrow({
             where: { id: next.id },
           });
@@ -1297,7 +1576,7 @@ test(
             ).id,
             retry.id,
           );
-          for (let generation = 0; generation <= 10; generation++) {
+          for (let generation = 0; generation <= 20; generation++) {
             await runHistoricalMatchingJob(db, retry.id, generation);
           }
           assert.equal(

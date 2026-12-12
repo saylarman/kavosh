@@ -7,6 +7,7 @@ datasource db {
 }
 
 model Organization {
+  historicalMatchingAdmission HistoricalMatchingAdmission?
   matchingTopics MatchingTopic[]
   rankingEvaluations RankingEvaluation[]
   rankingPolicyVersions RankingPolicyVersion[]
@@ -400,6 +401,8 @@ model ContentObservation {
 }
 
 model MatchingTopic {
+  rankingPolicyVersions RankingPolicyVersion[]
+  rankingEvaluations RankingEvaluation[]
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   name String @db.VarChar(100)
@@ -476,6 +479,8 @@ model HistoricalMatchingRun {
 }
 
 model HistoricalMatchingJob {
+  segments HistoricalMatchingSegment[]
+  selectedCount Int?
   generation Int @default(0)
   processed Int @default(0)
   characters Int @default(0)
@@ -511,8 +516,30 @@ model HistoricalMatchingJob {
   source MonitoringSource @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade, map: "HistoricalMatchingJob_source_fkey")
 
   @@unique([organizationId, actorId, key], map: "HistoricalMatchingJob_request_key")
+  @@unique([organizationId, id], map: "HistoricalMatchingJob_tenant_id_key")
+  @@index([organizationId, status], map: "HistoricalMatchingJob_tenant_status_idx")
   @@index([status, availableAt, leaseUntil], map: "HistoricalMatchingJob_dispatch_idx")
   @@index([organizationId, actorId, ruleId, createdAt, id], map: "HistoricalMatchingJob_history_idx")
+}
+
+model HistoricalMatchingSegment {
+  organizationId String @db.Uuid
+  jobId String @db.Uuid
+  offset Int
+  observationIds String[] @db.Uuid
+  matches Json
+  job HistoricalMatchingJob @relation(fields: [organizationId, jobId], references: [organizationId, id], onDelete: Cascade, map: "HistoricalMatchingSegment_job_fkey")
+
+  @@id([organizationId, jobId, offset])
+}
+
+model HistoricalMatchingAdmission {
+  organizationId String @id @db.Uuid
+  revision BigInt @default(0)
+  configVersion Int @default(0)
+  activeLimit Int?
+  runningLimit Int?
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 
 model MonitoringOutbox {
@@ -1085,6 +1112,8 @@ model StorageScanResolution {
 
 
 model RankingPolicyVersion {
+  topicId String? @db.Uuid
+  topic MatchingTopic? @relation(fields: [organizationId, topicId], references: [organizationId, id], onDelete: Cascade, map: "RankingPolicyVersion_topic_fkey")
   version Int @id @default(autoincrement())
   organizationId String @db.Uuid
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1094,11 +1123,16 @@ model RankingPolicyVersion {
   effectiveAt DateTime @db.Timestamptz(3)
   publishedAt DateTime @default(now()) @db.Timestamptz(3)
 
+  @@index([organizationId, topicId, effectiveAt, version], map: "RankingPolicyVersion_topic_idx")
   @@index([organizationId, effectiveAt, version])
 }
 
 
 model RankingEvaluation {
+  topicId String? @db.Uuid
+  topic MatchingTopic? @relation(fields: [organizationId, topicId], references: [organizationId, id], onDelete: Cascade, map: "RankingEvaluation_topic_fkey")
+  observationIds String[] @default([]) @db.Uuid
+  evidenceHash String? @db.VarChar(64)
   id String @id @default(uuid()) @db.Uuid
   organizationId String @db.Uuid
   actorId String @db.Uuid
@@ -1108,5 +1142,6 @@ model RankingEvaluation {
   sourceIds String[] @db.Uuid
   result Json
 
+  @@index([organizationId, actorId, topicId, calculatedAt, id], map: "RankingEvaluation_topic_idx")
   @@index([organizationId, actorId, calculatedAt, id])
 }

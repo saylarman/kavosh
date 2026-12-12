@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SourceRanking } from "./intelligence/source-ranking";
 
 type Bucket = {
   evidenceFrom: string;
@@ -29,91 +30,6 @@ type Evidence = {
   next: string | null;
   entries: { id: string; excerpt: string; source: { identifier: string } }[];
 };
-type RankingRow = {
-  source: { id: string; identifier: string };
-  score: number;
-  contributions: { posts: number; rules: number; recency: number };
-};
-
-function TopicRanking({
-  endpoint,
-  days,
-  language,
-}: {
-  endpoint: string;
-  days: string;
-  language: "fa" | "en";
-}) {
-  const [rows, setRows] = useState<RankingRow[]>();
-  const [failed, setFailed] = useState(false);
-  const fa = language === "fa";
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetch(
-      endpoint.replace(/\/trend$/u, "/ranking") +
-        "?" +
-        new URLSearchParams({ days }),
-      {
-        cache: "no-store",
-        signal: AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(10_000),
-        ]),
-      },
-    )
-      .then(async (reply) => {
-        if (!reply.ok) throw new Error();
-        const { rankings } = await reply.json();
-        if (!controller.signal.aborted) setRows(rankings);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
-  }, [endpoint, days]);
-  return (
-    <section aria-label={fa ? "رتبه‌بندی موضوع" : "Topic ranking"}>
-      <h4>{fa ? "رتبه‌بندی موضوع" : "Topic ranking"}</h4>
-      <p>
-        {fa
-          ? "امتیاز ارتباط بر پایهٔ محتوای منطبق، قواعد و تازگی"
-          : "Relevance score uses matched content, rules, and recency"}
-      </p>
-      {failed ? (
-        <p role="alert">
-          {fa ? "رتبه‌بندی در دسترس نیست." : "Ranking is unavailable."}
-        </p>
-      ) : !rows ? (
-        <p role="status">
-          {fa ? "در حال دریافت رتبه‌ها…" : "Loading rankings…"}
-        </p>
-      ) : !rows.length ? (
-        <p>
-          {fa
-            ? "منبع منطبقی در این بازه وجود ندارد."
-            : "No matched sources in this window."}
-        </p>
-      ) : (
-        <ol>
-          {rows.map(({ source, score, contributions }) => (
-            <li key={source.id}>
-              <bdi>{source.identifier}</bdi> · {score}
-              <dl>
-                <dt>{fa ? "محتوا" : "Content"}</dt>
-                <dd>{contributions.posts}</dd>
-                <dt>{fa ? "قواعد" : "Rules"}</dt>
-                <dd>{contributions.rules}</dd>
-                <dt>{fa ? "تازگی" : "Recency"}</dt>
-                <dd>{contributions.recency}</dd>
-              </dl>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
-
 const copy = {
   fa: {
     title: "روند موضوع",
@@ -157,6 +73,8 @@ const copy = {
 
 export function TopicTrendPanel(props: {
   endpoint: string;
+  organizationId: string;
+  topicId: string;
   language: "fa" | "en";
 }) {
   return <TrendPanel key={props.endpoint} {...props} />;
@@ -164,6 +82,8 @@ export function TopicTrendPanel(props: {
 
 function TrendPanel({
   endpoint,
+  organizationId,
+  topicId,
   language,
 }: Parameters<typeof TopicTrendPanel>[0]) {
   const t = copy[language];
@@ -412,9 +332,10 @@ function TrendPanel({
         </>
       )}
       {data && (
-        <TopicRanking
-          key={endpoint + days}
-          endpoint={endpoint}
+        <SourceRanking
+          key={topicId + days}
+          organizationId={organizationId}
+          topicId={topicId}
           days={days}
           language={language}
         />

@@ -1133,6 +1133,8 @@ export function MatchingPreview({
                 )}
                 {row.status === "ACTIVE" && statisticsTopic === row.id && (
                   <TopicTrendPanel
+                    organizationId={organizationId}
+                    topicId={row.id}
                     endpoint={
                       topicsPath + "/" + encodeURIComponent(row.id) + "/trend"
                     }

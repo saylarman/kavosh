@@ -13,6 +13,8 @@ type TrendEvaluation = {
   result: {
     algorithmVersion: number;
     policyVersion: number | null;
+    policyScope?: string;
+    topicId?: string | null;
     sourceId: string | null;
     network: string | null;
     days: number;
@@ -69,6 +71,8 @@ function comparable(
   return (
     left.algorithmVersion === right.algorithmVersion &&
     left.policyVersion === right.policyVersion &&
+    left.policyScope === right.policyScope &&
+    left.topicId === right.topicId &&
     left.sourceId === right.sourceId &&
     left.network === right.network &&
     left.days === right.days &&

@@ -40,4 +40,37 @@ The inventory covers the 18 App Router pages. “Unreviewed” means this visual
 | `/invitation` | Unreviewed. |
 | `/account-action` | Unreviewed. |
 
+### Route access and browser evidence
+
+Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organizations/:organizationId`. Access describes the protected operation, since the frontend route shell can often render before an API returns 401 or 403. The browser column lists assertions present in the authenticated Playwright source. It does not assert that a particular run passed. See the [identity scenarios](../../tests/e2e/identity.spec.ts), [report scenario](../../tests/e2e/report-execution.spec.ts) and [test evidence](../TEST-EVIDENCE.md).
+
+| Route | Audience and principal API families | Authenticated scenario scope in source |
+|---|---|---|
+| `/` | Public entry; no data API. | Separate public entry checks for RTL and links. |
+| `/sessions` | Public sign-in; current actor manages sessions under `sessions` and `sessions/scopes`. | Sign-in, sign-out and revoked-session behavior in identity journeys. |
+| `/management` | Eligible organization or team managers with action-specific grants; platform administrators can create organizations. `sessions/scopes`, `organizations`, `{org}/teams`, `{org}/invitations`, `{org}/sources`, `{org}/connections`, `{org}/rules`, `{org}/saved-rules`. | Organization/team/role administration, invitation issuance and topic-to-source rule binding. |
+| `/review` | Active member with current connection and resource scope. `sessions/scopes`, `{org}/content`, `{org}/matches`, `{org}/monitoring-jobs`. | Authorized archive media, version browsing and access revocation; reviewer workspace after invitation. |
+| `/review/[organizationId]` | Current case actors. Case, task and mutation privileges are checked separately; evidence also uses source authorization. `{org}/review-cases` and nested tasks/evidence/status routes. | Case and task persistence, column movement, stale conflict recovery, board ordering and team assignment. |
+| `/sources/[organizationId]/[sourceId]` | Active member with current source and connection grants; collection mutations are restricted to permitted source owners. `{org}/sources/:sourceId`, nested profile, recommendations and collection. | Persian/English provider limits, recommendation links, Instagram restart and revoked-source denial. |
+| `/dashboard/[organizationId]` | Active organization member; counts are scoped to actor and current resources. `{org}/dashboard`. | Scope and language switch, failed or stalled request retry. |
+| `/operations` | Active platform administrator. `platform/dashboard`. | Management journey checks heading and API/database health presentation. |
+| `/reports/[organizationId]` | Active membership, schedule ownership or explicit recipient acceptance; exports additionally require current data authorization and an actor-bound grant. `{org}/review-cases/reports`, schedules, recipients, executions and exports. | Persisted schedules, consent and owner revocation, expired output and protected Persian/English PDF download. |
+| `/storage/[organizationId]` | Workspace management permission and current protected-object grants; selected mutations require reauthentication. `{org}/storage` reconciliation, retention, holds, deletion and quarantine. | Read-only inspection, preservation hold release and deletion history; deletion history uses controlled responses. |
+| `/notifications/[organizationId]` | Active recipient with current membership and applicable event scope. `{org}/notifications`. | Assignment archiving, notification settings in both locales, Instagram expiry notice link and revoked visibility. |
+| `/intelligence/[organizationId]` | Active organization members for scoped ranking; management permission for protected configuration actions. `{org}/intelligence` rankings and automatic settings. | Budget journey navigates to the workspace; complete ranking configuration history remains outside the visual audit. |
+| `/intelligence/[organizationId]/provider` | Authorized organization management; protected changes require credential reauthentication. `{org}/intelligence/provider`. | Provider configuration and secret non-display. |
+| `/intelligence/[organizationId]/budget` | Authorized organization management. `{org}/intelligence/budget`. | Budget persists and displays in Persian and English. |
+| `/intelligence/[organizationId]/observations/[observationId]` | Actor with current observation, source and connection grants; analysis output stays scoped to the requester. `{org}/intelligence/observations/:observationId` and nested run/correction routes. | Deterministic analysis persistence, media/evidence interactions and revocation. |
+| `/security` | Current account actor, with additional proof for sensitive mutations. `mfa` and `account-actions/email-change`. | Invitation journey continues into MFA enrollment and recovery-code use. |
+| `/invitation` | Public acceptance form; server validates invitation and eligibility. `invitations/accept`. | Acceptance of a controlled invitation and subsequent sign-in. |
+| `/account-action` | Public request and token-confirmation forms. `account-actions/request`, `account-actions/confirm`. | No direct scenario located in the authenticated spec; account lifecycle integration is separate. |
+
+### Remaining visual acceptance
+
+1. Cover source profile, archive and management in real authenticated Edge fixtures. Require loading, populated, empty, retry and revoked-state screenshots, plus assertions that denied details and stale media links disappear.
+2. Verify keyboard-only operation for navigation, search filters, board movement and dialogs. Require a visible focus indicator, no keyboard trap, status/error announcements, and focus returned to the calling control after closing a dialog.
+3. Check labels, contrast and language context. Require WCAG 2.2 AA contrast measurements for representative stateful controls in each theme and correct accessible names for the RTL and LTR paths. Include the document language where an entire workspace switches locale.
+4. Repeat the eight-width matrix on management, archive, review board, reports and storage with populated fixtures. Require no clipped actions or unexpected horizontal document overflow, while allowing intentional local scrolling for dense content.
+5. Prioritize direct acceptance for account action, automatic analysis and ranking history. Require browser assertions against production route handlers and an explicit denied state, where applicable, before moving their visual coverage classifications.
+
 Reproduce on Windows with `npm.cmd run build:web`, then `node node_modules/@playwright/test/cli.js test --config=playwright.ui-audit.config.ts`. The audit binds port 43291 and writes captures to ignored `test-results/ui-audit`. Review captures before copying any into tracked documentation.

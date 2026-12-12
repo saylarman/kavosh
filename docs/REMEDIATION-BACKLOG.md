@@ -84,3 +84,5 @@ The 056–058 batch adds notification preferences, source-bound organization rul
 The bounded historical matching path covers active shared rules and UTC date ranges. Keep persistent execution history, asynchronous workloads and personal/topic scope expansion open.
 
 - CORE-05 historical replay beyond the 2,000-observation bound still requires private durable segments, a tenant-wide reservation and bounded atomic publication. CORE-07 still needs topic-specific policy, saved evaluations and comparisons. Topic analytics still needs arbitrary windows, shared source/network filters and frequency comparisons.
+
+- CORE-07 remaining after topic history: coexisting relevance and popularity measures, keyword/hashtag rankings, match quality and engagement/view factor semantics, broader evidence filters. CORE-05 remaining after segmented replay: dedicated Job Center view, configurable per-operation and aggregate selected-volume budgets, and native concurrent dispatcher/lease acceptance. UI audit must extend to authenticated screens beyond the sampled states.

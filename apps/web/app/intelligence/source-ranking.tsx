@@ -11,6 +11,7 @@ type Ranking = {
   position: number;
   factors: Factors;
   contributions: Factors;
+  evidenceObservationIds?: string[];
 };
 
 type RankingResult = {
@@ -23,6 +24,8 @@ type RankingResult = {
   sourceId: string | null;
   network: string | null;
   algorithmVersion: number;
+  topicId?: string | null;
+  policyScope?: "TOPIC" | "ORGANIZATION" | "DEFAULT";
 };
 type Evaluation = { id: string; result: RankingResult };
 type EvaluationPage = {
@@ -49,6 +52,7 @@ const copy = {
     score: "امتیاز",
     policy: "سیاست رتبه‌بندی سازمان",
     publish: "انتشار نسخهٔ جدید",
+    activation: "زمان فعال‌سازی (اختیاری، به وقت محلی)",
     more: "نسخه‌های قدیمی‌تر",
     policyVersion: "نسخهٔ سیاست",
     policyError: "دریافت یا انتشار سیاست ممکن نشد.",
@@ -64,6 +68,8 @@ const copy = {
     evaluationPeriod: "بازهٔ ارزیابی",
     algorithm: "نسخهٔ محاسبه",
     noPolicy: "وزن‌های پیش‌فرض سامانه",
+    topicWeights: "وزن‌های موضوع",
+    organizationWeights: "وزن‌های سازمان",
     scope: "دامنهٔ منبع",
     oneSource: "یک منبع انتخاب‌شده",
     allSources: "همهٔ منابع مجاز",
@@ -73,6 +79,8 @@ const copy = {
     difference: "تغییر نسبت به مبنا",
     nextSources: "منابع مشترک بیشتر",
     compareError: "دسترسی به یک یا هر دو رتبه‌بندی ممکن نیست.",
+    evidence: "شواهد رتبه‌بندی",
+    observation: "مشاهدهٔ",
     differentContext:
       "وزن‌ها یا دامنهٔ این دو ارزیابی متفاوت است. تغییر امتیاز را همراه با شرایط محاسبه بررسی کنید.",
   },
@@ -94,6 +102,7 @@ const copy = {
     score: "Score",
     policy: "Organization ranking policy",
     publish: "Publish a new version",
+    activation: "Activation time (optional, local time)",
     more: "Older versions",
     policyVersion: "Policy version",
     policyError: "Could not load or publish the policy.",
@@ -109,6 +118,8 @@ const copy = {
     evaluationPeriod: "Evaluation period",
     algorithm: "Calculation version",
     noPolicy: "System default weights",
+    topicWeights: "Topic weights",
+    organizationWeights: "Organization weights",
     scope: "Source scope",
     oneSource: "One selected source",
     allSources: "All authorized sources",
@@ -118,6 +129,8 @@ const copy = {
     difference: "Change from baseline",
     nextSources: "Show more shared sources",
     compareError: "One or both rankings could not be opened.",
+    evidence: "Ranking evidence",
+    observation: "Observation",
     differentContext:
       "These evaluations use different weights or scopes. Read score changes alongside the calculation settings.",
   },
@@ -158,6 +171,7 @@ function RankingComparison({
     async function read(id: string): Promise<Evaluation> {
       const response = await fetch(endpoint + "/" + encodeURIComponent(id), {
         cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) throw new Error();
       return response.json();
@@ -181,6 +195,9 @@ function RankingComparison({
     pair &&
     (pair[0].network !== pair[1].network ||
       pair[0].sourceId !== pair[1].sourceId ||
+      pair[0].topicId !== pair[1].topicId ||
+      pair[0].policyVersion !== pair[1].policyVersion ||
+      pair[0].policyScope !== pair[1].policyScope ||
       pair[0].algorithmVersion !== pair[1].algorithmVersion ||
       factors.some(
         (factor) => pair[0].weights[factor] !== pair[1].weights[factor],
@@ -262,6 +279,10 @@ function RankingComparison({
                     {result.policyVersion === null
                       ? words.noPolicy
                       : number.format(result.policyVersion)}
+                    {result.policyScope === "TOPIC" &&
+                      " · " + words.topicWeights}
+                    {result.policyScope === "ORGANIZATION" &&
+                      " · " + words.organizationWeights}
                   </td>
                 ))}
               </tr>
@@ -338,6 +359,19 @@ function RankingComparison({
                         <br />
                         {words.score}{" "}
                         <bdi>{delta.format(right.score - left.score)}</bdi>
+                        <ul>
+                          {factors.map((factor) => (
+                            <li key={factor}>
+                              {words[factor]}{" "}
+                              <bdi>
+                                {delta.format(
+                                  right.contributions[factor] -
+                                    left.contributions[factor],
+                                )}
+                              </bdi>
+                            </li>
+                          ))}
+                        </ul>
                       </td>
                     </tr>
                   );
@@ -356,12 +390,32 @@ function RankingComparison({
   );
 }
 
-export function SourceRanking({ organizationId }: { organizationId: string }) {
-  const [language, setLanguage] = useState<"fa" | "en">("fa");
+export function SourceRanking({
+  organizationId,
+  topicId,
+  language: topicLanguage,
+  days,
+}: {
+  organizationId: string;
+  topicId?: string;
+  language?: "fa" | "en";
+  days?: string;
+}) {
+  const [preferredLanguage, setLanguage] = useState<"fa" | "en">("fa");
+  const language = topicLanguage ?? preferredLanguage;
+  const topicTitle = language === "fa" ? "رتبه‌بندی موضوع" : "Topic ranking";
+  const topicSummary =
+    language === "fa"
+      ? "بر پایهٔ مشاهده‌های مجاز منطبق با قواعد این موضوع"
+      : "Based on authorized observations matched by this topic’s rules";
+  const topicPolicy =
+    language === "fa" ? "سیاست رتبه‌بندی موضوع" : "Topic ranking policy";
   const [request, setRequest] = useState({ query: "" });
   const [results, setResults] = useState<RankingResult>();
   const [error, setError] = useState<false | "error" | "forbidden">(false);
   const words = copy[language];
+  const Container = topicId ? "section" : "main";
+  const Heading = topicId ? "h4" : "h1";
   const number = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en");
   const endpoint =
     "/api/v1/organizations/" +
@@ -376,6 +430,10 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
   const [historyPending, setHistoryPending] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const evaluationEndpoint = endpoint + "/ranking-evaluations";
+  const rankingQuery = new URLSearchParams(request.query);
+  if (topicId) rankingQuery.set("topicId", topicId);
+  if (days && !rankingQuery.has("days")) rankingQuery.set("days", days);
+  const queryString = rankingQuery.toString();
   const displayed = selected?.result ?? results;
   const evaluationDate = new Intl.DateTimeFormat(
     language === "fa" ? "fa-IR" : "en",
@@ -387,12 +445,17 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
     if (older && !history?.nextCursor) return;
     setHistoryError(false);
     setHistoryPending(true);
+    if (!older) {
+      setHistory(undefined);
+      setSelected(undefined);
+    }
     try {
-      const cursor = older
-        ? "?before=" + encodeURIComponent(history?.nextCursor ?? "")
-        : "";
-      const response = await fetch(evaluationEndpoint + cursor, {
+      const query = new URLSearchParams();
+      if (topicId) query.set("topicId", topicId);
+      if (older && history?.nextCursor) query.set("before", history.nextCursor);
+      const response = await fetch(evaluationEndpoint + "?" + query, {
         cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
       });
       if (!response.ok) throw new Error();
       const page: EvaluationPage = await response.json();
@@ -418,7 +481,7 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
     try {
       const response = await fetch(
         evaluationEndpoint + "/" + encodeURIComponent(id),
-        { cache: "no-store" },
+        { cache: "no-store", signal: AbortSignal.timeout(10_000) },
       );
       if (!response.ok) throw new Error();
       setSelected(await response.json());
@@ -432,8 +495,9 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
   async function saveEvaluation() {
     setHistoryError(false);
     setHistoryPending(true);
+    setSelected(undefined);
     try {
-      const response = await fetch(evaluationEndpoint + "?" + request.query, {
+      const response = await fetch(evaluationEndpoint + "?" + queryString, {
         method: "POST",
       });
       if (!response.ok) throw new Error();
@@ -459,10 +523,12 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
     }
   }
   const policyEndpoint = endpoint + "/ranking-policies";
+  const policyQuery = new URLSearchParams(topicId ? { topicId } : {});
+  const policyURL = policyEndpoint + "?" + policyQuery;
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(policyEndpoint, { signal: controller.signal, cache: "no-store" })
+    void fetch(policyURL, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => {
         if (response.status === 401 || response.status === 403) return;
         if (!response.ok) throw new Error();
@@ -473,7 +539,7 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
         if (!controller.signal.aborted) setPolicyError(true);
       });
     return () => controller.abort();
-  }, [policyEndpoint]);
+  }, [policyURL]);
 
   async function publish(data: FormData) {
     setPolicyError(false);
@@ -482,13 +548,18 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
       const weights = Object.fromEntries(
         factors.map((key) => [key, Number(data.get(key))]),
       );
+      const activation = data.get("effectiveAt");
+      const effectiveAt =
+        typeof activation === "string" && activation
+          ? new Date(activation).toISOString()
+          : undefined;
       const response = await fetch(policyEndpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(weights),
+        body: JSON.stringify({ ...weights, topicId, effectiveAt }),
       });
       if (!response.ok) throw new Error();
-      const page = await fetch(policyEndpoint, { cache: "no-store" });
+      const page = await fetch(policyURL, { cache: "no-store" });
       if (!page.ok) throw new Error();
       setPolicies(await page.json());
       setResults(undefined);
@@ -506,10 +577,11 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
     setPolicyPending(true);
     setPolicyError(false);
     try {
-      const response = await fetch(
-        policyEndpoint + "?before=" + policies.nextCursor,
-        { cache: "no-store" },
-      );
+      policyQuery.set("before", String(policies.nextCursor));
+      const response = await fetch(policyEndpoint + "?" + policyQuery, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
       if (!response.ok) throw new Error();
       const page: PolicyPage = await response.json();
       setPolicies({
@@ -525,7 +597,7 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(endpoint + "/rankings?" + request.query, {
+    void fetch(endpoint + "/rankings?" + queryString, {
       signal: controller.signal,
       cache: "no-store",
     })
@@ -543,23 +615,29 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
         if (!controller.signal.aborted) setError("error");
       });
     return () => controller.abort();
-  }, [endpoint, request]);
+  }, [endpoint, queryString, request]);
   return (
-    <main lang={language} dir={language === "fa" ? "rtl" : "ltr"}>
-      <h1>{words.title}</h1>
-      <p>{words.summary}</p>
-      <label>
-        زبان / Language
-        <select
-          value={language}
-          onChange={(event) =>
-            setLanguage(event.target.value === "en" ? "en" : "fa")
-          }
-        >
-          <option value="fa">فارسی</option>
-          <option value="en">English</option>
-        </select>
-      </label>
+    <Container
+      lang={language}
+      dir={language === "fa" ? "rtl" : "ltr"}
+      aria-label={topicId ? topicTitle : undefined}
+    >
+      <Heading>{topicId ? topicTitle : words.title}</Heading>
+      <p>{topicId ? topicSummary : words.summary}</p>
+      {!topicLanguage && (
+        <label>
+          زبان / Language
+          <select
+            value={language}
+            onChange={(event) =>
+              setLanguage(event.target.value === "en" ? "en" : "fa")
+            }
+          >
+            <option value="fa">فارسی</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      )}
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -581,7 +659,7 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
             type="number"
             min={1}
             max={90}
-            defaultValue={30}
+            defaultValue={days ?? 30}
             required
           />
         </label>
@@ -674,11 +752,14 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
       {displayed?.policyVersion && (
         <p>
           {words.policyVersion} {number.format(displayed.policyVersion)}
+          {displayed.policyScope === "TOPIC" && " · " + words.topicWeights}
+          {displayed.policyScope === "ORGANIZATION" &&
+            " · " + words.organizationWeights}
         </p>
       )}
       {policies && (
         <details>
-          <summary>{words.policy}</summary>
+          <summary>{topicId ? topicPolicy : words.policy}</summary>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -700,6 +781,10 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
                 />
               </label>
             ))}
+            <label>
+              {words.activation}
+              <input name="effectiveAt" type="datetime-local" />
+            </label>
             <button disabled={policyPending}>{words.publish}</button>
           </form>
           <ol>
@@ -734,7 +819,13 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
       {displayed && (
         <ol>
           {displayed.rankings.map(
-            ({ source, score, factors: counts, contributions }) => (
+            ({
+              source,
+              score,
+              factors: counts,
+              contributions,
+              evidenceObservationIds,
+            }) => (
               <li key={source.id}>
                 <a
                   href={
@@ -756,11 +847,32 @@ export function SourceRanking({ organizationId }: { organizationId: string }) {
                     </li>
                   ))}
                 </ul>
+                {!!evidenceObservationIds?.length && (
+                  <details>
+                    <summary>{words.evidence}</summary>
+                    <ol>
+                      {evidenceObservationIds.map((id, index) => (
+                        <li key={id}>
+                          <a
+                            href={
+                              "/intelligence/" +
+                              encodeURIComponent(organizationId) +
+                              "/observations/" +
+                              encodeURIComponent(id)
+                            }
+                          >
+                            {words.observation} {number.format(index + 1)}
+                          </a>
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                )}
               </li>
             ),
           )}
         </ol>
       )}
-    </main>
+    </Container>
   );
 }
