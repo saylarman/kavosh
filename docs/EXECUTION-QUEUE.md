@@ -99,3 +99,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - Topic statistics now expose protected observation and source counts. Next bind personal/team rules to audience-compatible topics, then add term/hashtag frequencies, trends, ranking and authorized recommendations.
 
 - CORE-05 now binds matching audiences across all topic scopes. Continue authorized frequency and trend analysis, topic ranking and quota-aware larger historical operations.
+
+- Topic frequency and basic UTC trends use current topic, rule, source and connection ACLs. Next add previous-period comparison, authorized evidence drill-down, topic ranking and larger historical parent operations.

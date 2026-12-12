@@ -21,6 +21,7 @@ import {
   topicFrequency,
   topicFrequencyObservationLimit,
 } from "./topic-frequency";
+import { topicTrend } from "./topic-trend";
 
 async function authorizedTopicMatches(
   tx: Prisma.TransactionClient,
@@ -76,6 +77,70 @@ export class TopicStatisticsController {
     @Inject(Database) private readonly db: Database,
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
+
+  @Get(":topicId/trend")
+  @Header("Cache-Control", "no-store")
+  async trend(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("topicId", ParseUUIDPipe) topicId: string,
+    @Query("days") days: string | undefined,
+    @Query("interval") interval: string | undefined,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    const grouping = interval ?? "day";
+    if (
+      (days !== undefined && !["7", "30", "90"].includes(days)) ||
+      (grouping !== "day" && grouping !== "week" && grouping !== "month")
+    )
+      throw new BadRequestException("Invalid topic trend window or interval");
+    const through = new Date();
+    const from = new Date(through.getTime() - Number(days ?? 30) * 86_400_000);
+    return this.db.$transaction(
+      async (tx) => {
+        const matched = await authorizedTopicMatches(
+          tx,
+          organizationId,
+          userId,
+          topicId,
+        );
+        const source = eligibleMatchingSource(organizationId, userId);
+        const rows = await tx.contentObservation.findMany({
+          where: {
+            ...matched,
+            observedAt: { gte: from, lt: through },
+            version: { content: { source } },
+          },
+          select: {
+            observedAt: true,
+            engagement: true,
+            views: true,
+            version: { select: { content: { select: { sourceId: true } } } },
+          },
+          orderBy: [{ observedAt: "asc" }, { id: "asc" }],
+          take: 1001,
+        });
+        if (rows.length > 1000)
+          throw new PayloadTooLargeException(
+            "Choose a smaller topic trend window",
+          );
+        return {
+          from,
+          through,
+          buckets: topicTrend(
+            rows.map(({ observedAt, engagement, views, version }) => ({
+              observedAt,
+              engagement,
+              views,
+              sourceId: version.content.sourceId,
+            })),
+            grouping,
+          ),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
 
   @Get(":topicId/frequency")
   @Header("Cache-Control", "no-store")

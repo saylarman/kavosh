@@ -169,3 +169,5 @@ Migration 065 adds personal, team and organization topic catalogs with scoped ma
 Topic statistics now count distinct matched observations and sources after current topic, rule, source and connection ACLs. The bilingual editor displays the actual counts for active topics, including read-only topics.
 
 Migration 066 enables personal, team and organization rule-to-topic bindings in equivalent scopes. API and browser handle selection and explicit removal, while immutable versions retain historical attribution.
+
+Topic trend shows UTC daily, Monday-based weekly and calendar-month buckets over 7/30/90 days. The counts apply to observations and sources. Metric totals sum available observation snapshots and explicitly report their coverage; empty buckets are omitted.

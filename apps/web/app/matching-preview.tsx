@@ -1,6 +1,7 @@
 "use client";
 
 import { TopicFrequencyPanel } from "./topic-frequency-panel";
+import { TopicTrendPanel } from "./topic-trend-panel";
 
 import { HistoricalMatchingJobs } from "./historical-matching-jobs";
 import { useEffect, useState } from "react";
@@ -1126,6 +1127,14 @@ export function MatchingPreview({
                       "/" +
                       encodeURIComponent(row.id) +
                       "/frequency"
+                    }
+                    language={language}
+                  />
+                )}
+                {row.status === "ACTIVE" && statisticsTopic === row.id && (
+                  <TopicTrendPanel
+                    endpoint={
+                      topicsPath + "/" + encodeURIComponent(row.id) + "/trend"
                     }
                     language={language}
                   />

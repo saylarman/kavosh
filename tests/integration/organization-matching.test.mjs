@@ -74,9 +74,9 @@ test(
     const manager = await actor(org.id, true);
     const member = await actor(org.id);
     const outsider = await actor(foreignOrg.id, true);
-    const base = (await app.getUrl()) + "/api/v1/organizations/" + org.id;
-    const request = (who, path, method = "GET", data) =>
-      fetch(base + path, {
+    const base = (await app.getUrl()) + "/api/v1/organizations/";
+    const request = (who, path, method = "GET", data, tenant = org.id) =>
+      fetch(base + tenant + path, {
         method,
         headers: {
           origin,
@@ -191,9 +191,22 @@ test(
       (await request(manager, topicPath, "POST", { name: topic.name })).status,
       409,
     );
-    const foreignTopic = await db.matchingTopic.create({
-      data: { organizationId: foreignOrg.id, name: topic.name },
-    });
+    const foreignInsert = await request(
+      outsider,
+      topicPath,
+      "POST",
+      { name: topic.name },
+      foreignOrg.id,
+    );
+    assert.equal(foreignInsert.status, 201);
+    const foreignTopic = await foreignInsert.json();
+    assert.ok(
+      (
+        await (
+          await request(outsider, topicPath, "GET", undefined, foreignOrg.id)
+        ).json()
+      ).some(({ id }) => id === foreignTopic.id),
+    );
     const sharedInput = {
       name: "Synthetic shared rule",
       rule: definition,
@@ -349,6 +362,7 @@ test(
         observationKey: "organization-matching-" + externalId,
         observedAt: new Date(),
         text: "Synthetic fixture fixture #کاوش #كاوش",
+        views: 0n,
       });
       return db.monitoringOutbox.findUniqueOrThrow({
         where: {
@@ -379,6 +393,29 @@ test(
     const orgTopicPath = topicPath + "/" + topic.id;
     const statsPath = orgTopicPath + "/statistics";
     const frequencyPath = orgTopicPath + "/frequency";
+    const trendPath = orgTopicPath + "/trend";
+    for (const interval of ["day", "week", "month"]) {
+      const trend = await request(
+        member,
+        trendPath + "?days=7&interval=" + interval,
+      );
+      assert.equal(trend.status, 200);
+      const { buckets } = await trend.json();
+      assert.equal(buckets.length, 1);
+      assert.equal(buckets[0].observations, 1);
+      assert.equal(buckets[0].sources, 1);
+      assert.equal(buckets[0].views, "0");
+      assert.equal(buckets[0].engagement, null);
+      const start = new Date(buckets[0].from);
+      assert.equal(start.getUTCHours(), 0);
+      if (interval === "week") assert.equal(start.getUTCDay(), 1);
+      if (interval === "month") assert.equal(start.getUTCDate(), 1);
+    }
+    assert.equal((await request(outsider, trendPath)).status, 403);
+    assert.equal(
+      (await request(member, trendPath + "?interval=year")).status,
+      400,
+    );
     const frequency = await (
       await request(member, frequencyPath + "?days=7&network=INSTAGRAM")
     ).json();
@@ -511,6 +548,10 @@ test(
       assert.equal(
         (await (await request(member, frequencyPath)).json()).observations,
         0,
+      );
+      assert.deepEqual(
+        (await (await request(member, trendPath)).json()).buckets,
+        [],
       );
       assert.deepEqual(await (await request(member, statsPath)).json(), {
         matchedObservations: 0,
