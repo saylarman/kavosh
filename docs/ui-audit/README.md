@@ -26,7 +26,7 @@ The inventory covers the 18 App Router pages. “Unreviewed” means this visual
 | `/management` | Link target visible on entry; route unreviewed. |
 | `/review` | Link target visible on entry; route unreviewed. |
 | `/review/[organizationId]` | Unreviewed. |
-| `/sources/[organizationId]/[sourceId]` | Synthetic denied state screenshot and alert assertion; successful state unreviewed. |
+| `/sources/[organizationId]/[sourceId]` | Synthetic denied state plus [authenticated populated](evidence/source-authenticated-populated.png) and [authenticated revoked](evidence/source-authenticated-revoked.png) captures. |
 | `/dashboard/[organizationId]` | Synthetic populated screenshots and responsive, localization and unavailable-value assertions. |
 | `/operations` | Unreviewed; shares the dashboard presentation component. |
 | `/reports/[organizationId]` | Synthetic empty schedule and history screenshot; execution and delivery states unreviewed. |
@@ -67,13 +67,30 @@ Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organiza
 
 ### Remaining visual acceptance
 
-1. Cover source profile, archive and management in real authenticated Edge fixtures. Require loading, populated, empty, retry and revoked-state screenshots, plus assertions that denied details and stale media links disappear.
+1. Extend authenticated source coverage to loading, empty and retry states, then cover archive and management in real authenticated Edge fixtures. Require explicit assertions that denied details and stale media links disappear.
 2. Verify keyboard-only operation for navigation, search filters, board movement and dialogs. Require a visible focus indicator, no keyboard trap, status/error announcements, and focus returned to the calling control after closing a dialog.
 3. Check labels, contrast and language context. Require WCAG 2.2 AA contrast measurements for representative stateful controls in each theme and correct accessible names for the RTL and LTR paths. Include the document language where an entire workspace switches locale.
 4. Repeat the eight-width matrix on management, archive, review board, reports and storage with populated fixtures. Require no clipped actions or unexpected horizontal document overflow, while allowing intentional local scrolling for dense content.
 5. Prioritize direct acceptance for account action, automatic analysis and ranking history. Require browser assertions against production route handlers and an explicit denied state, where applicable, before moving their visual coverage classifications.
 
 Reproduce on Windows with `npm.cmd run build:web`, then `node node_modules/@playwright/test/cli.js test --config=playwright.ui-audit.config.ts`. The audit binds port 43291 and writes captures to ignored `test-results/ui-audit`. Review captures before copying any into tracked documentation.
+
+### Authenticated source capture
+
+The opt-in run uses the production Next.js build and NestJS handlers with a disposable PGlite database on a separate API port. Edge signs in through the real application and views a synthetic organization-shared Telegram source as a non-owner. The fixture then changes the source to personal and checks that the same reviewer receives HTTP 403 and can no longer see the snapshot title. The captures use no live provider call, real account or owner data. Both show a synthetic fixture only.
+
+The run with the explicit 403 assertion passed 1/1 in 14.5 seconds.
+
+```powershell
+$env:KAVOSH_CAPTURE_UI_AUDIT = '1'
+$env:KAVOSH_E2E_BUILT_WEB = '1'
+$env:KAVOSH_E2E_PORT = '43331'
+$env:KAVOSH_E2E_API_PORT = '43332'
+$env:PLAYWRIGHT_BROWSER_CHANNEL = 'msedge'
+node tests/support/pglite.mjs browser '--config=playwright.auth-ui-audit.config.ts'
+```
+
+Build the services and web app before running. Captures are opt-in through `KAVOSH_CAPTURE_UI_AUDIT` and go to ignored `test-results/auth-ui-audit`. The source's metadata values have mixed alignment on desktop, with Persian field labels right-aligned and synthetic English values on the far left. Consolidating label/value proximity would improve scanability. The populated fixture contains metadata history and zero archived observations.
 
 ### Authenticated management captures
 

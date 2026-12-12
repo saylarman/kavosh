@@ -477,6 +477,10 @@ test(
     assert.equal(evaluation.result.policyVersion, policy.version);
     assert.equal(evaluation.result.topicId, topic.id);
     assert.equal(evaluation.result.rankings[0].score, 9);
+    assert.deepEqual(evaluation.result.rankings[0].popularity, {
+      views: { total: "0", postsWithMetric: 1 },
+      engagement: { total: null, postsWithMetric: 0 },
+    });
     assert.deepEqual(evaluation.result.rankings[0].evidenceObservationIds, [
       event.observationId,
     ]);
@@ -705,9 +709,15 @@ test(
       select: { contentId: true, versionId: true, observedAt: true },
     });
     const pageIds = Array.from({ length: 20 }, () => randomUUID());
+    const popularityRanking = "/intelligence/rankings?topicId=" + topic.id;
+    const priorScore = (await (await request(member, popularityRanking)).json())
+      .rankings[0].score;
     await db.contentObservation.createMany({
-      data: pageIds.map((id) => ({
+      data: pageIds.map((id, index) => ({
         ...priorSnapshot,
+        observedAt: new Date(+priorSnapshot.observedAt + index + 1),
+        views: index === 19 ? 7n : 100n,
+        engagement: index === 19 ? null : 100n,
         id,
         organizationId: org.id,
         observationKey: "trend-evidence-" + id,
@@ -721,6 +731,13 @@ test(
         version: 2,
         spans: [],
       })),
+    });
+    const popularity = (await (await request(member, popularityRanking)).json())
+      .rankings[0];
+    assert.equal(popularity.score, priorScore);
+    assert.deepEqual(popularity.popularity, {
+      views: { total: "7", postsWithMetric: 2 },
+      engagement: { total: null, postsWithMetric: 0 },
     });
     const filteredEvidence = priorEvidence + "&" + filters;
     const firstEvidence = await (

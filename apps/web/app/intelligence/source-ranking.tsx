@@ -5,6 +5,7 @@ import { RankingTrends } from "./ranking-trends";
 type Factors = { posts: number; rules: number; recency: number };
 type Policy = Factors & { version: number; effectiveAt: string };
 type PolicyPage = { versions: Policy[]; nextCursor: number | null };
+type PopularityMetric = { total: string | null; postsWithMetric: number };
 type Ranking = {
   source: { id: string; identifier: string };
   score: number;
@@ -12,6 +13,7 @@ type Ranking = {
   factors: Factors;
   contributions: Factors;
   evidenceObservationIds?: string[];
+  popularity?: Record<"views" | "engagement", PopularityMetric>;
 };
 
 type RankingResult = {
@@ -80,6 +82,11 @@ const copy = {
     nextSources: "منابع مشترک بیشتر",
     compareError: "دسترسی به یک یا هر دو رتبه‌بندی ممکن نیست.",
     evidence: "شواهد رتبه‌بندی",
+    popularity: "محبوبیت بر اساس آخرین مشاهدهٔ هر مطلب",
+    views: "بازدید",
+    engagement: "تعامل",
+    metricPosts: "مطلب دارای سنجه",
+    unavailable: "ناموجود",
     observation: "مشاهدهٔ",
     differentContext:
       "وزن‌ها یا دامنهٔ این دو ارزیابی متفاوت است. تغییر امتیاز را همراه با شرایط محاسبه بررسی کنید.",
@@ -130,6 +137,11 @@ const copy = {
     nextSources: "Show more shared sources",
     compareError: "One or both rankings could not be opened.",
     evidence: "Ranking evidence",
+    popularity: "Popularity from the latest observation per post",
+    views: "Views",
+    engagement: "Engagement",
+    metricPosts: "posts with this metric",
+    unavailable: "Unavailable",
     observation: "Observation",
     differentContext:
       "These evaluations use different weights or scopes. Read score changes alongside the calculation settings.",
@@ -831,6 +843,7 @@ export function SourceRanking({
               factors: counts,
               contributions,
               evidenceObservationIds,
+              popularity,
             }) => (
               <li key={source.id}>
                 <a
@@ -853,6 +866,31 @@ export function SourceRanking({
                     </li>
                   ))}
                 </ul>
+                {popularity && (
+                  <details>
+                    <summary>{words.popularity}</summary>
+                    <dl>
+                      {(["views", "engagement"] as const).map((metric) => (
+                        <div key={metric}>
+                          <dt>{words[metric]}</dt>
+                          <dd>
+                            {popularity[metric].total === null
+                              ? words.unavailable
+                              : number.format(
+                                  BigInt(popularity[metric].total),
+                                ) +
+                                " · " +
+                                number.format(
+                                  popularity[metric].postsWithMetric,
+                                ) +
+                                " " +
+                                words.metricPosts}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </details>
+                )}
                 {!!evidenceObservationIds?.length && (
                   <details>
                     <summary>{words.evidence}</summary>

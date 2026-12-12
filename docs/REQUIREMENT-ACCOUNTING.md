@@ -14,13 +14,13 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | 05 | 8 | 1 / 6 / 1 / 0 / 0 (12.50%) | 1 / 6 / 1 / 0 / 0 (12.50%) | 0 / 4 / 4 / 0 / 0 (0.00%) | 0 / 0 / 2 / 6 / 0 (0.00%) |
 | 06 | 8 | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 2 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 4 / 0 (0.00%) |
 | 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 1 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
-| 08 | 12 | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 9 / 3 / 0 / 0 (0.00%) | 0 / 3 / 9 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
+| 08 | 12 | 1 / 8 / 3 / 0 / 0 (8.33%) | 1 / 8 / 3 / 0 / 0 (8.33%) | 0 / 4 / 8 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
 | 09 | 9 | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 1 / 8 / 0 (0.00%) |
 | 10 | 10 | 1 / 8 / 1 / 0 / 0 (10.00%) | 1 / 8 / 1 / 0 / 0 (10.00%) | 0 / 5 / 5 / 0 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
 | 11 | 9 | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
 | 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
 | All | 58 | 1 / 4 / 53 / 0 / 0 (1.72%) | 1 / 3 / 54 / 0 / 0 (1.72%) | 0 / 0 / 57 / 0 / 1 (0.00%) | 0 / 0 / 57 / 0 / 1 (0.00%) |
-| Overall | 189 | 8 / 89 / 92 / 0 / 0 (4.23%) | 7 / 86 / 96 / 0 / 0 (3.70%) | 0 / 24 / 159 / 1 / 5 (0.00%) | 0 / 0 / 114 / 70 / 5 (0.00%) |
+| Overall | 189 | 9 / 88 / 92 / 0 / 0 (4.76%) | 8 / 85 / 96 / 0 / 0 (4.23%) | 0 / 25 / 158 / 1 / 5 (0.00%) | 0 / 0 / 114 / 70 / 5 (0.00%) |
 
 ## Explicit PASS evidence
 
@@ -29,12 +29,14 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-02-004 — ARCHITECTURE.md records assumptions and unresolved infrastructure.
 - KAV-02-005 — Git ancestry from baseline 0da1fde to application checkpoints.
 - KAV-04-007 — PROVIDER-CAPABILITIES.md and ACCEPTANCE.md distinguish official Telegram and Instagram prerequisites, adapter limits and unavailable live evidence.
+- KAV-10-005 — Implementation and verification only. Ranking projects popularity separately from relevance. It uses only one latest authorized observation per distinct post and exposes metric coverage without substituting zero for missing data. The matching integration and Persian Edge topic workflow verify these properties.
 - KAV-07-006 — Implementation and verification only. Matching reads persisted observations and writes match evidence without collecting additional data. The organization matching regression verifies observation counts and zero collection runs.
 - KAV-03-009 — Implementation and verification only. Original gate: no tokens in localStorage. Repository source inspection found no localStorage-backed application tokens, and the authenticated Edge session assertion checks both properties.
 - KAV-12-005 — Implementation and verification only. Original gate: recurring workload schedules, XLSX/PDF, Persian RTL, history, expiring private grants, export audit, and formula safety. Migrations 028/031/033; workload execution integration, PDF Edge download, and XLSX structure/formula tests.
 
 ## Explicit PARTIAL integration evidence
 
+- KAV-10-005 — Controlled topic ranking verifies actual zero, missing metrics, duplicate observations, immutable saved totals and Persian presentation.
 - KAV-07-003 — Controlled versioned historical replay verifies lease recovery, revoked source and connection fences, cancellation and atomic publication.
 - KAV-07-005 — Controlled topic management and distinct topic statistics use current authorization; the Persian browser scenario exercises the persisted rule and topic workflow.
 - KAV-07-006 — Controlled personal and organization matching consumes existing observations and creates no collection runs or observations.

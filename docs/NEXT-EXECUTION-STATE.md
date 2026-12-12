@@ -153,3 +153,5 @@ Migrations 068–069 implement topic ranking evaluation history with current evi
 GitHub verified master at 096e1bc849141db1ccadb5a4df3b261160ea32f5, with no ahead or behind commits after publication of the dashboard audit and migrations 068–069. The next batch binds period evidence pagination to the actor, organization, topic, time bounds and analytical filters.
 
 Filtered trend comparison and both evidence windows share network, source and rule filters. Verification covered 79 isolated integration tests, 23 authenticated Edge scenarios, and the controlled authenticated comparison and quota captures. Next add observation/publication date and term filters, keyword and hashtag rankings, and independently reported popularity metrics. The next visual batch is authenticated populated and revoked source evidence.
+
+Ranking now projects popularity counts separately, with metric coverage and latest-per-post deduplication. The source visual audit captures both populated and revoked states against the real API. Next add keyword and hashtag scoring and date/term analytical filters, then continue remaining module acceptance and native runtime gates.

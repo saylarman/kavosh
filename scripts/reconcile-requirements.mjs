@@ -34,6 +34,8 @@ const review = {
   },
 };
 const integrationEvidence = {
+  "KAV-10-005":
+    "Controlled topic ranking verifies actual zero, missing metrics, duplicate observations, immutable saved totals and Persian presentation",
   "KAV-07-003":
     "Controlled versioned historical replay verifies lease recovery, revoked source and connection fences, cancellation and atomic publication",
   "KAV-07-005":
@@ -84,6 +86,8 @@ const integrationEvidence = {
     "Isolated regression covers workload exports and case evidence after access revocation",
 };
 const domainReview = {
+  "KAV-10-005":
+    "Ranking projects popularity separately from relevance. It uses only one latest authorized observation per distinct post and exposes metric coverage without substituting zero for missing data. The matching integration and Persian Edge topic workflow verify these properties.",
   "KAV-07-006":
     "Matching reads persisted observations and writes match evidence without collecting additional data. The organization matching regression verifies observation counts and zero collection runs.",
   "KAV-03-009":

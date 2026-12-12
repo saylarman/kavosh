@@ -26,7 +26,9 @@ test("Edge audit captures Persian and English, light and dark, desktop and mobil
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
-  await page.getByRole("link", { name: "نشست‌های کاربری" }).click();
+  const signInLink = page.getByRole("link", { name: "نشست‌های کاربری" });
+  await expect(signInLink).toHaveAttribute("href", "/sessions");
+  await page.goto("/sessions");
   await expect(page.getByLabel("ایمیل")).toHaveAttribute("type", "email");
   await page.getByLabel("ایمیل").focus();
   await page.keyboard.press("Tab");

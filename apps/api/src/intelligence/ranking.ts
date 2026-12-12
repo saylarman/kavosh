@@ -141,6 +141,8 @@ export function rankSources(
     source: { id: string; identifier: string };
     contentId: string;
     observedAt: Date;
+    views?: bigint | null;
+    engagement?: bigint | null;
     matches: { ruleId: string }[];
   }[],
   now: number,
@@ -150,7 +152,7 @@ export function rankSources(
     string,
     {
       source: (typeof entries)[number]["source"];
-      posts: Set<string>;
+      posts: Map<string, (typeof entries)[number]>;
       rules: Set<string>;
       newest: number;
     }
@@ -159,17 +161,33 @@ export function rankSources(
     if (!entry.matches.length) continue;
     const row = sources.get(entry.source.id) ?? {
       source: entry.source,
-      posts: new Set<string>(),
+      posts: new Map<string, (typeof entries)[number]>(),
       rules: new Set<string>(),
       newest: 0,
     };
-    row.posts.add(entry.contentId);
+    const previous = row.posts.get(entry.contentId);
+    if (!previous || previous.observedAt < entry.observedAt)
+      row.posts.set(entry.contentId, entry);
     for (const match of entry.matches) row.rules.add(match.ruleId);
     row.newest = Math.max(row.newest, entry.observedAt.getTime());
     sources.set(entry.source.id, row);
   }
   return [...sources.values()]
     .map(({ source, posts, rules, newest }) => {
+      function popularityMetric(key: "views" | "engagement") {
+        let count = 0;
+        let total = 0n;
+        for (const post of posts.values()) {
+          const value = post[key];
+          if (value == null) continue;
+          total += value;
+          count++;
+        }
+        return {
+          total: count ? total.toString() : null,
+          postsWithMetric: count,
+        };
+      }
       const factors = {
         posts: posts.size,
         rules: rules.size,
@@ -184,6 +202,10 @@ export function rankSources(
         source,
         factors,
         contributions,
+        popularity: {
+          views: popularityMetric("views"),
+          engagement: popularityMetric("engagement"),
+        },
         score:
           contributions.posts + contributions.rules + contributions.recency,
       };
@@ -670,6 +692,8 @@ export class IntelligenceController {
         id: true,
         contentId: true,
         observedAt: true,
+        views: true,
+        engagement: true,
         matches: { where: matchScope, select: evidenceMatchSelect },
         version: {
           select: {

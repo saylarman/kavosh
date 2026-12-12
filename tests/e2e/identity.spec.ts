@@ -240,6 +240,46 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       .fill("کاوش");
     await editor.getByRole("button", { name: "ذخیره قاعدهٔ جدید" }).click();
     await expect(editor.getByText("نسخهٔ قاعده ذخیره شد.")).toBeVisible();
+    const rankedRule = await db.matchingRule.findFirstOrThrow({
+      where: { organizationId, name: "قاعده آزمایشی موضوع" },
+    });
+    const observedAt = new Date(Date.now() - 86_400_000);
+    const rankedContent = await db.collectedContent.create({
+      data: {
+        organizationId,
+        sourceId: source.id,
+        externalId: randomUUID(),
+        firstObservedAt: observedAt,
+      },
+    });
+    const rankedVersion = await db.contentVersion.create({
+      data: {
+        organizationId,
+        contentId: rankedContent.id,
+        digest: randomUUID(),
+        text: "کاوش آزمایشی",
+        normalizedText: "کاوش آزمایشی",
+      },
+    });
+    const rankedObservation = await db.contentObservation.create({
+      data: {
+        organizationId,
+        contentId: rankedContent.id,
+        versionId: rankedVersion.id,
+        observedAt,
+        observationKey: randomUUID(),
+        views: 0n,
+      },
+    });
+    await db.observationMatch.create({
+      data: {
+        organizationId,
+        observationId: rankedObservation.id,
+        ruleId: rankedRule.id,
+        version: rankedRule.currentVersion,
+        spans: [],
+      },
+    });
     await page.reload();
     await expect(
       editor.getByRole("listitem").filter({ hasText: "قاعده آزمایشی موضوع" }),
@@ -251,6 +291,15 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     const topicRanking = editor.getByRole("region", {
       name: "رتبه‌بندی موضوع",
     });
+    await topicRanking
+      .getByText("محبوبیت بر اساس آخرین مشاهدهٔ هر مطلب", { exact: true })
+      .click();
+    await expect(
+      topicRanking.getByText("۰ · ۱ مطلب دارای سنجه", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      topicRanking.getByText("ناموجود", { exact: true }),
+    ).toBeVisible();
     await topicRanking
       .getByText("سیاست رتبه‌بندی موضوع", { exact: true })
       .click();

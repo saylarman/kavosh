@@ -113,6 +113,8 @@ export class TopicStatisticsController {
           select: {
             contentId: true,
             observedAt: true,
+            views: true,
+            engagement: true,
             matches: { where: matched.matches?.some, select: { ruleId: true } },
             version: {
               select: {
