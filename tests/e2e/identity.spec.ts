@@ -196,6 +196,14 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       .getByRole("button", { name: "آمار موضوع", exact: true })
       .click();
     const topicStatistics = editor.getByRole("region", { name: "آمار موضوع" });
+    const trend = editor.getByRole("region", { name: "روند موضوع" });
+    const firstBound = trend.locator("time").first();
+    const currentStart = await firstBound.getAttribute("datetime");
+    await trend.getByRole("checkbox", { name: "نمایش دورهٔ قبلی" }).check();
+    await expect(firstBound).not.toHaveAttribute("datetime", currentStart!);
+    await expect(
+      editor.getByRole("region", { name: "رتبه‌بندی موضوع" }),
+    ).toBeVisible();
     await expect(
       editor.getByRole("heading", { name: "فراوانی موضوع", exact: true }),
     ).toBeVisible();

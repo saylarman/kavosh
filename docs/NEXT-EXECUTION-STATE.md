@@ -143,3 +143,5 @@ The owner-authorized 46 commits through 2943415eb55faad852f513fbff03b7f33ce90694
 Bounded topic frequency is verified after c0cd76d, which GitHub confirmed. Next ship UTC day/week/month trend buckets with missing metric coverage preserved.
 
 GitHub verified master at 1acf8a73b041864876b6809471fcb37b59a11a93, with no ahead or behind commits after the topic frequency push. Topic trend uses bounded UTC day/week/month buckets with metric coverage. Next add comparison with previous periods and authorized bucket drill-down, then topic ranking and durable parent historical operations above 1,000 observations.
+
+From d68f01d, topic trends compare equal rolling windows and each UTC bucket opens separately authorized evidence. Topic ranking uses the effective organization policy. Migration 067 increases the frozen replay bound to 2,000 with existing 100-observation checkpoints and atomic publication. Next implement topic-specific policy and durable evaluation history, then relational replay segments, tenant-wide admission limits and bounded final publication. Keep the release and native/live gates open.

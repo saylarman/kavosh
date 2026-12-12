@@ -15,7 +15,7 @@ import {
 } from "./scope";
 
 const day = 86_400_000;
-const observationLimit = 1000;
+const observationLimit = 2000;
 const batchSize = 100;
 const characterLimit = 2_000_000;
 const attemptLimit = 4;
@@ -154,7 +154,7 @@ export async function enqueueHistoricalMatchingJob(
     throw new ConflictException("The original observations changed");
   if (observations.length > observationLimit)
     throw new PayloadTooLargeException(
-      "Choose a historical window with at most 1000 observations",
+      `Choose a historical window with at most ${observationLimit} observations`,
     );
 
   const job = await tx.historicalMatchingJob.create({

@@ -27,6 +27,27 @@ function bucketStart(observedAt: Date, interval: TopicTrendInterval): string {
   return date.toISOString();
 }
 
+export function topicBucketEnd(from: string, interval: TopicTrendInterval) {
+  const end = new Date(from);
+  if (interval === "month") end.setUTCMonth(end.getUTCMonth() + 1);
+  else end.setUTCDate(end.getUTCDate() + (interval === "week" ? 7 : 1));
+  return end.toISOString();
+}
+
+export function topicMetricChange(
+  current: bigint | null,
+  previous: bigint | null,
+) {
+  if (current === null || previous === null)
+    return { absolute: null, percentage: null };
+  const difference = current - previous;
+  return {
+    absolute: difference.toString(),
+    percentage:
+      previous === 0n ? null : Number((difference * 10000n) / previous) / 100,
+  };
+}
+
 export function topicTrend(
   rows: readonly TopicTrendObservation[],
   interval: TopicTrendInterval,

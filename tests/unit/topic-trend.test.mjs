@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { topicTrend } from "../../apps/api/src/matching/topic-trend.ts";
+import {
+  topicTrend,
+  topicMetricChange,
+} from "../../apps/api/src/matching/topic-trend.ts";
+
+test("comparison does not report a percentage with missing coverage or a zero denominator", () => {
+  assert.deepEqual(topicMetricChange(8n, 4n), {
+    absolute: "4",
+    percentage: 100,
+  });
+  assert.deepEqual(topicMetricChange(8n, 0n), {
+    absolute: "8",
+    percentage: null,
+  });
+  assert.deepEqual(topicMetricChange(8n, null), {
+    absolute: null,
+    percentage: null,
+  });
+});
 
 test("topic trends preserve UTC boundaries, distinct sources and metric coverage", () => {
   const rows = [

@@ -101,3 +101,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-05 now binds matching audiences across all topic scopes. Continue authorized frequency and trend analysis, topic ranking and quota-aware larger historical operations.
 
 - Topic frequency and basic UTC trends use current topic, rule, source and connection ACLs. Next add previous-period comparison, authorized evidence drill-down, topic ranking and larger historical parent operations.
+
+- CORE-05 now supports replay of up to 2,000 authorized observations under one frozen job. Continue segmented persistence and tenant-level quotas. CORE-07 adds current topic ranking and score explanations. Continue topic-specific policy, historical ranking and comparisons. Topic trend windows now compare with the preceding period and reauthorize both evidence lists at each read.

@@ -171,3 +171,7 @@ Topic statistics now count distinct matched observations and sources after curre
 Migration 066 enables personal, team and organization rule-to-topic bindings in equivalent scopes. API and browser handle selection and explicit removal, while immutable versions retain historical attribution.
 
 Topic trend shows UTC daily, Monday-based weekly and calendar-month buckets over 7/30/90 days. The counts apply to observations and sources. Metric totals sum available observation snapshots and explicitly report their coverage; empty buckets are omitted.
+
+Topic trend comparison and paged evidence share the current topic, rule, source and connection gates. Topic ranking reuses the effective organization weights and shows the factor contributions. Migration 067 extends the existing frozen historical worker to 2,000 observations in 100-observation steps while keeping publication atomic. Topic ranking history, durable segments and native acceptance remain open.
+
+Source inventory identified 18 frontend route patterns, eight static and ten dynamic. Edge verifies the Persian topic controls and selected bilingual workflows. Full per-route responsive, dark-mode, accessibility and screenshot evidence remains open.

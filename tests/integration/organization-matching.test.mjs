@@ -352,7 +352,7 @@ test(
       [2, 1],
     );
 
-    async function write(source, externalId) {
+    async function write(source, externalId, observedAt = new Date()) {
       const observation = await app.get(ObservationWriter).write({
         organizationId: org.id,
         sourceId: source.id,
@@ -360,7 +360,7 @@ test(
         verifiedRemoteId: source.externalSourceId,
         externalId,
         observationKey: "organization-matching-" + externalId,
-        observedAt: new Date(),
+        observedAt,
         text: "Synthetic fixture fixture #کاوش #كاوش",
         views: 0n,
       });
@@ -394,6 +394,32 @@ test(
     const statsPath = orgTopicPath + "/statistics";
     const frequencyPath = orgTopicPath + "/frequency";
     const trendPath = orgTopicPath + "/trend";
+    const topicRanking = orgTopicPath + "/ranking?days=7";
+    const topicRanks = await (await request(member, topicRanking)).json();
+    assert.deepEqual(
+      topicRanks.rankings.map(({ source, factors }) => [
+        source.id,
+        factors.rules,
+      ]),
+      [[target.id, 1]],
+    );
+    const trendResult = await (await request(member, trendPath)).json();
+    assert.equal(trendResult.comparison.previous, null);
+    assert.equal(trendResult.comparison.change, null);
+    const bucketEvidence =
+      trendPath +
+      "/evidence?" +
+      new URLSearchParams({
+        from: trendResult.buckets[0].evidenceFrom,
+        through: trendResult.buckets[0].evidenceThrough,
+      });
+    assert.deepEqual(
+      (await (await request(member, bucketEvidence)).json()).entries.map(
+        ({ id }) => id,
+      ),
+      [event.observationId],
+    );
+    assert.equal((await request(outsider, bucketEvidence)).status, 403);
     for (const interval of ["day", "week", "month"]) {
       const trend = await request(
         member,
@@ -533,6 +559,31 @@ test(
       0,
     );
 
+    const priorEvent = await write(
+      target,
+      "9125",
+      new Date(Date.now() - 8 * 86400000),
+    );
+    await processObservation(db, priorEvent.id);
+    const compared = await (
+      await request(member, trendPath + "?days=7")
+    ).json();
+    assert.equal(compared.comparison.change.observations.absolute, "0");
+    assert.equal(compared.comparison.change.views.percentage, null);
+    const priorBucket = compared.previous.buckets[0];
+    const priorEvidence =
+      trendPath +
+      "/evidence?" +
+      new URLSearchParams({
+        from: priorBucket.evidenceFrom,
+        through: priorBucket.evidenceThrough,
+      });
+    assert.deepEqual(
+      (await (await request(member, priorEvidence)).json()).entries.map(
+        ({ id }) => id,
+      ),
+      [priorEvent.observationId],
+    );
     for (const [model, id] of [
       [db.socialConnection, connection.id],
       [db.monitoringSource, target.id],
@@ -545,6 +596,18 @@ test(
       assert.deepEqual(await (await request(member, "/matches")).json(), []);
       assert.deepEqual(await (await request(member, topicMatches)).json(), []);
       assert.deepEqual(await (await request(member, topicArchive)).json(), []);
+      assert.deepEqual(
+        (await (await request(member, bucketEvidence)).json()).entries,
+        [],
+      );
+      assert.deepEqual(
+        (await (await request(member, priorEvidence)).json()).entries,
+        [],
+      );
+      assert.deepEqual(
+        (await (await request(member, topicRanking)).json()).rankings,
+        [],
+      );
       assert.equal(
         (await (await request(member, frequencyPath)).json()).observations,
         0,
@@ -872,7 +935,7 @@ test(
             select: { contentId: true, versionId: true },
           });
         await db.contentObservation.createMany({
-          data: Array.from({ length: 251 }, (_, index) => ({
+          data: Array.from({ length: 1051 }, (_, index) => ({
             organizationId: org.id,
             contentId,
             versionId,
@@ -1072,12 +1135,19 @@ test(
           await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
           0,
         );
-        await runHistoricalMatchingJob(db, job.id, 3);
+        for (let generation = 3; generation <= 10; generation++) {
+          await runHistoricalMatchingJob(db, job.id, generation);
+          assert.equal(
+            await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
+            0,
+          );
+        }
+        await runHistoricalMatchingJob(db, job.id, 11);
         const completed = await db.historicalMatchingJob.findUniqueOrThrow({
           where: { id: job.id },
         });
         assert.equal(completed.status, "SUCCEEDED");
-        assert.equal(completed.inserted, 251);
+        assert.equal(completed.inserted, 1051);
         assert.equal(
           await db.historicalMatchingRun.count({ where: { jobId: job.id } }),
           1,
@@ -1227,9 +1297,9 @@ test(
             ).id,
             retry.id,
           );
-          await runHistoricalMatchingJob(db, retry.id, 0);
-          await runHistoricalMatchingJob(db, retry.id, 1);
-          await runHistoricalMatchingJob(db, retry.id, 2);
+          for (let generation = 0; generation <= 10; generation++) {
+            await runHistoricalMatchingJob(db, retry.id, generation);
+          }
           assert.equal(
             (
               await db.historicalMatchingJob.findUniqueOrThrow({
