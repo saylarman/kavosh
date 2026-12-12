@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import styles from "./metrics.module.css";
 
 type Summary = {
   connections: Record<string, number>;
@@ -170,7 +171,11 @@ export function DashboardMetrics({
         ]
       : [];
   return (
-    <main lang={language} dir={language === "fa" ? "rtl" : "ltr"}>
+    <main
+      className={styles.dashboard}
+      lang={language}
+      dir={language === "fa" ? "rtl" : "ltr"}
+    >
       <h1>{organizationId ? labels.workspace : labels.platform}</h1>
       <label>
         زبان / Language{" "}
@@ -239,7 +244,7 @@ export function DashboardMetrics({
         </>
       )}
       {data && "workload" in data && (
-        <dl>
+        <dl className={styles.metrics}>
           {labels.names.map((name, index) => (
             <div key={name}>
               <dt>{name}</dt>
@@ -251,7 +256,7 @@ export function DashboardMetrics({
         </dl>
       )}
       {data && "api" in data && (
-        <dl>
+        <dl className={styles.metrics}>
           {(["api", "database", "redis", "workers"] as const).map((key) => (
             <div key={key}>
               <dt>{labels[key]}</dt>
