@@ -181,3 +181,5 @@ Migrations 068–069 add durable actor-private topic rankings and segmented hist
 Current/prior topic trends and evidence drill-down share the same optional network, source and rule filters. Evidence paging binds the cursor to actor, organization, topic, bounds and filters, and rechecks the cursor observation under the same authorization query.
 
 KAV-10-005 passes implementation and verification. Relevance still uses authorized matched posts, rules and recency. A separate popularity projection records latest-per-post view and engagement values with coverage and explicit missing values. Controlled integration and the Persian Edge flow exercise the distinction. Native acceptance remains open.
+
+Topic frequency compares the selected 7-, 30-, or 90-day window with the immediately preceding window. Both rankings use current topic, rule, source and connection access and identical scope filters. Existing frequency clients retain the single-window response unless they opt into comparison.

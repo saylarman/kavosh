@@ -13,6 +13,16 @@ const entries = matrix
 assert.equal(ids.length, 189);
 assert.deepEqual(entries.map((row) => row[1]).sort(), ids.sort());
 
+const matrixPhases = new Map(entries.map((row) => [row[1], row[2]]));
+let masterPhase;
+for (const line of master.split(/\r?\n/u)) {
+  if (line.startsWith("## "))
+    masterPhase = /^## \d+\. Phase (\d{2}) —/u.exec(line)?.[1];
+  const requirement = /^- \*\*(KAV-\d{2}-\d{3})\*\*/u.exec(line)?.[1];
+  if (masterPhase && requirement)
+    assert.equal(matrixPhases.get(requirement), masterPhase, requirement);
+}
+
 const review = {
   "KAV-00-009": {
     evidence:

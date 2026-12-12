@@ -109,3 +109,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - Topic trend comparisons and evidence now share network, source and rule filters. Period evidence revalidates the pivot under current ACL and binds continuation to the same actor and filters. Next extend the same analysis to publication/observation date and term filters, then add keyword and hashtag scoring and separate popularity metrics.
 
 - CORE-07 / KAV-10-005 separates popularity from relevance. Only the latest authorized observation for each distinct post supplies view and engagement values. The UI shows coverage and preserves unavailable values. Continue keyword/hashtag rankings and configurable match-quality factors under KAV-10-004 and KAV-10-006.
+
+- CORE-07 / KAV-10-006 adds comparative keyword and hashtag frequency over equal rolling windows. Each table ranks up to 20 terms after authorized aggregation. Continue exact phrase, date and media filters, recency/distribution/evidence, and related-keyword, hashtag and topic recommendations.

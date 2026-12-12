@@ -30,7 +30,10 @@ function frequencies(
   }
 }
 
-function highest(totals: Map<string, Frequency>) {
+function highest(
+  totals: Map<string, Frequency>,
+  prior?: Map<string, Frequency>,
+) {
   return [...totals]
     .sort(
       ([a, first], [b, second]) =>
@@ -42,10 +45,11 @@ function highest(totals: Map<string, Frequency>) {
       occurrences,
       observations,
       sources: sources.size,
+      ...(prior && { previousOccurrences: prior.get(term)?.occurrences ?? 0 }),
     }));
 }
 
-export function topicFrequency(observations: ReadonlyArray<TopicObservation>) {
+function collect(observations: ReadonlyArray<TopicObservation>) {
   if (observations.length > topicFrequencyObservationLimit)
     throw new RangeError("Topic frequency exceeded the observation limit");
   const seen = new Set<string>();
@@ -64,10 +68,26 @@ export function topicFrequency(observations: ReadonlyArray<TopicObservation>) {
     const words = normalized.replace(tags, " ").match(/[\p{L}\p{M}]{3,}/gu);
     frequencies(keywords, words ?? [], sourceId);
   }
+  return { observations: seen.size, sources: sources.size, keywords, hashtags };
+}
+
+export function topicFrequency(
+  observations: ReadonlyArray<TopicObservation>,
+  previous?: ReadonlyArray<TopicObservation>,
+) {
+  const { keywords, hashtags, ...counts } = collect(observations);
+  const prior = previous && collect(previous);
   return {
-    observations: seen.size,
-    sources: sources.size,
-    keywords: highest(keywords),
-    hashtags: highest(hashtags),
+    ...counts,
+    keywords: highest(keywords, prior?.keywords),
+    hashtags: highest(hashtags, prior?.hashtags),
+    ...(prior && {
+      previous: {
+        observations: prior.observations,
+        sources: prior.sources,
+        keywords: highest(prior.keywords, keywords),
+        hashtags: highest(prior.hashtags, hashtags),
+      },
+    }),
   };
 }

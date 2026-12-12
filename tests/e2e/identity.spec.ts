@@ -288,6 +288,20 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await editor
       .getByRole("button", { name: "آمار موضوع", exact: true })
       .click();
+    const frequencyPanel = editor.getByRole("region", {
+      name: "فراوانی موضوع",
+    });
+    await expect(
+      frequencyPanel.getByRole("columnheader", { name: "تکرار در دورهٔ قبلی" }),
+    ).toBeVisible();
+    await frequencyPanel
+      .getByRole("checkbox", { name: "نمایش رتبه‌های دورهٔ قبلی" })
+      .check();
+    await expect(
+      frequencyPanel.getByText(
+        "کلیدواژه‌ها · عبارتی در این بازه ثبت نشده است.",
+      ),
+    ).toBeVisible();
     const topicRanking = editor.getByRole("region", {
       name: "رتبه‌بندی موضوع",
     });

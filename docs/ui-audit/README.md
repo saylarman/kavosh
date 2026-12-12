@@ -17,28 +17,28 @@ The follow-up production build passed both Edge scenarios in 10.5 seconds. The E
 
 ## Route inventory and audit coverage
 
-The inventory covers the 18 App Router pages. “Unreviewed” means this visual audit supplied no route-specific screenshot or assertion. Other test suites have separate purposes and results.
+The inventory covers the 18 App Router pages. Six have route-specific screenshots, eleven have browser assertions without a dedicated visual capture, and one has no direct Edge assertion located. These classifications describe evidence depth for a route. Each screenshot covers a specific state, viewport and theme.
 
 | Route | Visual audit classification |
 |---|---|
-| `/` | Public entry screenshot and heading/direction assertions. |
-| `/sessions` | Public sign-in screenshot, field type and keyboard focus assertions; authentication not attempted. |
-| `/management` | Link target visible on entry; route unreviewed. |
-| `/review` | Link target visible on entry; route unreviewed. |
-| `/review/[organizationId]` | Unreviewed. |
-| `/sources/[organizationId]/[sourceId]` | Synthetic denied state plus [authenticated populated](evidence/source-authenticated-populated.png) and [authenticated revoked](evidence/source-authenticated-revoked.png) captures. |
-| `/dashboard/[organizationId]` | Synthetic populated screenshots and responsive, localization and unavailable-value assertions. |
-| `/operations` | Unreviewed; shares the dashboard presentation component. |
-| `/reports/[organizationId]` | Synthetic empty schedule and history screenshot; execution and delivery states unreviewed. |
-| `/storage/[organizationId]` | Unreviewed. |
-| `/notifications/[organizationId]` | Unreviewed. |
-| `/intelligence/[organizationId]` | Unreviewed. |
-| `/intelligence/[organizationId]/provider` | Unreviewed. |
-| `/intelligence/[organizationId]/budget` | Unreviewed. |
-| `/intelligence/[organizationId]/observations/[observationId]` | Unreviewed. |
-| `/security` | Unreviewed. |
-| `/invitation` | Unreviewed. |
-| `/account-action` | Unreviewed. |
+| `/` | **Screenshot.** Public entry and heading/direction assertions. |
+| `/sessions` | **Screenshot.** Public form, field type and keyboard focus. Authenticated session assertions are separate. |
+| `/management` | **Authenticated panel screenshots.** [Reloaded topic comparison](evidence/topic-ranking-comparison-fa.png) and [persisted quota controls](evidence/historical-replay-quota-fa.png). Full management layout and denied states remain open. |
+| `/review` | **Browser assertions.** Archived media selection and revoked version visibility after source scope changes. |
+| `/review/[organizationId]` | **Browser assertions.** Case and task persistence, board ordering, conflict recovery and team assignment. |
+| `/sources/[organizationId]/[sourceId]` | **Authenticated screenshots.** [Populated](evidence/source-authenticated-populated.png) and [revoked](evidence/source-authenticated-revoked.png) after a real HTTP 403, plus a controlled denied-state capture. |
+| `/dashboard/[organizationId]` | **Screenshot.** Controlled populated and unavailable values, localization and responsive grid. Separate authenticated assertions cover scope changes and retry. |
+| `/operations` | **Browser assertions.** Platform-admin heading and API/database health presentation. Shared dashboard layout has separate screenshots. |
+| `/reports/[organizationId]` | **Screenshot.** Controlled empty schedule and history state. Separate authenticated assertions cover consent, expiry and protected downloads. |
+| `/storage/[organizationId]` | **Browser assertions.** Read-only inspection, preservation hold release and controlled deletion history. |
+| `/notifications/[organizationId]` | **Browser assertions.** Assignment archiving, locale-specific preferences and Instagram expiry links. |
+| `/intelligence/[organizationId]` | **Browser assertions.** Saved policy survives reload, evaluations are selectable, and the comparison/trend clears results on denial. Trend points and denial use controlled route responses. |
+| `/intelligence/[organizationId]/provider` | **Browser assertions.** Provider configuration and secret non-display. |
+| `/intelligence/[organizationId]/budget` | **Browser assertions.** Token limits persist and render in both languages. |
+| `/intelligence/[organizationId]/observations/[observationId]` | **Browser assertions.** Deterministic analysis persistence, media/evidence controls and revocation. |
+| `/security` | **Browser assertions.** MFA enrollment and recovery-code use during an invitation journey. |
+| `/invitation` | **Browser assertions.** Controlled invitation acceptance and follow-on sign-in. |
+| `/account-action` | **No direct Edge assertion located.** Account verification and reset have separate isolated API integration evidence. |
 
 ### Route access and browser evidence
 
@@ -57,7 +57,7 @@ Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organiza
 | `/reports/[organizationId]` | Active membership, schedule ownership or explicit recipient acceptance; exports additionally require current data authorization and an actor-bound grant. `{org}/review-cases/reports`, schedules, recipients, executions and exports. | Persisted schedules, consent and owner revocation, expired output and protected Persian/English PDF download. |
 | `/storage/[organizationId]` | Workspace management permission and current protected-object grants; selected mutations require reauthentication. `{org}/storage` reconciliation, retention, holds, deletion and quarantine. | Read-only inspection, preservation hold release and deletion history; deletion history uses controlled responses. |
 | `/notifications/[organizationId]` | Active recipient with current membership and applicable event scope. `{org}/notifications`. | Assignment archiving, notification settings in both locales, Instagram expiry notice link and revoked visibility. |
-| `/intelligence/[organizationId]` | Active organization members for scoped ranking; management permission for protected configuration actions. `{org}/intelligence` rankings and automatic settings. | Budget journey navigates to the workspace; complete ranking configuration history remains outside the visual audit. |
+| `/intelligence/[organizationId]` | Active organization members for scoped ranking; management permission for protected configuration actions. `{org}/intelligence` rankings and automatic settings. | Browser publishes a policy, checks persistence after reload, saves evaluations, compares them and verifies results clear on denial. Trend row and denied-result responses are controlled in this scenario. |
 | `/intelligence/[organizationId]/provider` | Authorized organization management; protected changes require credential reauthentication. `{org}/intelligence/provider`. | Provider configuration and secret non-display. |
 | `/intelligence/[organizationId]/budget` | Authorized organization management. `{org}/intelligence/budget`. | Budget persists and displays in Persian and English. |
 | `/intelligence/[organizationId]/observations/[observationId]` | Actor with current observation, source and connection grants; analysis output stays scoped to the requester. `{org}/intelligence/observations/:observationId` and nested run/correction routes. | Deterministic analysis persistence, media/evidence interactions and revocation. |

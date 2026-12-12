@@ -414,6 +414,7 @@ export class TopicStatisticsController {
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
     @Param("topicId", ParseUUIDPipe) topicId: string,
     @Query("days") days: string | undefined,
+    @Query("compare") compare: string | undefined,
     @Query("network") network: string | undefined,
     @Query("source", new ParseUUIDPipe({ optional: true }))
     sourceId: string | undefined,
@@ -424,6 +425,7 @@ export class TopicStatisticsController {
     const { userId } = await this.access.authenticate(request);
     if (
       (days !== undefined && !["7", "30", "90"].includes(days)) ||
+      (compare !== undefined && compare !== "previous") ||
       (network !== undefined && !["TELEGRAM", "INSTAGRAM"].includes(network))
     )
       throw new BadRequestException(
@@ -431,6 +433,7 @@ export class TopicStatisticsController {
       );
     const through = new Date();
     const from = new Date(through.getTime() - Number(days ?? 30) * 86_400_000);
+    const previousFrom = new Date(2 * +from - +through);
     return this.db.$transaction(
       async (tx) => {
         const matched = await authorizedTopicMatches(
@@ -446,40 +449,44 @@ export class TopicStatisticsController {
           network,
           sourceId,
         );
-        const rows = await tx.contentObservation.findMany({
-          where: {
-            ...matched,
-            observedAt: { gte: from, lt: through },
-            version: { content: { source } },
-          },
-          select: {
-            id: true,
-            version: {
-              select: { text: true, content: { select: { sourceId: true } } },
+        const read = async (start: Date, end: Date) => {
+          const rows = await tx.contentObservation.findMany({
+            where: {
+              ...matched,
+              observedAt: { gte: start, lt: end },
+              version: { content: { source } },
             },
-          },
-          orderBy: [{ observedAt: "desc" }, { id: "desc" }],
-          take: topicFrequencyObservationLimit + 1,
-        });
-        if (
-          rows.length > topicFrequencyObservationLimit ||
-          rows.reduce((total, row) => total + row.version.text.length, 0) >
-            2_000_000
-        )
-          throw new PayloadTooLargeException(
-            "Choose a smaller topic frequency window",
-          );
+            select: {
+              id: true,
+              version: {
+                select: { text: true, content: { select: { sourceId: true } } },
+              },
+            },
+            orderBy: [{ observedAt: "desc" }, { id: "desc" }],
+            take: topicFrequencyObservationLimit + 1,
+          });
+          if (
+            rows.length > topicFrequencyObservationLimit ||
+            rows.reduce((total, row) => total + row.version.text.length, 0) >
+              2_000_000
+          )
+            throw new PayloadTooLargeException(
+              "Choose a smaller topic frequency window",
+            );
+          return rows.map(({ id, version }) => ({
+            id,
+            text: version.text,
+            sourceId: version.content.sourceId,
+          }));
+        };
+        const rows = await read(from, through);
+        const previous = compare ? await read(previousFrom, from) : undefined;
         try {
           return {
             from,
             through,
-            ...topicFrequency(
-              rows.map(({ id, version }) => ({
-                id,
-                text: version.text,
-                sourceId: version.content.sourceId,
-              })),
-            ),
+            ...topicFrequency(rows, previous),
+            ...(previous && { previousFrom }),
           };
         } catch (error) {
           if (error instanceof RangeError)

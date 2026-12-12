@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 type Term = {
   term: string;
   occurrences: number;
+  previousOccurrences?: number;
   observations: number;
   sources: number;
 };
@@ -13,6 +14,8 @@ type Frequency = {
   through: string;
   keywords: Term[];
   hashtags: Term[];
+  previousFrom?: string;
+  previous?: { keywords: Term[]; hashtags: Term[] };
 };
 const copy = {
   fa: {
@@ -26,6 +29,12 @@ const copy = {
     hashtags: "هشتگ‌ها",
     term: "عبارت",
     occurrences: "تکرار",
+    previous: "تکرار در دورهٔ قبلی",
+    difference: "تغییر تکرار",
+    current: "تکرار در دورهٔ جاری",
+    priorWindow: "نمایش رتبه‌های دورهٔ قبلی",
+    source: "منبع فراوانی",
+    rule: "قاعدهٔ فراوانی",
     observations: "مشاهده‌های متمایز",
     sources: "منابع متمایز",
     empty: "عبارتی در این بازه ثبت نشده است.",
@@ -46,6 +55,12 @@ const copy = {
     hashtags: "Hashtags",
     term: "Term",
     occurrences: "Occurrences",
+    previous: "Previous occurrences",
+    difference: "Change in occurrences",
+    current: "Current occurrences",
+    priorWindow: "Show previous period rankings",
+    source: "Frequency source",
+    rule: "Frequency rule",
     observations: "Distinct observations",
     sources: "Distinct sources",
     empty: "No terms in this period.",
@@ -60,6 +75,8 @@ const copy = {
 export function TopicFrequencyPanel(props: {
   endpoint: string;
   language: "fa" | "en";
+  sources: { id: string; identifier: string }[];
+  rules: { id: string; name: string }[];
 }) {
   return <FrequencyPanel key={props.endpoint} {...props} />;
 }
@@ -67,10 +84,15 @@ export function TopicFrequencyPanel(props: {
 function FrequencyPanel({
   endpoint,
   language,
+  sources,
+  rules,
 }: Parameters<typeof TopicFrequencyPanel>[0]) {
   const t = copy[language];
   const [days, setDays] = useState("30");
   const [network, setNetwork] = useState("");
+  const [source, setSource] = useState("");
+  const [rule, setRule] = useState("");
+  const [showPrior, setShowPrior] = useState(false);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<Frequency>();
   const [issue, setIssue] = useState<"denied" | "large" | "error">();
@@ -88,8 +110,10 @@ function FrequencyPanel({
     }, 10_000);
     async function load() {
       try {
-        const query = new URLSearchParams({ days });
+        const query = new URLSearchParams({ days, compare: "previous" });
         if (network) query.set("network", network);
+        if (source) query.set("source", source);
+        if (rule) query.set("rule", rule);
         const url = endpoint + (endpoint.includes("?") ? "&" : "?") + query;
         const response = await fetch(url, {
           cache: "no-store",
@@ -114,8 +138,9 @@ function FrequencyPanel({
       clearTimeout(timer);
       request.abort();
     };
-  }, [endpoint, days, network, revision]);
+  }, [endpoint, days, network, source, rule, revision]);
 
+  const displayed = showPrior ? data?.previous : data;
   function clear() {
     setData(undefined);
     setIssue(undefined);
@@ -157,6 +182,48 @@ function FrequencyPanel({
           <option value="INSTAGRAM">{t.instagram}</option>
         </select>
       </label>
+      <label>
+        {t.source}
+        <select
+          value={source}
+          onChange={(event) => {
+            clear();
+            setSource(event.target.value);
+          }}
+        >
+          <option value="">{t.all}</option>
+          {sources.map(({ id, identifier }) => (
+            <option key={id} value={id}>
+              {identifier}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {t.rule}
+        <select
+          value={rule}
+          onChange={(event) => {
+            clear();
+            setRule(event.target.value);
+          }}
+        >
+          <option value="">{t.all}</option>
+          {rules.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        <input
+          type="checkbox"
+          checked={showPrior}
+          onChange={(event) => setShowPrior(event.target.checked)}
+        />
+        {t.priorWindow}
+      </label>
       <button
         type="button"
         onClick={() => {
@@ -168,18 +235,28 @@ function FrequencyPanel({
       </button>
       {issue && <p role="alert">{t[issue]}</p>}
       {!data && !issue && <p role="status">{t.loading}</p>}
-      {data && (
+      {data && displayed && (
         <>
           <p>
-            <time dateTime={data.from}>{date.format(new Date(data.from))}</time>
+            <time
+              dateTime={
+                showPrior ? (data.previousFrom ?? data.from) : data.from
+              }
+            >
+              {date.format(
+                new Date(
+                  showPrior ? (data.previousFrom ?? data.from) : data.from,
+                ),
+              )}
+            </time>
             {" – "}
-            <time dateTime={data.through}>
-              {date.format(new Date(data.through))}
+            <time dateTime={showPrior ? data.from : data.through}>
+              {date.format(new Date(showPrior ? data.from : data.through))}
             </time>
             {" UTC"}
           </p>
           {(["keywords", "hashtags"] as const).map((kind) =>
-            data[kind].length === 0 ? (
+            displayed[kind].length === 0 ? (
               <p key={kind}>
                 {t[kind]} · {t.empty}
               </p>
@@ -192,23 +269,39 @@ function FrequencyPanel({
                       [
                         "term",
                         "occurrences",
+                        "previous",
+                        "difference",
                         "observations",
                         "sources",
                       ] as const
                     ).map((column) => (
                       <th key={column} scope="col">
-                        {t[column]}
+                        {column === "previous" && showPrior
+                          ? t.current
+                          : t[column]}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {data[kind].map((row) => (
+                  {displayed[kind].map((row) => (
                     <tr key={row.term}>
                       <th scope="row">
                         <bdi>{row.term}</bdi>
                       </th>
                       <td>{number.format(row.occurrences)}</td>
+                      <td>
+                        {row.previousOccurrences === undefined
+                          ? "—"
+                          : number.format(row.previousOccurrences)}
+                      </td>
+                      <td>
+                        {row.previousOccurrences === undefined
+                          ? "—"
+                          : number.format(
+                              row.occurrences - row.previousOccurrences,
+                            )}
+                      </td>
                       <td>{number.format(row.observations)}</td>
                       <td>{number.format(row.sources)}</td>
                     </tr>

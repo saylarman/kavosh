@@ -667,6 +667,22 @@ test(
     ).json();
     assert.equal(compared.comparison.change.observations.absolute, "0");
     assert.equal(compared.comparison.change.views.percentage, null);
+    const frequencyCompared = await (
+      await request(
+        member,
+        frequencyPath +
+          "?days=7&compare=previous&network=INSTAGRAM&source=" +
+          target.id +
+          "&rule=" +
+          shared.id,
+      )
+    ).json();
+    assert.equal(frequencyCompared.hashtags[0].previousOccurrences, 2);
+    assert.equal(
+      frequencyCompared.previous.keywords.find(({ term }) => term === "fixture")
+        .previousOccurrences,
+      2,
+    );
     const priorBucket = compared.previous.buckets[0];
     const priorEvidence =
       trendPath +
