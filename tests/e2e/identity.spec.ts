@@ -291,6 +291,29 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     const frequencyPanel = editor.getByRole("region", {
       name: "فراوانی موضوع",
     });
+    const dayOfEvidence = observedAt.toISOString().slice(0, 10);
+    await frequencyPanel
+      .getByLabel("مشاهده از (UTC)", { exact: true })
+      .fill(dayOfEvidence);
+    await frequencyPanel
+      .getByLabel("مشاهده تا (UTC)", { exact: true })
+      .fill(dayOfEvidence);
+    await frequencyPanel
+      .getByRole("button", { name: "اعمال تاریخ‌ها" })
+      .click();
+    await frequencyPanel
+      .getByRole("button", { name: "کاوش · شواهد عبارت", exact: true })
+      .click();
+    const expressionEvidence = frequencyPanel.getByRole("region", {
+      name: "شواهد عبارت",
+    });
+    await expect(
+      expressionEvidence.getByText("کاوش آزمایشی", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      expressionEvidence.getByText("تاریخ انتشار ناموجود"),
+    ).toBeVisible();
+
     await expect(
       frequencyPanel.getByRole("columnheader", { name: "تکرار در دورهٔ قبلی" }),
     ).toBeVisible();

@@ -17,6 +17,16 @@ type Frequency = {
   previousFrom?: string;
   previous?: { keywords: Term[]; hashtags: Term[] };
 };
+type EvidencePage = {
+  entries: {
+    id: string;
+    observedAt: string;
+    publishedAt: string | null;
+    source: string;
+    excerpt: string;
+  }[];
+  next: string | null;
+};
 const copy = {
   fa: {
     title: "فراوانی موضوع",
@@ -32,6 +42,15 @@ const copy = {
     previous: "تکرار در دورهٔ قبلی",
     difference: "تغییر تکرار",
     current: "تکرار در دورهٔ جاری",
+    publishedFrom: "انتشار از (UTC)",
+    publishedThrough: "انتشار تا (UTC)",
+    observedFrom: "مشاهده از (UTC)",
+    observedThrough: "مشاهده تا (UTC)",
+    applyDates: "اعمال تاریخ‌ها",
+    evidence: "شواهد عبارت",
+    nextEvidence: "صفحهٔ بعد شواهد",
+    analysis: "جزئیات مشاهده",
+    unpublished: "تاریخ انتشار ناموجود",
     priorWindow: "نمایش رتبه‌های دورهٔ قبلی",
     source: "منبع فراوانی",
     rule: "قاعدهٔ فراوانی",
@@ -58,6 +77,15 @@ const copy = {
     previous: "Previous occurrences",
     difference: "Change in occurrences",
     current: "Current occurrences",
+    publishedFrom: "Published from (UTC)",
+    publishedThrough: "Published through (UTC)",
+    observedFrom: "Observed from (UTC)",
+    observedThrough: "Observed through (UTC)",
+    applyDates: "Apply dates",
+    evidence: "Expression evidence",
+    nextEvidence: "Next evidence page",
+    analysis: "Observation details",
+    unpublished: "Publication date unavailable",
     priorWindow: "Show previous period rankings",
     source: "Frequency source",
     rule: "Frequency rule",
@@ -74,6 +102,7 @@ const copy = {
 
 export function TopicFrequencyPanel(props: {
   endpoint: string;
+  organizationId: string;
   language: "fa" | "en";
   sources: { id: string; identifier: string }[];
   rules: { id: string; name: string }[];
@@ -83,6 +112,7 @@ export function TopicFrequencyPanel(props: {
 
 function FrequencyPanel({
   endpoint,
+  organizationId,
   language,
   sources,
   rules,
@@ -92,6 +122,14 @@ function FrequencyPanel({
   const [network, setNetwork] = useState("");
   const [source, setSource] = useState("");
   const [rule, setRule] = useState("");
+  const [dates, setDates] = useState("");
+  const [item, setItem] = useState<{
+    term: string;
+    kind: "keywords" | "hashtags";
+    after?: string;
+  }>();
+  const [evidence, setEvidence] = useState<EvidencePage>();
+  const [evidenceError, setEvidenceError] = useState(false);
   const [showPrior, setShowPrior] = useState(false);
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<Frequency>();
@@ -110,7 +148,9 @@ function FrequencyPanel({
     }, 10_000);
     async function load() {
       try {
-        const query = new URLSearchParams({ days, compare: "previous" });
+        const query = new URLSearchParams(dates);
+        query.set("days", days);
+        query.set("compare", "previous");
         if (network) query.set("network", network);
         if (source) query.set("source", source);
         if (rule) query.set("rule", rule);
@@ -138,10 +178,39 @@ function FrequencyPanel({
       clearTimeout(timer);
       request.abort();
     };
-  }, [endpoint, days, network, source, rule, revision]);
+  }, [endpoint, days, network, source, rule, revision, dates]);
 
+  useEffect(() => {
+    if (!item || !data) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams(dates);
+    query.set("days", days);
+    query.set("asOf", data.through);
+    query.set("term", item.term);
+    query.set("kind", item.kind);
+    query.set("period", showPrior ? "previous" : "current");
+    if (item.after) query.set("after", item.after);
+    if (network) query.set("network", network);
+    if (source) query.set("source", source);
+    if (rule) query.set("rule", rule);
+    void fetch(endpoint + "?" + query, {
+      cache: "no-store",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        const page: EvidencePage = await response.json();
+        if (!controller.signal.aborted) setEvidence(page);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setEvidenceError(true);
+      });
+    return () => controller.abort();
+  }, [item, data, dates, days, endpoint, network, rule, showPrior, source]);
   const displayed = showPrior ? data?.previous : data;
   function clear() {
+    setItem(undefined);
+    setEvidence(undefined);
     setData(undefined);
     setIssue(undefined);
   }
@@ -220,7 +289,11 @@ function FrequencyPanel({
         <input
           type="checkbox"
           checked={showPrior}
-          onChange={(event) => setShowPrior(event.target.checked)}
+          onChange={(event) => {
+            setItem(undefined);
+            setEvidence(undefined);
+            setShowPrior(event.target.checked);
+          }}
         />
         {t.priorWindow}
       </label>
@@ -233,6 +306,31 @@ function FrequencyPanel({
       >
         {t.refresh}
       </button>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const filters = new URLSearchParams();
+          for (const [field, value] of new FormData(event.currentTarget))
+            if (typeof value === "string" && value) filters.set(field, value);
+          clear();
+          setDates(filters.toString());
+          setRevision((value) => value + 1);
+        }}
+      >
+        {(
+          [
+            "publishedFrom",
+            "publishedThrough",
+            "observedFrom",
+            "observedThrough",
+          ] as const
+        ).map((field) => (
+          <label key={field}>
+            {t[field]} <input type="date" name={field} />
+          </label>
+        ))}
+        <button>{t.applyDates}</button>
+      </form>
       {issue && <p role="alert">{t[issue]}</p>}
       {!data && !issue && <p role="status">{t.loading}</p>}
       {data && displayed && (
@@ -287,7 +385,16 @@ function FrequencyPanel({
                   {displayed[kind].map((row) => (
                     <tr key={row.term}>
                       <th scope="row">
-                        <bdi>{row.term}</bdi>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEvidence(undefined);
+                            setEvidenceError(false);
+                            setItem({ term: row.term, kind });
+                          }}
+                        >
+                          <bdi>{row.term}</bdi> · {t.evidence}
+                        </button>
                       </th>
                       <td>{number.format(row.occurrences)}</td>
                       <td>
@@ -311,6 +418,61 @@ function FrequencyPanel({
             ),
           )}
         </>
+      )}
+      {item && (
+        <section aria-label={t.evidence}>
+          <h4>
+            {t.evidence} · <bdi>{item.term}</bdi>
+          </h4>
+          {evidenceError ? (
+            <p role="alert">{t.error}</p>
+          ) : !evidence ? (
+            <p role="status">{t.loading}</p>
+          ) : evidence.entries.length === 0 ? (
+            <p>{t.empty}</p>
+          ) : (
+            <ul>
+              {evidence.entries.map((entry) => (
+                <li key={entry.id}>
+                  <strong>
+                    <bdi>{entry.source}</bdi>
+                  </strong>
+                  <p dir="auto">{entry.excerpt}</p>
+                  <p>
+                    {t.observedFrom} {date.format(new Date(entry.observedAt))} ·{" "}
+                    {entry.publishedAt
+                      ? t.publishedFrom +
+                        " " +
+                        date.format(new Date(entry.publishedAt))
+                      : t.unpublished}
+                  </p>
+                  <a
+                    href={
+                      "/intelligence/" +
+                      encodeURIComponent(organizationId) +
+                      "/observations/" +
+                      encodeURIComponent(entry.id)
+                    }
+                  >
+                    {t.analysis}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {evidence?.next && (
+            <button
+              type="button"
+              onClick={() => {
+                setEvidence(undefined);
+                setEvidenceError(false);
+                setItem({ ...item, after: evidence.next ?? undefined });
+              }}
+            >
+              {t.nextEvidence}
+            </button>
+          )}
+        </section>
       )}
     </section>
   );

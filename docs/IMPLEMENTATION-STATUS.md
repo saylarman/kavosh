@@ -183,3 +183,5 @@ Current/prior topic trends and evidence drill-down share the same optional netwo
 KAV-10-005 passes implementation and verification. Relevance still uses authorized matched posts, rules and recency. A separate popularity projection records latest-per-post view and engagement values with coverage and explicit missing values. Controlled integration and the Persian Edge flow exercise the distinction. Native acceptance remains open.
 
 Topic frequency compares the selected 7-, 30-, or 90-day window with the immediately preceding window. Both rankings use current topic, rule, source and connection access and identical scope filters. Existing frequency clients retain the single-window response unless they opt into comparison.
+
+Topic expression evidence uses the same bounded date and scope query as frequency ranking. The API binds the continuation to the authenticated actor, organization, topic, expression, selected period and filters. Source term suggestions use current permission and active personal rules and disclose only bounded observation references.

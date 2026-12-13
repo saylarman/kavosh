@@ -781,12 +781,106 @@ test(
       400,
     );
 
+    const currentSnapshot = await db.contentObservation.findUniqueOrThrow({
+      where: { id: event.observationId },
+      select: { contentId: true, observedAt: true },
+    });
+    const publication = "2024-12-14";
+    await db.collectedContent.update({
+      where: { id: currentSnapshot.contentId },
+      data: { publishedAt: new Date(publication + "T12:00:00Z") },
+    });
+    const observationDay = currentSnapshot.observedAt
+      .toISOString()
+      .slice(0, 10);
+    const expressionScope =
+      frequencyPath +
+      "?" +
+      new URLSearchParams({
+        ...Object.fromEntries(filters),
+        compare: "previous",
+        observedFrom: observationDay,
+        observedThrough: observationDay,
+        publishedFrom: publication,
+        publishedThrough: publication,
+      });
+    const expressionEvidence =
+      expressionScope +
+      "&kind=hashtags&period=current&term=" +
+      encodeURIComponent("#کاوش");
+    const keywordEvidence =
+      expressionScope + "&kind=keywords&period=current&term=fixture";
+    const datedFrequency = await (
+      await request(member, expressionScope)
+    ).json();
+    assert.equal(datedFrequency.observations, 1);
+    assert.equal(datedFrequency.hashtags[0].occurrences, 2);
+    assert.equal(datedFrequency.previous.observations, 0);
+    for (const path of [expressionEvidence, keywordEvidence]) {
+      const evidence = await request(member, path);
+      assert.equal(evidence.status, 200);
+      const { entries } = await evidence.json();
+      assert.deepEqual(
+        entries.map(({ id }) => id),
+        [event.observationId],
+      );
+      assert.equal(entries[0].publishedAt, publication + "T12:00:00.000Z");
+    }
+    const adjacent = await (
+      await request(
+        member,
+        expressionScope.replaceAll(publication, "2024-12-15"),
+      )
+    ).json();
+    assert.equal(adjacent.observations, 0);
+    assert.equal(
+      (await request(member, frequencyPath + "?observedFrom=2025-02-29"))
+        .status,
+      400,
+    );
+    assert.equal((await request(outsider, expressionEvidence)).status, 403);
+    const previousExpression =
+      frequencyPath +
+      "?" +
+      new URLSearchParams({
+        ...Object.fromEntries(filters),
+        days: "7",
+        asOf: compared.through,
+        kind: "hashtags",
+        period: "previous",
+        term: "#کاوش",
+      });
+    const firstTermPage = await (
+      await request(member, previousExpression)
+    ).json();
+    assert.equal(firstTermPage.entries.length, 20);
+    const termPageURL =
+      previousExpression + "&after=" + encodeURIComponent(firstTermPage.next);
+    const lastTermPage = await (await request(member, termPageURL)).json();
+    assert.equal(lastTermPage.entries.length, 1);
+    assert.equal(lastTermPage.next, null);
+    assert.equal((await request(manager, termPageURL)).status, 404);
+    assert.equal(
+      (
+        await request(
+          member,
+          termPageURL.replace("kind=hashtags", "kind=keywords"),
+        )
+      ).status,
+      404,
+    );
+
     for (const [model, id] of [
       [db.socialConnection, connection.id],
       [db.monitoringSource, target.id],
     ]) {
       await model.update({ where: { id }, data: { visibility: "PERSONAL" } });
       assert.equal((await request(member, evaluationDetail)).status, 404);
+      for (const path of [expressionEvidence, keywordEvidence]) {
+        const deniedEvidence = await request(member, path);
+        assert.equal(deniedEvidence.status, 200);
+        assert.deepEqual((await deniedEvidence.json()).entries, []);
+      }
       assert.equal(
         (await request(member, filteredEvidence + after)).status,
         404,

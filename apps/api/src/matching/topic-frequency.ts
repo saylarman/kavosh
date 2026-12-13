@@ -49,6 +49,18 @@ function highest(
     }));
 }
 
+export function topicTokens(text: string): {
+  keywords: string[];
+  hashtags: string[];
+} {
+  const normalized = normalizeContent(text);
+  const tags = /(?<![\p{L}\p{M}\p{N}_])#[\p{L}\p{M}\p{N}_]+/gu;
+  return {
+    hashtags: normalized.match(tags) ?? [],
+    keywords: normalized.replace(tags, " ").match(/[\p{L}\p{M}]{3,}/gu) ?? [],
+  };
+}
+
 function collect(observations: ReadonlyArray<TopicObservation>) {
   if (observations.length > topicFrequencyObservationLimit)
     throw new RangeError("Topic frequency exceeded the observation limit");
@@ -62,11 +74,9 @@ function collect(observations: ReadonlyArray<TopicObservation>) {
       throw new RangeError("Topic frequency exceeded the text limit");
     seen.add(id);
     sources.add(sourceId);
-    const normalized = normalizeContent(text);
-    const tags = /(?<![\p{L}\p{M}\p{N}_])#[\p{L}\p{M}\p{N}_]+/gu;
-    frequencies(hashtags, normalized.match(tags) ?? [], sourceId);
-    const words = normalized.replace(tags, " ").match(/[\p{L}\p{M}]{3,}/gu);
-    frequencies(keywords, words ?? [], sourceId);
+    const tokens = topicTokens(text);
+    frequencies(hashtags, tokens.hashtags, sourceId);
+    frequencies(keywords, tokens.keywords, sourceId);
   }
   return { observations: seen.size, sources: sources.size, keywords, hashtags };
 }

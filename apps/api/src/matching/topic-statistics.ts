@@ -24,6 +24,7 @@ import { rankingTopicMatch, visibleTopic } from "./topic-access";
 import {
   topicFrequency,
   topicFrequencyObservationLimit,
+  topicTokens,
 } from "./topic-frequency";
 import { topicBucketEnd, topicMetricChange, topicTrend } from "./topic-trend";
 
@@ -73,6 +74,18 @@ function topicSourceScope(
     id: sourceId,
     provider: network,
   } satisfies Prisma.MonitoringSourceWhereInput;
+}
+
+function frequencyDay(value: string | undefined, exclusive = false) {
+  if (value === undefined) return undefined;
+  const time = new Date(value + "T00:00:00.000Z");
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/u.test(value) ||
+    !Number.isFinite(+time) ||
+    time.toISOString().slice(0, 10) !== value
+  )
+    throw new BadRequestException("Invalid UTC date");
+  return exclusive ? new Date(+time + 86_400_000) : time;
 }
 
 @Controller("organizations/:organizationId/saved-rules/topics")
@@ -420,6 +433,15 @@ export class TopicStatisticsController {
     sourceId: string | undefined,
     @Query("rule", new ParseUUIDPipe({ optional: true }))
     ruleId: string | undefined,
+    @Query("publishedFrom") publishedFrom: string | undefined,
+    @Query("publishedThrough") publishedThrough: string | undefined,
+    @Query("observedFrom") observedFrom: string | undefined,
+    @Query("observedThrough") observedThrough: string | undefined,
+    @Query("asOf") asOf: string | undefined,
+    @Query("term") term: string | undefined,
+    @Query("kind") kind: string | undefined,
+    @Query("period") period: string | undefined,
+    @Query("after") after: string | undefined,
     @Req() request: Request,
   ) {
     const { userId } = await this.access.authenticate(request);
@@ -431,8 +453,29 @@ export class TopicStatisticsController {
       throw new BadRequestException(
         "Invalid topic frequency window or network",
       );
-    const through = new Date();
-    const from = new Date(through.getTime() - Number(days ?? 30) * 86_400_000);
+    const first = frequencyDay(observedFrom);
+    const last = frequencyDay(observedThrough, true);
+    const publishedStart = frequencyDay(publishedFrom);
+    const publishedEnd = frequencyDay(publishedThrough, true);
+    const anchor = asOf === undefined ? new Date() : new Date(asOf);
+    if (
+      !Number.isFinite(+anchor) ||
+      (asOf !== undefined && anchor.toISOString() !== asOf) ||
+      (publishedStart && publishedEnd && publishedStart >= publishedEnd) ||
+      Boolean(first) !== Boolean(last) ||
+      (first && last && (+last <= +first || +last - +first > 90 * 86_400_000))
+    )
+      throw new BadRequestException("Invalid topic frequency dates");
+    if (
+      term !== undefined &&
+      (typeof term !== "string" ||
+        term.length > 200 ||
+        (kind !== "keywords" && kind !== "hashtags") ||
+        (period !== "current" && period !== "previous"))
+    )
+      throw new BadRequestException("Invalid expression evidence query");
+    const through = last ?? anchor;
+    const from = first ?? new Date(+through - Number(days ?? 30) * 86_400_000);
     const previousFrom = new Date(2 * +from - +through);
     return this.db.$transaction(
       async (tx) => {
@@ -454,12 +497,31 @@ export class TopicStatisticsController {
             where: {
               ...matched,
               observedAt: { gte: start, lt: end },
-              version: { content: { source } },
+              version: {
+                content: {
+                  source,
+                  ...(publishedStart || publishedEnd
+                    ? {
+                        publishedAt: { gte: publishedStart, lt: publishedEnd },
+                      }
+                    : {}),
+                },
+              },
             },
             select: {
               id: true,
+              observedAt: true,
               version: {
-                select: { text: true, content: { select: { sourceId: true } } },
+                select: {
+                  text: true,
+                  content: {
+                    select: {
+                      sourceId: true,
+                      publishedAt: true,
+                      source: { select: { identifier: true } },
+                    },
+                  },
+                },
               },
             },
             orderBy: [{ observedAt: "desc" }, { id: "desc" }],
@@ -473,12 +535,68 @@ export class TopicStatisticsController {
             throw new PayloadTooLargeException(
               "Choose a smaller topic frequency window",
             );
-          return rows.map(({ id, version }) => ({
+          return rows.map(({ id, observedAt, version }) => ({
+            observedAt,
+            publishedAt: version.content.publishedAt,
+            source: version.content.source.identifier,
             id,
             text: version.text,
             sourceId: version.content.sourceId,
           }));
         };
+        if (
+          term !== undefined &&
+          (kind === "keywords" || kind === "hashtags")
+        ) {
+          const scope = createHash("sha256")
+            .update(
+              JSON.stringify([
+                organizationId,
+                userId,
+                topicId,
+                from,
+                through,
+                network,
+                sourceId,
+                ruleId,
+                publishedFrom,
+                publishedThrough,
+                term,
+                kind,
+                period,
+              ]),
+            )
+            .digest("hex");
+          const rows =
+            period === "previous"
+              ? await read(previousFrom, from)
+              : await read(from, through);
+          const matching = rows.filter(({ text }) =>
+            topicTokens(text)[kind].includes(term),
+          );
+          const index =
+            after === undefined
+              ? -1
+              : matching.findIndex(({ id }) => after === id + "." + scope);
+          if (after !== undefined && index < 0)
+            throw new NotFoundException("Evidence cursor unavailable");
+          const page = matching.slice(index + 1, index + 21);
+          return {
+            entries: page.map(
+              ({ id, observedAt, publishedAt, source, text }) => ({
+                id,
+                observedAt,
+                publishedAt,
+                source,
+                excerpt: text.slice(0, 280),
+              }),
+            ),
+            next:
+              matching.length > index + 21
+                ? page.at(-1)?.id + "." + scope
+                : null,
+          };
+        }
         const rows = await read(from, through);
         const previous = compare ? await read(previousFrom, from) : undefined;
         try {

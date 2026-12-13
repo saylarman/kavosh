@@ -2606,8 +2606,8 @@ test(
                   organizationId: anchor.organizationId,
                   contentId: record.id,
                   digest: "related-fixture",
-                  text: "Synthetic evidence",
-                  normalizedText: "synthetic evidence",
+                  text: "Synthetic evidence #monitoring",
+                  normalizedText: "synthetic evidence #monitoring",
                 },
               });
               const evidence = await db.contentObservation.create({
@@ -2686,10 +2686,80 @@ test(
                 decision: "CLEAR",
               });
               assert.deepEqual(await cleared.json(), { decision: null });
+              const post = await db.collectedContent.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  sourceId: candidate.id,
+                  externalId: "related-second-post",
+                  firstObservedAt: new Date(),
+                },
+              });
+              const postVersion = await db.contentVersion.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  contentId: post.id,
+                  digest: "related-fixture-second",
+                  text: "Evidence evidence #monitoring",
+                  normalizedText: "evidence evidence #monitoring",
+                },
+              });
+              const second = await db.contentObservation.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  contentId: post.id,
+                  versionId: postVersion.id,
+                  observationKey: "related-fixture-second",
+                  observedAt: new Date(),
+                },
+              });
+              await db.observationMatch.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  observationId: second.id,
+                  ruleId: matched.ruleId,
+                  version: matched.version,
+                  spans: [],
+                },
+              });
+              const termsPath =
+                "/sources/" + candidate.id + "/recommendations/terms";
+              const termsResponse = await request(1, termsPath);
+              assert.equal(termsResponse.status, 200);
+              const { suggestions: terms } = await termsResponse.json();
+              assert.deepEqual(
+                terms
+                  .map(({ kind, value, distinctPosts }) => ({
+                    kind,
+                    value,
+                    distinctPosts,
+                  }))
+                  .sort((a, b) => a.kind.localeCompare(b.kind)),
+                [
+                  { kind: "HASHTAG", value: "#monitoring", distinctPosts: 2 },
+                  { kind: "KEYWORD", value: "evidence", distinctPosts: 2 },
+                ],
+              );
+              for (const term of terms) {
+                assert.equal(term.explanation, "RECURRING_IN_MATCHED_POSTS");
+                assert.deepEqual(
+                  new Set(term.evidenceObservationIds),
+                  new Set([evidence.id, second.id]),
+                );
+              }
+              assert.deepEqual(
+                (await (await request(0, termsPath)).json()).suggestions,
+                [],
+              );
+              assert.equal(
+                (await request(1, termsPath, "GET", undefined, unrelated.id))
+                  .status,
+                403,
+              );
               await db.monitoringSource.update({
                 where: { id: candidate.id },
                 data: { accessState: "ACCESS_DENIED" },
               });
+              assert.equal((await request(1, termsPath)).status, 403);
               assert.deepEqual(
                 (await (await request(1, path)).json()).suggestions,
                 [],

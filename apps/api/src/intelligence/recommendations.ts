@@ -20,6 +20,11 @@ import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { authorizedSource } from "./ranking";
 
+import {
+  recommendTerms,
+  recommendationTermObservationLimit,
+} from "./recommendation-terms";
+
 const lookback = 30 * 86_400_000;
 const candidateLimit = 300;
 const feedbackActions = ["ACCEPTED", "DISMISSED", "CLEAR"] as const;
@@ -76,6 +81,63 @@ export class SourceRecommendationsController {
             ...suggestion,
             feedback: feedback.get(suggestion.source.id) ?? null,
           })),
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  @Get("terms")
+  @Header("Cache-Control", "no-store")
+  async termSuggestions(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        const source = {
+          ...authorizedSource(organizationId, userId),
+          id: sourceId,
+        };
+        if (
+          !(await tx.monitoringSource.findFirst({
+            where: source,
+            select: { id: true },
+          }))
+        )
+          throw new ForbiddenException();
+        const through = new Date();
+        const rows = await tx.contentObservation.findMany({
+          where: {
+            organizationId,
+            observedAt: { gte: new Date(+through - lookback), lte: through },
+            matches: {
+              some: {
+                ruleVersion: {
+                  rule: { ...personalRuleOwnedBy(userId), active: true },
+                },
+              },
+            },
+            version: { content: { source } },
+          },
+          select: {
+            id: true,
+            contentId: true,
+            version: { select: { text: true } },
+          },
+          orderBy: [{ observedAt: "desc" }, { id: "desc" }],
+          take: recommendationTermObservationLimit + 1,
+        });
+        const { suggestions, excerptsLimited } = recommendTerms(
+          rows.slice(0, recommendationTermObservationLimit),
+        );
+        return {
+          days: 30,
+          truncated:
+            excerptsLimited || rows.length > recommendationTermObservationLimit,
+          suggestions,
         };
       },
       { isolationLevel: "RepeatableRead" },

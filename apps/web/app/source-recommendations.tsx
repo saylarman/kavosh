@@ -15,6 +15,16 @@ type Suggestions = {
   }[];
 };
 
+type TermSuggestions = {
+  truncated: boolean;
+  suggestions: {
+    value: string;
+    kind: "KEYWORD" | "HASHTAG";
+    distinctPosts: number;
+    evidenceObservationIds: string[];
+  }[];
+};
+
 const copy = {
   fa: {
     title: "منابع پیشنهادی",
@@ -35,6 +45,17 @@ const copy = {
     dismissed: "ردشده",
     allHidden: "همهٔ پیشنهادهای موجود رد شده‌اند.",
     feedbackFailed: "ثبت بازخورد ممکن نشد. دوباره تلاش کنید.",
+    terms: "عبارت‌ها و هشتگ‌های پیشنهادی",
+    loadTerms: "یافتن عبارت‌های مرتبط",
+    termsBasis:
+      "عبارت‌ها در دست‌کم دو مطلب متفاوت از این منبع که با قواعد فعال شما منطبق‌اند، تکرار شده‌اند.",
+    termsEmpty: "عبارت تکرارشونده‌ای در نمونهٔ مجاز پیدا نشد.",
+    termLimited:
+      "پیشنهادها از نمونه‌ای محدود از مطالب و متن آن‌ها استخراج شده‌اند.",
+    keyword: "عبارت",
+    hashtag: "هشتگ",
+    distinctPosts: "تعداد مطالب متفاوت",
+    evidence: "مشاهدهٔ شاهد",
   },
   en: {
     title: "Suggested sources",
@@ -56,6 +77,16 @@ const copy = {
     dismissed: "Dismissed",
     allHidden: "All current suggestions are dismissed.",
     feedbackFailed: "Feedback could not be saved. Try again.",
+    terms: "Suggested keywords and hashtags",
+    loadTerms: "Find related terms",
+    termsBasis:
+      "Each term appears in at least two distinct posts from this source that matched your active rules.",
+    termsEmpty: "No recurring terms were found in the authorized sample.",
+    termLimited: "Suggestions use a limited sample of posts and their text.",
+    keyword: "Keyword",
+    hashtag: "Hashtag",
+    distinctPosts: "Distinct posts",
+    evidence: "Supporting observation",
   },
 };
 
@@ -117,6 +148,36 @@ export function SourceRecommendations({
       setSaving(false);
     }
   }
+  const [terms, setTerms] = useState<TermSuggestions>();
+  const [termsStatus, setTermsStatus] = useState<
+    "busy" | "forbidden" | "message"
+  >();
+
+  async function loadTerms() {
+    setTerms(undefined);
+    setTermsStatus("busy");
+    try {
+      const response = await fetch(endpoint + "/recommendations/terms", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        response.status === 404
+      ) {
+        setTermsStatus("forbidden");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const result: TermSuggestions = await response.json();
+      setTerms(result);
+      setTermsStatus(undefined);
+    } catch {
+      setTermsStatus("message");
+    }
+  }
+
   async function load() {
     setResult(undefined);
     setStatus("busy");
@@ -247,6 +308,57 @@ export function SourceRecommendations({
           ))}
         </ol>
       )}
+      <section aria-label={words.terms}>
+        <h3>{words.terms}</h3>
+        <p>{words.termsBasis}</p>
+        <button
+          type="button"
+          disabled={termsStatus === "busy"}
+          onClick={() => void loadTerms()}
+        >
+          {words.loadTerms}
+        </button>
+        {termsStatus && (
+          <p role={termsStatus === "busy" ? "status" : "alert"}>
+            {words[termsStatus]}
+          </p>
+        )}
+        {terms?.truncated && <p>{words.termLimited}</p>}
+        {terms?.suggestions.length === 0 && <p>{words.termsEmpty}</p>}
+        {terms && terms.suggestions.length > 0 && (
+          <ol>
+            {terms.suggestions.map(
+              ({ value, kind, distinctPosts, evidenceObservationIds }) => (
+                <li key={value}>
+                  <p>
+                    <bdi>{value}</bdi> ·{" "}
+                    {kind === "HASHTAG" ? words.hashtag : words.keyword} ·{" "}
+                    {words.distinctPosts}{" "}
+                    {distinctPosts.toLocaleString(language)}
+                  </p>
+                  <ul>
+                    {evidenceObservationIds.map((id, index) => (
+                      <li key={id}>
+                        <Link
+                          href={
+                            "/intelligence/" +
+                            organizationId +
+                            "/observations/" +
+                            id
+                          }
+                        >
+                          {words.evidence}{" "}
+                          {(index + 1).toLocaleString(language)}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ),
+            )}
+          </ol>
+        )}
+      </section>
     </section>
   );
 }

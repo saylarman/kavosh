@@ -1122,6 +1122,7 @@ export function MatchingPreview({
                 )}
                 {row.status === "ACTIVE" && statisticsTopic === row.id && (
                   <TopicFrequencyPanel
+                    organizationId={organizationId}
                     sources={sources ?? []}
                     rules={rules.filter(
                       (rule) => rule.active && rule.topicId === row.id,

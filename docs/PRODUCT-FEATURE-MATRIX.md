@@ -18,3 +18,5 @@ Release status is NOT READY. Controlled tests on Windows and PGlite do not satis
 | Operations and release | Security, storage recovery, release controls | Operations and storage workflows | Controlled application verification | Native services, live availability and release gates; KAV-13 and cross-cutting |
 
 See [requirement traceability](REQUIREMENTS-TRACEABILITY.md), [test evidence](TEST-EVIDENCE.md) and [the execution queue](EXECUTION-QUEUE.md) for precise obligations, tests and remaining work.
+
+Topic frequency currently supports rolling or explicit observation windows, independent publication date bounds, network/source/rule filters and paginated expression evidence. Source term suggestions are request-time and use active personal rules. Exact phrase filters, broader recommendation provenance, persisted term feedback and native acceptance remain open.

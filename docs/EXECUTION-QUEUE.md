@@ -111,3 +111,5 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-07 / KAV-10-005 separates popularity from relevance. Only the latest authorized observation for each distinct post supplies view and engagement values. The UI shows coverage and preserves unavailable values. Continue keyword/hashtag rankings and configurable match-quality factors under KAV-10-004 and KAV-10-006.
 
 - CORE-07 / KAV-10-006 adds comparative keyword and hashtag frequency over equal rolling windows. Each table ranks up to 20 terms after authorized aggregation. Continue exact phrase, date and media filters, recency/distribution/evidence, and related-keyword, hashtag and topic recommendations.
+
+- CORE-07 / KAV-10-006 adds explicit observation and publication date controls and keyword/hashtag evidence pagination. Remaining work includes exact phrase filtering, distribution, complete archive handoff and match quality. Source profiles can request deterministic recurring term suggestions under existing permissions. Continue topic and content suggestions and the persisted term feedback lifecycle.
