@@ -7,7 +7,7 @@ import { hashPassword } from "../../apps/api/src/identity/credentials";
 
 test("queued Persian and English PDF reports survive reload and download through the protected route", async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(120000);
   const connectionString = process.env.KAVOSH_TEST_DATABASE_URL;
   expect(connectionString).toBeTruthy();
@@ -52,6 +52,17 @@ test("queued Persian and English PDF reports survive reload and download through
       page.getByRole("button", { name: "خروج", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
     await page.goto("/reports/" + org.id);
+    const reportSections = page.getByRole("navigation", {
+      name: "بخش‌های گزارش",
+    });
+    await reportSections
+      .getByRole("link", { name: "پیکربندی و پیش‌نمایش" })
+      .click();
+    await expect(page).toHaveURL(/#report-config$/u);
+    await expect(
+      page.getByRole("group", { name: "خروجی و اجرا" }),
+    ).toBeVisible();
+
     const {
       runWorkloadExecution,
     } = require("../../dist/apps/api/src/reports/workload-execution.js");
@@ -63,6 +74,11 @@ test("queued Persian and English PDF reports survive reload and download through
         .getByRole("heading", { name: "تاریخچهٔ اجرای گزارش" })
         .locator("..");
       await expect(history.getByText("در صف", { exact: false })).toBeVisible();
+      if (locale === "fa" && process.env.KAVOSH_CAPTURE_UI_AUDIT === "1")
+        await page.screenshot({
+          fullPage: true,
+          path: testInfo.outputPath("reports-enterprise-queued-fa.png"),
+        });
       const job = await prisma.workloadExecution.findFirstOrThrow({
         where: {
           organizationId: org.id,

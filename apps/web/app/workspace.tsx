@@ -9,6 +9,7 @@ import { MonitoringRegistry } from "./monitoring-registry";
 import { OrganizationAdministration } from "./organization-administration";
 import { OrganizationTeams } from "./organization-teams";
 import { useEffect, useState } from "react";
+import { WorkspaceLinks, WorkspaceSection } from "./workspace-sections";
 
 type Role = { name: string; permissions: { permissionKey: string }[] };
 type Team = { team: { id: string; name: string }; role: Role };
@@ -107,6 +108,18 @@ export function Workspace({
       ? teams[0]
       : undefined);
 
+  const showAdministration =
+    management &&
+    view.status === "ready" &&
+    (allowCreate ||
+      Boolean(
+        selected &&
+        !selectedTeam &&
+        (canManage(selected.role) || canManageMembers(selected.role)),
+      ));
+  const showTeams = Boolean(
+    management && selected && canManage(selected.role) && !selectedTeam,
+  );
   return (
     <main>
       <Link href="/">کاوش</Link>
@@ -132,12 +145,29 @@ export function Workspace({
             : "عضویت سازمانی فعالی ندارید."}
         </p>
       )}
-      {management &&
-        view.status === "ready" &&
-        (allowCreate ||
-          (selected &&
-            !selectedTeam &&
-            (canManage(selected.role) || canManageMembers(selected.role)))) && (
+      {(selected || showAdministration) && (
+        <WorkspaceLinks
+          label="بخش‌های فضای کار"
+          items={[
+            ...(showAdministration
+              ? [{ id: "workspace-organization", label: "مدیریت سازمان" }]
+              : []),
+            ...(selected
+              ? [
+                  { id: "workspace-archive", label: "آرشیو" },
+                  { id: "workspace-matching", label: "موضوع‌ها و تطبیق" },
+                  { id: "workspace-sources", label: "منابع و اتصال‌ها" },
+                  { id: "workspace-jobs", label: "فعالیت‌های پایش" },
+                ]
+              : []),
+            ...(showTeams
+              ? [{ id: "workspace-teams", label: "مدیریت تیم" }]
+              : []),
+          ]}
+        />
+      )}
+      {showAdministration && (
+        <WorkspaceSection id="workspace-organization">
           <OrganizationAdministration
             key={selected?.organization.id ?? "new"}
             organization={
@@ -165,7 +195,8 @@ export function Workspace({
               setRevision((value) => value + 1);
             }}
           />
-        )}
+        </WorkspaceSection>
+      )}
       {selected && (
         <>
           <label>
@@ -239,41 +270,53 @@ export function Workspace({
             <a href={"/reports/" + selected.organization.id}>گزارش‌ها</a>
             <a href={"/dashboard/" + selected.organization.id}>داشبورد</a>
           </p>
-          <MonitoringJobs
-            key={"jobs-" + selected.organization.id}
-            organizationId={selected.organization.id}
-          />
+          <WorkspaceSection id="workspace-jobs">
+            <MonitoringJobs
+              key={"jobs-" + selected.organization.id}
+              organizationId={selected.organization.id}
+            />
+          </WorkspaceSection>
           <ObservationMatches
             key={"matches-" + selected.organization.id}
             organizationId={selected.organization.id}
           />
-          <ContentArchive
-            key={"archive-" + selected.organization.id}
-            organizationId={selected.organization.id}
-            initialQuery={
-              selected.organization.id === initialOrganizationId
-                ? initialArchiveQuery
-                : ""
-            }
-          />
-          <MatchingPreview
-            key={"matching-" + selected.organization.id}
-            organizationId={selected.organization.id}
-            canManage={canManage(selected.role)}
-            managedTeams={selected.teams
-              .filter(({ role }) => canManage(selected.role) || canManage(role))
-              .map(({ team }) => team)}
-          />
-          <MonitoringRegistry
-            key={"registry-" + selected.organization.id}
-            organizationId={selected.organization.id}
-            teams={selected.teams.map(({ team }) => team)}
-          />
-          {management && canManage(selected.role) && !selectedTeam && (
-            <OrganizationTeams
-              key={"teams-" + selected.organization.id}
+          <WorkspaceSection id="workspace-archive">
+            <ContentArchive
+              key={"archive-" + selected.organization.id}
               organizationId={selected.organization.id}
+              initialQuery={
+                selected.organization.id === initialOrganizationId
+                  ? initialArchiveQuery
+                  : ""
+              }
             />
+          </WorkspaceSection>
+          <WorkspaceSection id="workspace-matching">
+            <MatchingPreview
+              key={"matching-" + selected.organization.id}
+              organizationId={selected.organization.id}
+              canManage={canManage(selected.role)}
+              managedTeams={selected.teams
+                .filter(
+                  ({ role }) => canManage(selected.role) || canManage(role),
+                )
+                .map(({ team }) => team)}
+            />
+          </WorkspaceSection>
+          <WorkspaceSection id="workspace-sources">
+            <MonitoringRegistry
+              key={"registry-" + selected.organization.id}
+              organizationId={selected.organization.id}
+              teams={selected.teams.map(({ team }) => team)}
+            />
+          </WorkspaceSection>
+          {management && canManage(selected.role) && !selectedTeam && (
+            <WorkspaceSection id="workspace-teams">
+              <OrganizationTeams
+                key={"teams-" + selected.organization.id}
+                organizationId={selected.organization.id}
+              />
+            </WorkspaceSection>
           )}
         </>
       )}

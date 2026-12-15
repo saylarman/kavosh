@@ -115,3 +115,5 @@ These four new reviewed Edge images were produced from the integrated redesign b
 | KUI-02 | Public sign-in with blank credentials | English LTR, dark, 390 × 844 | [Sign-in](evidence/signin-enterprise-mobile-en-dark.png) |
 
 Reproduce the first three via the authenticated UI audit with `KAVOSH_CAPTURE_UI_AUDIT=1`. Reproduce the final image from the public entry suite with the same environment variable. Use separate output folders to retain both sets. See the [design inventory](../ui-design/MASTER-INDEX.md) for all 20 families and remaining coverage.
+
+KUI-16 [queued report workspace](evidence/reports-enterprise-queued-fa.png) shows grouped configuration and a persisted queued PDF in Persian RTL, light theme, at a 1280 × 720 Edge viewport. It uses a synthetic reviewer and the real isolated API. Reproduce in the authenticated PDF workflow with KAVOSH_CAPTURE_UI_AUDIT=1. The source is the report-section checkpoint based on 0dd6f5c.

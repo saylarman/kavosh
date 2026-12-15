@@ -1665,6 +1665,12 @@ test("an authenticated administrator manages teams, organizations and roles in t
       page.getByRole("button", { name: "خروج", exact: true }),
     ).toBeVisible();
     await page.goto("/management");
+    const sections = page.getByRole("navigation", { name: "بخش‌های فضای کار" });
+    await expect(sections.getByRole("link", { name: "آرشیو" })).toHaveAttribute(
+      "href",
+      "#workspace-archive",
+    );
+
     const initialOrganization = await db.organization.findUniqueOrThrow({
       where: { slug: id },
     });

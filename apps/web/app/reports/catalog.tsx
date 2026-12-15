@@ -1,4 +1,9 @@
 "use client";
+import {
+  FieldGroups,
+  WorkspaceLinks,
+  WorkspaceSection,
+} from "../workspace-sections";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ReportSchedules } from "./schedules";
@@ -273,6 +278,24 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
   return (
     <main>
       <h1>گزارش‌ها</h1>
+      <WorkspaceLinks
+        label="بخش‌های گزارش"
+        items={[
+          ...(catalog?.length
+            ? [{ id: "report-config", label: "پیکربندی و پیش‌نمایش" }]
+            : []),
+          ...(saved.length
+            ? [{ id: "report-saved", label: "تنظیمات ذخیره‌شده" }]
+            : []),
+          ...(executions.length
+            ? [{ id: "report-runs", label: "سابقهٔ اجرا" }]
+            : []),
+          ...(workbooks.length
+            ? [{ id: "report-files", label: "فایل‌ها" }]
+            : []),
+          { id: "report-schedules", label: "زمان‌بندی" },
+        ]}
+      />
       {error && <p role="alert">دریافت گزارش ممکن نشد.</p>}
       {!catalog && !catalogError && (
         <p role="status">در حال دریافت فهرست گزارش‌ها…</p>
@@ -294,115 +317,135 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
           </button>
         </>
       )}
-      {catalog?.map((report) => (
-        <section key={report.id}>
-          <h2>حجم کار بازبینی</h2>
-          <form onSubmit={load}>
-            <label>
-              محدودهٔ گزارش{" "}
-              <select name="scope">
-                {report.scopes.map((scope) => (
-                  <option key={scope} value={scope}>
-                    {scopes[scope]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              بازهٔ ایجاد وظیفه{" "}
-              <select name="days">
-                {report.days.map((days) => (
-                  <option key={days} value={days}>
-                    {days.toLocaleString("fa-IR")} روز
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button disabled={pending}>نمایش گزارش</button>
-            <label>
-              نام گزارش <input name="name" maxLength={120} />
-            </label>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={(event) => {
-                const form = event.currentTarget.form;
-                if (form) void save(form);
-              }}
-            >
-              ذخیرهٔ تنظیمات گزارش
-            </button>
-            <label>
-              زبان فایل{" "}
-              <select name="locale">
-                <option value="fa">فارسی</option>
-                <option value="en">English</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={(event) => {
-                const form = event.currentTarget.form;
-                if (form) void createWorkbook(form);
-              }}
-            >
-              ساخت فایل اکسل
-            </button>
-            <label>
-              قالب اجرای پس‌زمینه{" "}
-              <select name="format">
-                <option value="xlsx">XLSX</option>
-                <option value="pdf">PDF</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={(event) => {
-                const form = event.currentTarget.form;
-                if (!form) return;
-                const values = new FormData(form);
-                const config = {
-                  scope: values.get("scope"),
-                  days: Number(values.get("days")),
-                  locale: values.get("locale"),
-                  format: values.get("format"),
-                };
-                const signature = JSON.stringify([organizationId, config]);
-                if (pendingRequest.current?.signature !== signature)
-                  pendingRequest.current = {
-                    signature,
-                    key: crypto.randomUUID(),
-                  };
-                void changeExecution("", {
-                  ...config,
-                  requestKey: pendingRequest.current.key,
-                });
-              }}
-            >
-              درخواست اجرای گزارش
-            </button>
-          </form>
-        </section>
-      ))}
+      {catalog?.length ? (
+        <WorkspaceSection id="report-config">
+          {catalog.map((report) => (
+            <section key={report.id}>
+              <h2>حجم کار بازبینی</h2>
+              <form onSubmit={load}>
+                <FieldGroups>
+                  <fieldset>
+                    <legend>محدوده و پیش‌نمایش</legend>
+                    <label>
+                      محدودهٔ گزارش{" "}
+                      <select name="scope">
+                        {report.scopes.map((scope) => (
+                          <option key={scope} value={scope}>
+                            {scopes[scope]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      بازهٔ ایجاد وظیفه{" "}
+                      <select name="days">
+                        {report.days.map((days) => (
+                          <option key={days} value={days}>
+                            {days.toLocaleString("fa-IR")} روز
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button disabled={pending}>نمایش گزارش</button>
+                  </fieldset>
+                  <fieldset>
+                    <legend>تنظیمات قابل استفادهٔ مجدد</legend>
+                    <label>
+                      نام گزارش <input name="name" maxLength={120} />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={(event) => {
+                        const form = event.currentTarget.form;
+                        if (form) void save(form);
+                      }}
+                    >
+                      ذخیرهٔ تنظیمات گزارش
+                    </button>
+                  </fieldset>
+                  <fieldset>
+                    <legend>خروجی و اجرا</legend>
+                    <label>
+                      زبان فایل{" "}
+                      <select name="locale">
+                        <option value="fa">فارسی</option>
+                        <option value="en">English</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={(event) => {
+                        const form = event.currentTarget.form;
+                        if (form) void createWorkbook(form);
+                      }}
+                    >
+                      ساخت فایل اکسل
+                    </button>
+                    <label>
+                      قالب اجرای پس‌زمینه{" "}
+                      <select name="format">
+                        <option value="xlsx">XLSX</option>
+                        <option value="pdf">PDF</option>
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={(event) => {
+                        const form = event.currentTarget.form;
+                        if (!form) return;
+                        const values = new FormData(form);
+                        const config = {
+                          scope: values.get("scope"),
+                          days: Number(values.get("days")),
+                          locale: values.get("locale"),
+                          format: values.get("format"),
+                        };
+                        const signature = JSON.stringify([
+                          organizationId,
+                          config,
+                        ]);
+                        if (pendingRequest.current?.signature !== signature)
+                          pendingRequest.current = {
+                            signature,
+                            key: crypto.randomUUID(),
+                          };
+                        void changeExecution("", {
+                          ...config,
+                          requestKey: pendingRequest.current.key,
+                        });
+                      }}
+                    >
+                      درخواست اجرای گزارش
+                    </button>
+                  </fieldset>
+                </FieldGroups>
+              </form>
+            </section>
+          ))}
+        </WorkspaceSection>
+      ) : null}
       {saved.length > 0 && (
-        <section>
-          <h2>گزارش‌های ذخیره‌شده</h2>
-          <ul>
-            {saved.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => void preview(item.scope, item.days)}
-                >
-                  {item.name}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <WorkspaceSection id="report-saved">
+          <section>
+            <h2>گزارش‌های ذخیره‌شده</h2>
+            <ul>
+              {saved.map((item) => (
+                <li key={item.id}>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => void preview(item.scope, item.days)}
+                  >
+                    {item.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </WorkspaceSection>
       )}
       {result && (
         <dl aria-label="نتیجهٔ گزارش">
@@ -415,74 +458,82 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
         </dl>
       )}
       {executions.length > 0 && (
-        <section>
-          <h2>تاریخچهٔ اجرای گزارش</h2>
-          <ul>
-            {executions.map((run) => (
-              <li key={run.id}>
-                {run.format.toUpperCase()} · {executionStatus[run.status]} ·{" "}
-                {run.attempts.toLocaleString("fa-IR")}
-                {run.scheduledFor && (
-                  <>
-                    {" "}
-                    ·{" "}
-                    <time dateTime={run.scheduledFor}>
-                      {new Date(run.scheduledFor).toLocaleString("fa-IR")}
-                    </time>
-                  </>
-                )}
-                {(run.status === "QUEUED" || run.status === "RUNNING") && (
-                  <button
-                    disabled={pending}
-                    onClick={() =>
-                      void changeExecution("/" + run.id + "/cancel")
-                    }
-                  >
-                    لغو اجرا
-                  </button>
-                )}
-                {run.status === "FAILED" && (
-                  <button
-                    disabled={pending}
-                    onClick={() =>
-                      void changeExecution("/" + run.id + "/retry")
-                    }
-                  >
-                    تلاش دوباره
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <WorkspaceSection id="report-runs">
+          <section>
+            <h2>تاریخچهٔ اجرای گزارش</h2>
+            <ul>
+              {executions.map((run) => (
+                <li key={run.id}>
+                  {run.format.toUpperCase()} · {executionStatus[run.status]} ·{" "}
+                  {run.attempts.toLocaleString("fa-IR")}
+                  {run.scheduledFor && (
+                    <>
+                      {" "}
+                      ·{" "}
+                      <time dateTime={run.scheduledFor}>
+                        {new Date(run.scheduledFor).toLocaleString("fa-IR")}
+                      </time>
+                    </>
+                  )}
+                  {(run.status === "QUEUED" || run.status === "RUNNING") && (
+                    <button
+                      disabled={pending}
+                      onClick={() =>
+                        void changeExecution("/" + run.id + "/cancel")
+                      }
+                    >
+                      لغو اجرا
+                    </button>
+                  )}
+                  {run.status === "FAILED" && (
+                    <button
+                      disabled={pending}
+                      onClick={() =>
+                        void changeExecution("/" + run.id + "/retry")
+                      }
+                    >
+                      تلاش دوباره
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </WorkspaceSection>
       )}
       {workbooks.length > 0 && (
-        <section>
-          <h2>فایل‌های گزارش</h2>
-          <ul>
-            {workbooks.map((item) => (
-              <li key={item.id}>
-                {scopes[item.scope]}، {item.days.toLocaleString("fa-IR")} روز،{" "}
-                {new Date(item.createdAt).toLocaleString("fa-IR")}{" "}
-                {item.expired ? (
-                  <span role="status">مهلت دریافت پایان یافته است.</span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={pending}
-                    onClick={() => void downloadWorkbook(item.id, item.format)}
-                  >
-                    {item.format === "pdf"
-                      ? "دریافت فایل PDF"
-                      : "دریافت فایل اکسل"}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <WorkspaceSection id="report-files">
+          <section>
+            <h2>فایل‌های گزارش</h2>
+            <ul>
+              {workbooks.map((item) => (
+                <li key={item.id}>
+                  {scopes[item.scope]}، {item.days.toLocaleString("fa-IR")} روز،{" "}
+                  {new Date(item.createdAt).toLocaleString("fa-IR")}{" "}
+                  {item.expired ? (
+                    <span role="status">مهلت دریافت پایان یافته است.</span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() =>
+                        void downloadWorkbook(item.id, item.format)
+                      }
+                    >
+                      {item.format === "pdf"
+                        ? "دریافت فایل PDF"
+                        : "دریافت فایل اکسل"}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </WorkspaceSection>
       )}
-      <ReportSchedules path={path} />
+      <WorkspaceSection id="report-schedules">
+        <ReportSchedules path={path} />
+      </WorkspaceSection>
     </main>
   );
 }
