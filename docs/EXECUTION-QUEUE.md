@@ -113,3 +113,7 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-07 / KAV-10-006 adds comparative keyword and hashtag frequency over equal rolling windows. Each table ranks up to 20 terms after authorized aggregation. Continue exact phrase, date and media filters, recency/distribution/evidence, and related-keyword, hashtag and topic recommendations.
 
 - CORE-07 / KAV-10-006 adds explicit observation and publication date controls and keyword/hashtag evidence pagination. Remaining work includes exact phrase filtering, distribution, complete archive handoff and match quality. Source profiles can request deterministic recurring term suggestions under existing permissions. Continue topic and content suggestions and the persisted term feedback lifecycle.
+
+- Topic frequency and term evidence now accept exact keyword, hashtag and phrase filters with identical period and authorization scope. Continue media type, metric availability, source/network distribution and archive handoff. Recommendation feedback persistence and broader suggestion kinds remain open.
+
+- KUI-01/02/03/07 adds the shell, scoped archive search, sign-in appearance and locale controls, workload composition, and Source 360 navigation. Continue remaining design families in docs/ui-design/MASTER-INDEX.md. Exact analytical filters now pass isolated regression. Keep runtime/provider acceptance separate.

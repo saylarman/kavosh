@@ -36,9 +36,11 @@ function canManageMembers(role: Role) {
 export function Workspace({
   management,
   initialOrganizationId = "",
+  initialArchiveQuery = "",
 }: {
   management: boolean;
   initialOrganizationId?: string;
+  initialArchiveQuery?: string;
 }) {
   const title = management ? "فضای مدیریت" : "فضای بررسی";
   const [view, setView] = useState<View>({ status: "loading" });
@@ -248,6 +250,11 @@ export function Workspace({
           <ContentArchive
             key={"archive-" + selected.organization.id}
             organizationId={selected.organization.id}
+            initialQuery={
+              selected.organization.id === initialOrganizationId
+                ? initialArchiveQuery
+                : ""
+            }
           />
           <MatchingPreview
             key={"matching-" + selected.organization.id}

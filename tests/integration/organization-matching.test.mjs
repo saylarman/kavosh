@@ -816,6 +816,38 @@ test(
     assert.equal(datedFrequency.observations, 1);
     assert.equal(datedFrequency.hashtags[0].occurrences, 2);
     assert.equal(datedFrequency.previous.observations, 0);
+    for (const [kind, expression] of [
+      ["phrase", "fixture fixture"],
+      ["keyword", "fixture"],
+      ["hashtag", "#كاوش"],
+    ]) {
+      const query =
+        "&" + new URLSearchParams({ expressionKind: kind, expression });
+      assert.equal(
+        (await (await request(member, expressionScope + query)).json())
+          .observations,
+        1,
+      );
+      assert.equal(
+        (await (await request(member, expressionEvidence + query)).json())
+          .entries.length,
+        1,
+      );
+    }
+    const nonExact =
+      "&expressionKind=phrase&expression=" +
+      encodeURIComponent("ixture fixture");
+    assert.equal(
+      (await (await request(member, expressionScope + nonExact)).json())
+        .observations,
+      0,
+    );
+    assert.deepEqual(
+      (await (await request(member, expressionEvidence + nonExact)).json())
+        .entries,
+      [],
+    );
+
     for (const path of [expressionEvidence, keywordEvidence]) {
       const evidence = await request(member, path);
       assert.equal(evidence.status, 200);

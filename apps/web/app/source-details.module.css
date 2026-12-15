@@ -1,0 +1,91 @@
+.workspace {
+  inline-size: min(calc(100% - 2rem), 76rem);
+  min-inline-size: 0;
+  margin-block: clamp(1rem, 3vw, 2rem);
+}
+
+.header {
+  display: grid;
+  gap: 0.6rem;
+  padding-block-end: 1.25rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.identifier {
+  width: fit-content;
+  overflow-wrap: anywhere;
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  min-inline-size: 0;
+}
+
+.tag {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.2rem 0.55rem;
+  color: var(--muted);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding-block: 0.45rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.tabs button {
+  white-space: normal;
+}
+
+.tabs button[aria-selected="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+
+.panel {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.metadata {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem 1rem;
+  margin-block: 0.5rem 1rem;
+}
+
+.metadata > div {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  min-inline-size: 0;
+}
+
+.metadata dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.metadata dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.timeline {
+  padding-inline-start: 1.25rem;
+}
+
+@media (min-width: 39rem) {
+  .metadata {
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  }
+}

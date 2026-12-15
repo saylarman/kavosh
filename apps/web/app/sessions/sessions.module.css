@@ -1,0 +1,85 @@
+.page {
+  inline-size: min(100% - 2rem, 38rem);
+  gap: 1.25rem;
+  margin-block: clamp(1.5rem, 7vh, 5rem);
+}
+
+.page[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f1f5f2;
+  --surface: #fff;
+  --ink: #14332d;
+  --muted: #3e5a51;
+  --line: #b7c9c0;
+  --accent: #135c48;
+  --accent-ink: #fff;
+}
+
+.page[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #101b17;
+  --surface: #192923;
+  --ink: #ebf5f0;
+  --muted: #b4c9bf;
+  --line: #4d6c61;
+  --accent: #a4edcb;
+  --accent-ink: #103629;
+}
+
+.page {
+  color: var(--ink);
+}
+
+.header,
+.preferences,
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.header {
+  justify-content: space-between;
+  padding-block-end: 1rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: 800;
+  font-size: 1.25rem;
+}
+
+.preferences label {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.password {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.visibility {
+  justify-self: start;
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.page [role="status"]:empty {
+  display: none;
+}
+
+.page [role="alert"] {
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--accent);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--canvas);
+}
+
+.account a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+}

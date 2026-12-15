@@ -288,7 +288,13 @@ function ArchiveVersionHistory({
   );
 }
 
-export function ContentArchive({ organizationId }: { organizationId: string }) {
+export function ContentArchive({
+  organizationId,
+  initialQuery = "",
+}: {
+  organizationId: string;
+  initialQuery?: string;
+}) {
   const [language, setLanguage] = useState<"fa" | "en">("fa");
   const words = copy[language];
   const locale = language === "fa" ? "fa-IR" : "en-GB";
@@ -299,7 +305,7 @@ export function ContentArchive({ organizationId }: { organizationId: string }) {
   const [openHistory, setOpenHistory] = useState<string>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [filters, setFilters] = useState("");
   const [sources, setSources] = useState<{ id: string; identifier: string }[]>(
     [],

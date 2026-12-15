@@ -26,6 +26,7 @@ import {
   topicFrequencyObservationLimit,
   topicTokens,
 } from "./topic-frequency";
+import { matchContent, normalizeContent } from "./rules";
 import { topicBucketEnd, topicMetricChange, topicTrend } from "./topic-trend";
 
 async function authorizedTopicMatches(
@@ -438,6 +439,8 @@ export class TopicStatisticsController {
     @Query("observedFrom") observedFrom: string | undefined,
     @Query("observedThrough") observedThrough: string | undefined,
     @Query("asOf") asOf: string | undefined,
+    @Query("expression") expression: string | undefined,
+    @Query("expressionKind") expressionKind: string | undefined,
     @Query("term") term: string | undefined,
     @Query("kind") kind: string | undefined,
     @Query("period") period: string | undefined,
@@ -453,6 +456,27 @@ export class TopicStatisticsController {
       throw new BadRequestException(
         "Invalid topic frequency window or network",
       );
+    if (
+      (expression === undefined) !== (expressionKind === undefined) ||
+      (expression !== undefined &&
+        (typeof expression !== "string" ||
+          expression.length > 200 ||
+          !expression.trim() ||
+          !["keyword", "hashtag", "phrase"].includes(expressionKind ?? "")))
+    )
+      throw new BadRequestException("Invalid expression filter");
+    const expressionFilter =
+      expression === undefined
+        ? undefined
+        : expressionKind === "phrase"
+          ? expression.trim()
+          : normalizeContent(expression);
+    if (expressionFilter !== undefined && expressionKind !== "phrase") {
+      const partition = expressionKind === "hashtag" ? "hashtags" : "keywords";
+      const tokens = topicTokens(expressionFilter)[partition];
+      if (tokens.length !== 1 || tokens[0] !== expressionFilter)
+        throw new BadRequestException("Enter one exact keyword or hashtag");
+    }
     const first = frequencyDay(observedFrom);
     const last = frequencyDay(observedThrough, true);
     const publishedStart = frequencyDay(publishedFrom);
@@ -498,6 +522,9 @@ export class TopicStatisticsController {
               ...matched,
               observedAt: { gte: start, lt: end },
               version: {
+                ...(expressionFilter && expressionKind === "phrase"
+                  ? { text: { contains: expressionFilter } }
+                  : {}),
                 content: {
                   source,
                   ...(publishedStart || publishedEnd
@@ -535,7 +562,26 @@ export class TopicStatisticsController {
             throw new PayloadTooLargeException(
               "Choose a smaller topic frequency window",
             );
-          return rows.map(({ id, observedAt, version }) => ({
+          const matching =
+            expressionFilter === undefined
+              ? rows
+              : rows.filter(({ version }) => {
+                  if (expressionKind === "phrase") {
+                    if (version.text.length > 100_000)
+                      throw new PayloadTooLargeException(
+                        "Choose a smaller topic frequency window",
+                      );
+                    return matchContent(version.text, {
+                      kind: "term",
+                      value: expressionFilter,
+                      exact: true,
+                    }).matched;
+                  }
+                  return topicTokens(version.text)[
+                    expressionKind === "hashtag" ? "hashtags" : "keywords"
+                  ].includes(expressionFilter);
+                });
+          return matching.map(({ id, observedAt, version }) => ({
             observedAt,
             publishedAt: version.content.publishedAt,
             source: version.content.source.identifier,
@@ -561,6 +607,8 @@ export class TopicStatisticsController {
                 ruleId,
                 publishedFrom,
                 publishedThrough,
+                expressionKind,
+                expressionFilter,
                 term,
                 kind,
                 period,

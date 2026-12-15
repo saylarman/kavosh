@@ -44,6 +44,10 @@ const translations = {
     database: "پایگاه داده",
     redis: "Redis",
     workers: "پردازشگرها",
+    distribution: "ترکیب وظایف باز و تکمیل‌شده",
+    overview: "نمای کلی پایش",
+    review: "رفتن به پرونده‌ها",
+    noWorkload: "در این بازه وظیفه‌ای برای نمایش وجود ندارد.",
     names: [
       "منابع فعال",
       "اتصال‌ها",
@@ -83,6 +87,10 @@ const translations = {
     database: "Database",
     redis: "Redis",
     workers: "Workers",
+    distribution: "Open and completed tasks",
+    overview: "Monitoring overview",
+    review: "Open cases workspace",
+    noWorkload: "No tasks are available in this period.",
     names: [
       "Active sources",
       "Connections",
@@ -176,58 +184,67 @@ export function DashboardMetrics({
       lang={language}
       dir={language === "fa" ? "rtl" : "ltr"}
     >
-      <h1>{organizationId ? labels.workspace : labels.platform}</h1>
-      <label>
-        زبان / Language{" "}
-        <select
-          aria-label="زبان / Language"
-          value={language}
-          onChange={(event) =>
-            setLanguage(event.target.value === "en" ? "en" : "fa")
-          }
-        >
-          <option value="fa">فارسی</option>
-          <option value="en">English</option>
-        </select>
-      </label>
-      {organizationId && (
-        <>
-          <label>
-            {labels.scope}{" "}
-            <select
-              aria-label={labels.scope}
-              value={scope}
-              onChange={(event) => {
-                setResult({ status: "loading" });
-                setScope(event.target.value as typeof scope);
-              }}
-            >
-              {Object.entries(labels.scopes).map(([key, title]) => (
-                <option key={key} value={key}>
-                  {title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {labels.period}{" "}
-            <select
-              aria-label={labels.period}
-              value={days}
-              onChange={(event) => {
-                setResult({ status: "loading" });
-                setDays(event.target.value);
-              }}
-            >
-              {[7, 30, 90].map((value) => (
-                <option key={value} value={value}>
-                  {value.toLocaleString(language)} {labels.days}
-                </option>
-              ))}
-            </select>
-          </label>
-        </>
-      )}
+      <header className={styles.heading}>
+        <h1>{organizationId ? labels.workspace : labels.platform}</h1>
+        {organizationId && data && (
+          <a href={"/review/" + encodeURIComponent(organizationId)}>
+            {labels.review}
+          </a>
+        )}
+      </header>
+      <div className={styles.filters}>
+        <label>
+          زبان / Language{" "}
+          <select
+            aria-label="زبان / Language"
+            value={language}
+            onChange={(event) =>
+              setLanguage(event.target.value === "en" ? "en" : "fa")
+            }
+          >
+            <option value="fa">فارسی</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        {organizationId && (
+          <>
+            <label>
+              {labels.scope}{" "}
+              <select
+                aria-label={labels.scope}
+                value={scope}
+                onChange={(event) => {
+                  setResult({ status: "loading" });
+                  setScope(event.target.value as typeof scope);
+                }}
+              >
+                {Object.entries(labels.scopes).map(([key, title]) => (
+                  <option key={key} value={key}>
+                    {title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {labels.period}{" "}
+              <select
+                aria-label={labels.period}
+                value={days}
+                onChange={(event) => {
+                  setResult({ status: "loading" });
+                  setDays(event.target.value);
+                }}
+              >
+                {[7, 30, 90].map((value) => (
+                  <option key={value} value={value}>
+                    {value.toLocaleString(language)} {labels.days}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+      </div>
       {result.status === "loading" && <p role="status">{labels.loading}</p>}
       {result.status === "denied" && <p role="alert">{labels.denied}</p>}
       {result.status === "error" && (
@@ -244,16 +261,38 @@ export function DashboardMetrics({
         </>
       )}
       {data && "workload" in data && (
-        <dl className={styles.metrics}>
-          {labels.names.map((name, index) => (
-            <div key={name}>
-              <dt>{name}</dt>
-              <dd>
-                {values[index]?.toLocaleString(language) ?? labels.unavailable}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <section aria-label={labels.overview} className={styles.overview}>
+          <dl className={styles.metrics}>
+            {labels.names.map((name, index) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>
+                  {values[index]?.toLocaleString(language) ??
+                    labels.unavailable}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <section aria-label={labels.distribution} className={styles.chart}>
+            <h2>{labels.distribution}</h2>
+            {data.workload.active + data.workload.completed === 0 ? (
+              <p>{labels.noWorkload}</p>
+            ) : (
+              (["active", "completed"] as const).map((state, index) => (
+                <div key={state} className={styles.barRow}>
+                  <span>{labels.names[8 + index]}</span>
+                  <meter
+                    aria-label={labels.names[8 + index]}
+                    min={0}
+                    max={data.workload.active + data.workload.completed}
+                    value={data.workload[state]}
+                  />
+                  <bdi>{data.workload[state].toLocaleString(language)}</bdi>
+                </div>
+              ))
+            )}
+          </section>
+        </section>
       )}
       {data && "api" in data && (
         <dl className={styles.metrics}>

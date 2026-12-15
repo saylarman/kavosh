@@ -46,7 +46,12 @@ const copy = {
     publishedThrough: "انتشار تا (UTC)",
     observedFrom: "مشاهده از (UTC)",
     observedThrough: "مشاهده تا (UTC)",
-    applyDates: "اعمال تاریخ‌ها",
+    applyDates: "اعمال فیلترها",
+    expressionKind: "نوع فیلتر عبارت",
+    expression: "عبارت دقیق",
+    keyword: "کلیدواژه",
+    hashtag: "هشتگ",
+    phrase: "عبارت کامل",
     evidence: "شواهد عبارت",
     nextEvidence: "صفحهٔ بعد شواهد",
     analysis: "جزئیات مشاهده",
@@ -81,7 +86,12 @@ const copy = {
     publishedThrough: "Published through (UTC)",
     observedFrom: "Observed from (UTC)",
     observedThrough: "Observed through (UTC)",
-    applyDates: "Apply dates",
+    applyDates: "Apply filters",
+    expressionKind: "Expression filter type",
+    expression: "Exact expression",
+    keyword: "Keyword",
+    hashtag: "Hashtag",
+    phrase: "Exact phrase",
     evidence: "Expression evidence",
     nextEvidence: "Next evidence page",
     analysis: "Observation details",
@@ -313,6 +323,7 @@ function FrequencyPanel({
           for (const [field, value] of new FormData(event.currentTarget))
             if (typeof value === "string" && value) filters.set(field, value);
           clear();
+          if (!filters.has("expression")) filters.delete("expressionKind");
           setDates(filters.toString());
           setRevision((value) => value + 1);
         }}
@@ -329,6 +340,17 @@ function FrequencyPanel({
             {t[field]} <input type="date" name={field} />
           </label>
         ))}
+        <label>
+          {t.expressionKind}
+          <select name="expressionKind" defaultValue="phrase">
+            <option value="phrase">{t.phrase}</option>
+            <option value="keyword">{t.keyword}</option>
+            <option value="hashtag">{t.hashtag}</option>
+          </select>
+        </label>
+        <label>
+          {t.expression} <input name="expression" maxLength={200} />
+        </label>
         <button>{t.applyDates}</button>
       </form>
       {issue && <p role="alert">{t[issue]}</p>}

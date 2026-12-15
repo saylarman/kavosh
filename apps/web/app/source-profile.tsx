@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ProviderCapabilities, type Capability } from "./provider-capabilities";
 import { EvidenceFiles, type FileRecord } from "./review/evidence-files";
+import styles from "./source-details.module.css";
 
 type Snapshot = {
   id: string;
@@ -173,13 +174,19 @@ export function SourceProfile({
     const instagram = profile?.provider === "INSTAGRAM";
     const count = instagram ? row.followerCount : row.memberCount;
     return (
-      <dl>
-        <dt>{labels.title}</dt>
-        <dd dir="auto">{row.title}</dd>
-        <dt>{labels.description}</dt>
-        <dd dir="auto">{row.description ?? labels.unavailable}</dd>
-        <dt>{instagram ? labels.followers : labels.members}</dt>
-        <dd>{count?.toLocaleString(language) ?? labels.unavailable}</dd>
+      <dl className={styles.metadata}>
+        <div>
+          <dt>{labels.title}</dt>
+          <dd dir="auto">{row.title}</dd>
+        </div>
+        <div>
+          <dt>{labels.description}</dt>
+          <dd dir="auto">{row.description ?? labels.unavailable}</dd>
+        </div>
+        <div>
+          <dt>{instagram ? labels.followers : labels.members}</dt>
+          <dd>{count?.toLocaleString(language) ?? labels.unavailable}</dd>
+        </div>
       </dl>
     );
   }

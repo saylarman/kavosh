@@ -299,7 +299,7 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       .getByLabel("مشاهده تا (UTC)", { exact: true })
       .fill(dayOfEvidence);
     await frequencyPanel
-      .getByRole("button", { name: "اعمال تاریخ‌ها" })
+      .getByRole("button", { name: /اعمال (تاریخ‌ها|فیلترها)/u })
       .click();
     await frequencyPanel
       .getByRole("button", { name: "کاوش · شواهد عبارت", exact: true })
@@ -638,6 +638,21 @@ test("the source profile explains provider limits in Persian and English and fen
       })),
     });
     await page.goto("/sources/" + organizationId + "/" + source.id);
+    const shellLanguage = page.getByLabel("زبان رابط کاوش", { exact: true });
+    await expect(shellLanguage).toBeVisible();
+    await shellLanguage.selectOption("en");
+    await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
+    await page.getByLabel("Kavosh interface language").selectOption("fa");
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    await page.setViewportSize({ width: 390, height: 844 });
+    const opener = page.getByRole("button", { name: "باز کردن منو" });
+    await opener.click();
+    await expect(
+      page.getByRole("dialog", { name: "ناوبری کاوش" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 720 });
     const profile = page.getByRole("region", { name: "نمایه و تاریخچهٔ منبع" });
     await profile.getByText("قابلیت‌های ارائه‌دهنده", { exact: true }).click();
     await expect(
@@ -662,6 +677,7 @@ test("the source profile explains provider limits in Persian and English and fen
     await expect(
       english.getByText("Synthetic metadata 30", { exact: true }),
     ).toBeVisible();
+    await page.getByRole("tab", { name: "پیشنهادها" }).click();
     const suggestions = page.getByRole("region", { name: "منابع پیشنهادی" });
     await suggestions
       .getByRole("button", { name: "یافتن منابع مرتبط" })
@@ -761,6 +777,7 @@ test("the source profile explains provider limits in Persian and English and fen
       where: { id: connection.id },
       data: { state: "DISCONNECTED", encryptedCredential: null },
     });
+    await page.getByRole("tab", { name: "نمای کلی" }).click();
     await english.getByRole("button", { name: "Refresh profile" }).click();
     await expect(english.getByRole("alert")).toContainText(
       "do not have access",
@@ -855,6 +872,7 @@ test("the Instagram source owner can restart a stalled page traversal", async ({
     await expect(
       englishProfile.getByRole("definition").filter({ hasText: /^0$/u }),
     ).toBeVisible();
+    await page.getByRole("tab", { name: "جمع‌آوری" }).click();
     const restart = page.getByRole("button", {
       name: /Restart from the first page/,
     });
@@ -869,6 +887,7 @@ test("the Instagram source owner can restart a stalled page traversal", async ({
     });
     expect(stored.status).toBe("QUEUED");
     await page.reload();
+    await page.getByRole("tab", { name: "جمع‌آوری" }).click();
     await expect(
       page.getByText("PROVIDER_CURSOR_STALLED", { exact: true }),
     ).toBeVisible();
@@ -1129,6 +1148,24 @@ test("the archive filters recorded media and removes version access after revoca
         failure: "PROVIDER_CHILDREN_INCOMPLETE",
       },
     });
+    await page.goto("/review");
+    await page
+      .getByRole("searchbox", { name: "جست‌وجو در آرشیو مجاز" })
+      .fill("آلبوم آزمایشی");
+    const searched = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname.endsWith("/content") &&
+        url.searchParams.get("query") === "آلبوم آزمایشی"
+      );
+    });
+    await page.getByRole("button", { name: "جست‌وجوی سراسری" }).click();
+    expect((await searched).status()).toBe(200);
+    await expect(
+      page
+        .getByRole("region", { name: "مشاهده‌های اخیر" })
+        .getByText("آلبوم آزمایشی", { exact: true }),
+    ).toBeVisible();
     await page.goto("/review");
     const archive = page.getByRole("region", { name: "مشاهده‌های اخیر" });
     await archive
@@ -1762,7 +1799,13 @@ test("an authenticated administrator manages teams, organizations and roles in t
       await reviewer
         .getByLabel("گذرواژه جدید برای فعال‌سازی یا بازیابی")
         .fill(reviewerPassword);
+      const confirmation = reviewer.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/v1/invitations/accept",
+      );
       await reviewer.getByRole("button", { name: "ادامه" }).click();
+      expect((await confirmation).ok()).toBe(true);
       await expect(reviewer.getByRole("status")).toContainText(
         "عملیات انجام شد",
       );

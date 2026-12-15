@@ -7,6 +7,13 @@ import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 
 const browser = process.argv[2] === "browser";
+const focused = process.argv[2] === "integration" ? process.argv.slice(3) : [];
+if (
+  focused.some(
+    (file) => !/^tests\/integration\/[a-z0-9-]+\.test\.mjs$/u.test(file),
+  )
+)
+  throw new Error("Specify integration test files under tests/integration");
 const database = await PGlite.create();
 const server = new PGLiteSocketServer({
   db: database,
@@ -36,7 +43,11 @@ try {
     throw new Error("Isolated test socket did not bind");
   const args = browser
     ? ["node_modules/playwright/cli.js", "test", ...process.argv.slice(3)]
-    : ["--test", "--test-concurrency=1", "tests/integration/*.test.mjs"];
+    : [
+        "--test",
+        "--test-concurrency=1",
+        ...(focused.length ? focused : ["tests/integration/*.test.mjs"]),
+      ];
   if (browser && !process.env.KAVOSH_STORAGE_ROOT) {
     browserStorageParent = await realpath(tmpdir());
     browserStorage = await mkdtemp(

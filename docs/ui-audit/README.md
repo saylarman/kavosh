@@ -102,3 +102,16 @@ Both captures use the optimized build based on `096e1bc` plus the scoped trend f
 | [Historical quota](evidence/historical-replay-quota-fa.png) | `/management`. Manager changes active and running limits, and the panel shows the resulting values. |
 
 To reproduce with the optimized API and web build, set `KAVOSH_CAPTURE_UI_EVIDENCE=1` and use the authenticated PGlite Edge harness with `--grep 'binds a Persian topic'`. Captures are saved to the browser runner output directory. Review before publishing.
+
+## Enterprise redesign checkpoint
+
+These four new reviewed Edge images were produced from the integrated redesign based on `0931bbe`. Source screenshots use a synthetic reviewer, a synthetic Telegram source and the actual isolated API. The public sign-in capture was taken with empty credentials.
+
+| ID | Route and state | Locale and viewport | Capture |
+|---|---|---|---|
+| KUI-07 | Source 360 overview with synthetic metadata | Persian RTL, light, 1440 × 900 viewport | [Desktop](evidence/source-360-desktop-fa.png) |
+| KUI-07 | Source access revoked, HTTP 403, metadata absent | Persian RTL, light, 1440 × 900 | [Denied](evidence/source-360-revoked-fa.png) |
+| KUI-01 | Mobile modal navigation, closed with Escape in the workflow | Persian RTL, light, 390 × 844 | [Mobile navigation](evidence/workspace-drawer-mobile-fa.png) |
+| KUI-02 | Public sign-in with blank credentials | English LTR, dark, 390 × 844 | [Sign-in](evidence/signin-enterprise-mobile-en-dark.png) |
+
+Reproduce the first three via the authenticated UI audit with `KAVOSH_CAPTURE_UI_AUDIT=1`. Reproduce the final image from the public entry suite with the same environment variable. Use separate output folders to retain both sets. See the [design inventory](../ui-design/MASTER-INDEX.md) for all 20 families and remaining coverage.

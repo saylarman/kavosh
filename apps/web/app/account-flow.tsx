@@ -36,6 +36,7 @@ export function AccountFlow({ invitation = false }: { invitation?: boolean }) {
     try {
       const response = await fetch("/api/v1/" + path, {
         method: "POST",
+        signal: AbortSignal.timeout(20_000),
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
@@ -91,7 +92,11 @@ export function AccountFlow({ invitation = false }: { invitation?: boolean }) {
           ? label("پذیرش دعوت‌نامه", "Accept invitation")
           : label("تأیید یا بازیابی حساب", "Verify or recover your account")}
       </h1>
-      <p role="status">{message}</p>
+      <p role="status">
+        {pending
+          ? label("در حال بررسی درخواست…", "Checking the request…")
+          : message}
+      </p>
       {!done &&
         (invitation && !token ? (
           <p>

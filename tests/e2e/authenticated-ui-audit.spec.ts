@@ -104,10 +104,19 @@ test("authenticated Edge audit captures a populated source and its revoked state
       profile.getByText("Synthetic audit channel", { exact: true }).first(),
     ).toBeVisible();
     if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1") {
+      await expect(page.getByLabel("سازمان فعال")).toBeVisible();
       await page.screenshot({
         fullPage: true,
-        path: testInfo.outputPath("source-authenticated-populated.png"),
+        path: testInfo.outputPath("source-360-desktop-fa.png"),
       });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole("button", { name: "باز کردن منو" }).click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await page.screenshot({
+        path: testInfo.outputPath("workspace-drawer-mobile-fa.png"),
+      });
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1440, height: 900 });
     }
     await db.monitoringSource.update({
       where: { id: source.id },
@@ -128,7 +137,7 @@ test("authenticated Edge audit captures a populated source and its revoked state
     ).toHaveCount(0);
     if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1") {
       await page.screenshot({
-        path: testInfo.outputPath("source-authenticated-revoked.png"),
+        path: testInfo.outputPath("source-360-revoked-fa.png"),
       });
     }
   } finally {

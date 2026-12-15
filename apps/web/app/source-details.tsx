@@ -5,9 +5,18 @@ import { SourceProfile } from "./source-profile";
 import { SourceRecommendations } from "./source-recommendations";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
+import styles from "./source-details.module.css";
+
+const sourceTabs = [
+  ["overview", "نمای کلی"],
+  ["timeline", "تاریخچهٔ مشاهده‌ها"],
+  ["collection", "جمع‌آوری"],
+  ["recommendations", "پیشنهادها"],
+] as const;
 
 type Detail = {
   identifier: string;
+  provider?: string;
   canonicalUrl: string;
   state: string;
   accessState: string;
@@ -60,6 +69,7 @@ export function SourceDetails({
   const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const [tab, setTab] = useState<(typeof sourceTabs)[number][0]>("overview");
   const endpoint =
     "/api/v1/organizations/" +
     encodeURIComponent(organizationId) +
@@ -146,137 +156,248 @@ export function SourceDetails({
     return () => controller.abort();
   }, [organizationId, sourceId]);
   return (
-    <main>
-      <Link href="/review">بازگشت به فضای بررسی</Link>
-      <h1>جزئیات منبع پایش</h1>
+    <main className={styles.workspace}>
+      <header className={styles.header}>
+        <Link href="/review">بازگشت به فضای بررسی</Link>
+        <h1>جزئیات منبع پایش</h1>
+        {!error && detail && (
+          <div className={styles.identity}>
+            {detail.provider && (
+              <span className={styles.tag}>
+                {detail.provider === "TELEGRAM"
+                  ? "تلگرام"
+                  : detail.provider === "INSTAGRAM"
+                    ? "اینستاگرام"
+                    : detail.provider}
+              </span>
+            )}
+            <a
+              className={styles.identifier}
+              href={detail.canonicalUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <bdi>{detail.identifier}</bdi>
+            </a>
+          </div>
+        )}
+      </header>
       {error ? (
         <p role="alert">{error}</p>
       ) : !detail ? (
         <p role="status">در حال دریافت…</p>
       ) : (
         <>
-          <a href={detail.canonicalUrl} target="_blank" rel="noreferrer">
-            <bdi>{detail.identifier}</bdi>
-          </a>
-          <dl>
-            <dt>وضعیت</dt>
-            <dd>{state[detail.state]}</dd>
-            <dt>دامنه</dt>
-            <dd>{state[detail.visibility]}</dd>
-            <dt>اتصال</dt>
-            <dd>
-              <bdi>{detail.connection.label}</bdi> ·{" "}
-              {state[detail.connection.state]}
-            </dd>
-            <dt>دسترسی</dt>
-            <dd>{state[detail.accessState]}</dd>
-            <dt>آخرین بررسی · UTC</dt>
-            <dd>
-              {detail.accessCheckedAt
-                ? time.format(new Date(detail.accessCheckedAt))
-                : "ثبت نشده"}
-            </dd>
-          </dl>
-          {detail.canManage && !visibility && (
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => void editPolicy()}
-            >
-              تغییر دامنهٔ دسترسی
-            </button>
-          )}
-          {detail.canManage && visibility && (
-            <form onSubmit={savePolicy}>
-              <label>
-                دامنهٔ جدید{" "}
-                <select
-                  value={visibility}
-                  onChange={(event) => setVisibility(event.target.value)}
-                >
-                  {["PERSONAL", "TEAM", "ORGANIZATION"].map((item) => (
-                    <option key={item} value={item}>
-                      {state[item]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {visibility === "TEAM" && (
+          <div
+            className={styles.tabs}
+            role="tablist"
+            aria-label="بخش‌های نمایهٔ منبع"
+            dir="rtl"
+          >
+            {sourceTabs.map(([key, label], index) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                id={"source-tab-" + key}
+                aria-controls={"source-panel-" + key}
+                aria-selected={tab === key}
+                tabIndex={tab === key ? 0 : -1}
+                onClick={() => setTab(key)}
+                onKeyDown={(event) => {
+                  let next: number;
+                  switch (event.key) {
+                    case "ArrowLeft":
+                      next = (index + 1) % sourceTabs.length;
+                      break;
+                    case "ArrowRight":
+                      next =
+                        (index + sourceTabs.length - 1) % sourceTabs.length;
+                      break;
+                    case "Home":
+                      next = 0;
+                      break;
+                    case "End":
+                      next = sourceTabs.length - 1;
+                      break;
+                    default:
+                      return;
+                  }
+                  event.preventDefault();
+                  const target = sourceTabs[next][0];
+                  setTab(target);
+                  document.getElementById("source-tab-" + target)?.focus();
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <section
+            className={styles.panel}
+            role="tabpanel"
+            id="source-panel-overview"
+            aria-labelledby="source-tab-overview"
+            hidden={tab !== "overview"}
+            tabIndex={0}
+          >
+            <dl className={styles.metadata}>
+              <div>
+                <dt>وضعیت</dt>
+                <dd>{state[detail.state]}</dd>
+              </div>
+              <div>
+                <dt>دامنه</dt>
+                <dd>{state[detail.visibility]}</dd>
+              </div>
+              <div>
+                <dt>اتصال</dt>
+                <dd>
+                  <bdi>{detail.connection.label}</bdi> ·{" "}
+                  {state[detail.connection.state]}
+                </dd>
+              </div>
+              <div>
+                <dt>دسترسی</dt>
+                <dd>{state[detail.accessState]}</dd>
+              </div>
+              <div>
+                <dt>آخرین بررسی · UTC</dt>
+                <dd>
+                  {detail.accessCheckedAt
+                    ? time.format(new Date(detail.accessCheckedAt))
+                    : "ثبت نشده"}
+                </dd>
+              </div>
+            </dl>
+            {detail.canManage && !visibility && (
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void editPolicy()}
+              >
+                تغییر دامنهٔ دسترسی
+              </button>
+            )}
+            {detail.canManage && visibility && (
+              <form onSubmit={savePolicy}>
                 <label>
-                  تیم منبع{" "}
+                  دامنهٔ جدید{" "}
                   <select
-                    name="team"
-                    required
-                    defaultValue={detail.teamId ?? ""}
+                    value={visibility}
+                    onChange={(event) => setVisibility(event.target.value)}
                   >
-                    <option value="" disabled>
-                      تیم را انتخاب کنید
-                    </option>
-                    {teams.map((team) => (
-                      <option key={team.id} value={team.id}>
-                        {team.name}
+                    {["PERSONAL", "TEAM", "ORGANIZATION"].map((item) => (
+                      <option key={item} value={item}>
+                        {state[item]}
                       </option>
                     ))}
                   </select>
                 </label>
-              )}
-              <button type="submit" disabled={pending}>
-                ذخیرهٔ دامنهٔ دسترسی
-              </button>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => setVisibility("")}
-              >
-                انصراف
-              </button>
-            </form>
-          )}
-          <p role="status">{notice}</p>
-          <SourceProfile
-            key={endpoint}
-            endpoint={endpoint}
-            organizationId={organizationId}
-          />
-          <SourceCollection endpoint={endpoint + "/collection"} />
-          <SourceRecommendations
-            endpoint={endpoint}
-            organizationId={organizationId}
-          />
-          <h2>تاریخچهٔ مشاهده‌ها</h2>
-          {detail.history.length === 0 ? (
-            <p>مشاهدهٔ قابل نمایش وجود ندارد.</p>
-          ) : (
-            <ol>
-              {detail.history.map((item) => (
-                <li key={item.id}>
-                  <time dateTime={item.observedAt}>
-                    {time.format(new Date(item.observedAt))} UTC
-                  </time>
-                  <p dir="auto">{item.version.text}</p>
-                  <p>
-                    بازدید:{" "}
-                    {item.views === null
-                      ? "ناموجود"
-                      : number.format(BigInt(item.views))}{" "}
-                    · تعامل:{" "}
-                    {item.engagement === null
-                      ? "ناموجود"
-                      : number.format(BigInt(item.engagement))}
-                  </p>
-                  {item.version.content.originalUrl && (
-                    <a
-                      href={item.version.content.originalUrl}
-                      target="_blank"
-                      rel="noreferrer"
+                {visibility === "TEAM" && (
+                  <label>
+                    تیم منبع{" "}
+                    <select
+                      name="team"
+                      required
+                      defaultValue={detail.teamId ?? ""}
                     >
-                      پیوند پیام
-                    </a>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
+                      <option value="" disabled>
+                        تیم را انتخاب کنید
+                      </option>
+                      {teams.map((team) => (
+                        <option key={team.id} value={team.id}>
+                          {team.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <button type="submit" disabled={pending}>
+                  ذخیرهٔ دامنهٔ دسترسی
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setVisibility("")}
+                >
+                  انصراف
+                </button>
+              </form>
+            )}
+            <p role="status">{notice}</p>
+            <SourceProfile
+              key={endpoint}
+              endpoint={endpoint}
+              organizationId={organizationId}
+            />
+          </section>
+          <section
+            className={styles.panel}
+            role="tabpanel"
+            id="source-panel-collection"
+            aria-labelledby="source-tab-collection"
+            hidden={tab !== "collection"}
+            tabIndex={0}
+          >
+            <SourceCollection endpoint={endpoint + "/collection"} />
+          </section>
+          <section
+            className={styles.panel}
+            role="tabpanel"
+            id="source-panel-recommendations"
+            aria-labelledby="source-tab-recommendations"
+            hidden={tab !== "recommendations"}
+            tabIndex={0}
+          >
+            <SourceRecommendations
+              endpoint={endpoint}
+              organizationId={organizationId}
+            />
+          </section>
+          <section
+            className={styles.panel}
+            role="tabpanel"
+            id="source-panel-timeline"
+            aria-labelledby="source-tab-timeline"
+            hidden={tab !== "timeline"}
+            tabIndex={0}
+          >
+            <h2>تاریخچهٔ مشاهده‌ها</h2>
+            {detail.history.length === 0 ? (
+              <p>مشاهدهٔ قابل نمایش وجود ندارد.</p>
+            ) : (
+              <ol className={styles.timeline}>
+                {detail.history.map((item) => (
+                  <li key={item.id}>
+                    <time dateTime={item.observedAt}>
+                      {time.format(new Date(item.observedAt))} UTC
+                    </time>
+                    <p dir="auto">{item.version.text}</p>
+                    <p>
+                      بازدید:{" "}
+                      {item.views === null
+                        ? "ناموجود"
+                        : number.format(BigInt(item.views))}{" "}
+                      · تعامل:{" "}
+                      {item.engagement === null
+                        ? "ناموجود"
+                        : number.format(BigInt(item.engagement))}
+                    </p>
+                    {item.version.content.originalUrl && (
+                      <a
+                        href={item.version.content.originalUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        پیوند پیام
+                      </a>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
         </>
       )}
     </main>
