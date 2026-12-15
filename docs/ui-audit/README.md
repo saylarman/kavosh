@@ -130,5 +130,7 @@ The archive evidence workflow uses the optimized build based on `4dde08c`, an au
 | [Analytical archive, English](evidence/topic-evidence-archive-en.png) | KUI-09, `/review`, organization manager, same synthetic observation | English LTR, light, 1280 × 720 |
 | [Recent job center](evidence/job-center-fa.png) | KUI-15, `/management`, organization manager, persisted queued and cancelled synthetic historical jobs | Persian RTL, light, 1280 × 720 |
 | [Server-filtered job center](evidence/job-center-filtered-fa.png) | KUI-15, `/management`, follow-up to `7f5b19c`, organization manager, persisted jobs with an applied type filter and card layout | Persian RTL, light, 1280 × 720 |
+| [Selected-volume budgets](evidence/historical-replay-volume-fa.png) | KUI-08/KUI-15, `/management`, follow-up to `98822f1`, manager persists per-job and organization volume limits | Persian RTL, light, 1280 × 720 |
+| [Automatic analysis activity](evidence/automatic-analysis-activity-fa.png) | KUI-12, `/intelligence/[organizationId]`, follow-up to `98822f1`, actor-private queued analysis and real status totals | Persian RTL, light, 1280 × 720 |
 
 Use the authenticated PGlite Edge harness with `KAVOSH_CAPTURE_UI_EVIDENCE=1` and `--grep 'binds a Persian topic'`. The archive, intelligence, job and notification families remain partial. Evidence for the eight viewport widths in the earlier dashboard audit applies to that dashboard. Cross-route assistive technology and contrast acceptance remain open.

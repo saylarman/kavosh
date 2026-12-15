@@ -39,7 +39,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-01-006 — Controlled six-kind Job Center projects authorized domain records, reuses cancel and retry, and verifies stable filtering, cursors and independent source and connection revocation.
 - KAV-03-007 — Controlled accounts verify one-time synthetic mail links, reset and replay denial, and updated-password sign-in in authenticated Edge.
 - KAV-10-005 — Controlled topic ranking verifies actual zero, missing metrics, duplicate observations, immutable saved totals and Persian presentation.
-- KAV-07-003 — Controlled versioned historical replay verifies lease recovery, revoked source and connection fences, cancellation and atomic publication.
+- KAV-07-003 — Controlled versioned historical replay verifies lease recovery, source and connection revocation, cancellation, atomic publication and concurrent selected-volume reservation.
 - KAV-07-005 — Controlled topic management and distinct topic statistics use current authorization; the Persian browser scenario exercises the persisted rule and topic workflow.
 - KAV-07-006 — Controlled personal and organization matching consumes existing observations and creates no collection runs or observations.
 - KAV-07-001 — Organization-shared rule versions, authorized source binding, member projections and replay-safe matching in isolated integration.
@@ -54,7 +54,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-09-002 — Controlled archive tests cover exact observation and canonical whole-term filters, filter-bound pagination, and current topic, rule, team, source and connection access.
 - KAV-10-004 — Isolated ranking API verifies ACL, weighted score explanations, policy version publication and request overrides.
 - KAV-10-006 — Persisted evaluations retain score explanations and disappear on evidence revocation. Trend periods and canonical ranked-term scopes open the current-authorized archive.
-- KAV-10-001 — Controlled observation-to-analysis flow executes an opted-in deterministic run and a selected-source Claude run with deduplication and budget settlement.
+- KAV-10-001 — Controlled observation-to-analysis flows verify deterministic and selected-source Claude execution, budget settlement and actor-private activity after separate source and connection revocation.
 - KAV-11-004 — Persisted case transitions and within-column ordering in the authenticated Persian board.
 - KAV-11-005 — Case and observation access plus protected evidence grants in isolated integration.
 - KAV-12-004 — Saved workload configuration and authorized preview in isolated integration and Edge.

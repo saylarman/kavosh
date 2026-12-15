@@ -28,7 +28,8 @@ type TermSuggestion = {
   applied: boolean;
 };
 
-type TargetRule = { id: string; name: string; currentVersion: number };
+type TermTarget = { id: string; name: string; version: number };
+type TargetKind = "rule" | "topic";
 
 type TermSuggestions = {
   truncated?: boolean;
@@ -70,6 +71,13 @@ const copy = {
     applyRule: "قاعدهٔ شخصی فعال",
     applySubmit: "ثبت نسخهٔ جدید قاعده",
     applyBasis: "این عبارت به شرط‌های لازم قاعده افزوده می‌شود.",
+    addToTopic: "افزودن عبارت به موضوع",
+    applyTopic: "موضوع شخصی فعال",
+    createTopicRule: "ساخت قاعدهٔ شخصی برای موضوع",
+    topicRuleBasis:
+      "برای این عبارت، قاعدهٔ شخصی تازه‌ای در موضوع انتخاب‌شده ساخته می‌شود. قاعده می‌تواند محتوای مجاز شما را در منابع مختلف تطبیق دهد.",
+    newRuleName: "نام قاعدهٔ جدید",
+    noTopics: "موضوع شخصی فعالی برای انتخاب وجود ندارد.",
     applied: "در قاعده اعمال شد",
     noRules: "قاعدهٔ شخصی فعال و مجازی یافت نشد.",
     applyFailed: "قاعده به‌روز نشد. پیشنهاد و قاعده را دوباره بررسی کنید.",
@@ -115,6 +123,13 @@ const copy = {
     applySubmit: "Save new rule version",
     applyBasis:
       "This term will become a required condition in the selected rule.",
+    addToTopic: "Add this term to a topic",
+    applyTopic: "Active personal topic",
+    createTopicRule: "Create personal topic rule",
+    topicRuleBasis:
+      "This creates a personal rule in the selected topic. The rule can match content you can access across sources.",
+    newRuleName: "New rule name",
+    noTopics: "No active personal topics are available.",
     applied: "Applied to a rule",
     noRules: "No active personal rules are available.",
     applyFailed:
@@ -195,9 +210,11 @@ export function SourceRecommendations({
   const [terms, setTerms] = useState<TermSuggestions>();
   const [target, setTarget] = useState<{
     termId: string;
-    rules: TargetRule[];
+    kind: TargetKind;
+    options: TermTarget[];
   }>();
-  const [targetRule, setTargetRule] = useState("");
+  const [targetId, setTargetId] = useState("");
+  const [ruleName, setRuleName] = useState("");
   const [applyError, setApplyError] = useState(false);
   const [termEvents, setTermEvents] = useState<{
     id: string;
@@ -239,23 +256,35 @@ export function SourceRecommendations({
     }
   }
 
-  async function pickRule(termId: string) {
+  async function pickTarget(termId: string, kind: TargetKind) {
     setTarget(undefined);
-    setTargetRule("");
+    setTargetId("");
+    setRuleName("");
     setApplyError(false);
     setSaving(true);
     try {
-      const response = await fetch(endpoint + "/recommendations/terms/rules", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-      });
+      const response = await fetch(
+        endpoint +
+          "/recommendations/terms/" +
+          (kind === "topic" ? "topics" : "rules"),
+        {
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
       if ([401, 403, 404].includes(response.status)) {
         await loadTerms(true);
         return;
       }
       if (!response.ok) throw new Error();
-      const rules: TargetRule[] = await response.json();
-      setTarget({ termId, rules });
+      const rows: (TermTarget & { currentVersion?: number })[] =
+        await response.json();
+      const options = rows.map(({ id, name, version, currentVersion }) => ({
+        id,
+        name,
+        version: currentVersion ?? version,
+      }));
+      setTarget({ termId, kind, options });
     } catch {
       setApplyError(true);
     } finally {
@@ -264,19 +293,28 @@ export function SourceRecommendations({
   }
 
   async function applyTerm(term: TermSuggestion) {
-    const rule = target?.rules.find(({ id }) => id === targetRule);
-    if (!rule) return;
+    const option = target?.options.find(({ id }) => id === targetId);
+    if (!target || !option) return;
+    const topic = target.kind === "topic";
     setSaving(true);
     setApplyError(false);
     try {
       const response = await fetch(
-        endpoint + "/recommendations/terms/" + term.id + "/accept",
+        endpoint +
+          "/recommendations/terms/" +
+          term.id +
+          (topic ? "/accept-topic" : "/accept"),
         {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            ruleId: rule.id,
-            ruleVersion: rule.currentVersion,
+            ...(topic
+              ? {
+                  topicId: option.id,
+                  topicVersion: option.version,
+                  ruleName: ruleName.trim(),
+                }
+              : { ruleId: option.id, ruleVersion: option.version }),
             revision: term.revision,
           }),
           signal: AbortSignal.timeout(15_000),
@@ -607,9 +645,18 @@ export function SourceRecommendations({
                       <button
                         type="button"
                         disabled={saving}
-                        onClick={() => void pickRule(term.id)}
+                        onClick={() => void pickTarget(term.id, "rule")}
                       >
                         {words.apply}
+                      </button>
+                    )}
+                    {term.decision !== "DISMISSED" && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void pickTarget(term.id, "topic")}
+                      >
+                        {words.addToTopic}
                       </button>
                     )}
                     {term.decision !== "USEFUL" && (
@@ -645,38 +692,71 @@ export function SourceRecommendations({
                   !term.applied &&
                   !term.expired &&
                   term.decision !== "DISMISSED" &&
-                  (target.rules.length ? (
+                  (target.options.length ? (
                     <form
                       onSubmit={(event) => {
                         event.preventDefault();
                         void applyTerm(term);
                       }}
                     >
-                      <p>{words.applyBasis}</p>
+                      <p>
+                        {target.kind === "topic"
+                          ? words.topicRuleBasis
+                          : words.applyBasis}
+                      </p>
                       <label>
-                        {words.applyRule}
+                        {target.kind === "topic"
+                          ? words.applyTopic
+                          : words.applyRule}
                         <select
                           required
                           disabled={saving}
-                          value={targetRule}
-                          onChange={(event) =>
-                            setTargetRule(event.target.value)
-                          }
+                          value={targetId}
+                          onChange={(event) => setTargetId(event.target.value)}
                         >
-                          <option value="">{words.applyRule}</option>
-                          {target.rules.map((rule) => (
-                            <option key={rule.id} value={rule.id}>
-                              {rule.name}
+                          <option value="">
+                            {target.kind === "topic"
+                              ? words.applyTopic
+                              : words.applyRule}
+                          </option>
+                          {target.options.map((option) => (
+                            <option key={option.id} value={option.id}>
+                              {option.name}
                             </option>
                           ))}
                         </select>
                       </label>
-                      <button type="submit" disabled={!targetRule || saving}>
-                        {words.applySubmit}
+                      {target.kind === "topic" && (
+                        <label>
+                          {words.newRuleName}
+                          <input
+                            maxLength={100}
+                            required
+                            disabled={saving}
+                            value={ruleName}
+                            onChange={(event) =>
+                              setRuleName(event.target.value)
+                            }
+                          />
+                        </label>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={
+                          !targetId ||
+                          saving ||
+                          (target.kind === "topic" && !ruleName.trim())
+                        }
+                      >
+                        {target.kind === "topic"
+                          ? words.createTopicRule
+                          : words.applySubmit}
                       </button>
                     </form>
                   ) : (
-                    <p role="status">{words.noRules}</p>
+                    <p role="status">
+                      {target.kind === "topic" ? words.noTopics : words.noRules}
+                    </p>
                   ))}
               </li>
             ))}

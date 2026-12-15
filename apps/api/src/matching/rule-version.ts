@@ -4,8 +4,13 @@ import {
   ForbiddenException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
+import { organizationMembership } from "../identity/organizations";
 import { matchContent, parseRule } from "./rules";
-import { editableMatchingRule } from "./scope";
+import {
+  editableMatchingRule,
+  eligibleMatchingSource,
+  teamRulePublisher,
+} from "./scope";
 
 export const matchingRuleView = {
   id: true,
@@ -28,6 +33,121 @@ export function validatedRuleDefinition(input: unknown): Prisma.InputJsonValue {
       throw new BadRequestException("Invalid matching rule");
     throw error;
   }
+}
+
+type RuleActor = {
+  organizationId: string;
+  userId: string;
+  correlationId: string;
+};
+
+export async function createMatchingRule(
+  tx: Prisma.TransactionClient,
+  context: RuleActor,
+  input: {
+    name: string;
+    definition: Prisma.InputJsonValue;
+    visibility?: "PERSONAL" | "ORGANIZATION" | "TEAM";
+    sourceId?: string;
+    teamId?: string;
+    topicId?: string;
+  },
+) {
+  const { organizationId, userId, correlationId } = context;
+  if (
+    !(await tx.membership.findFirst({
+      where: {
+        organizationId,
+        userId,
+        user: { disabledAt: null, verifiedAt: { not: null } },
+      },
+      select: { userId: true },
+    }))
+  )
+    throw new ForbiddenException();
+  const visibility = input.visibility ?? "PERSONAL";
+  if (
+    (visibility !== "PERSONAL") !== Boolean(input.sourceId) ||
+    (visibility === "TEAM") !== Boolean(input.teamId)
+  )
+    throw new BadRequestException(
+      "The selected visibility requires a matching source and team scope",
+    );
+  if (visibility !== "PERSONAL") {
+    const [publisher, source] = await Promise.all([
+      visibility === "TEAM"
+        ? tx.team.findFirst({
+            where: {
+              organizationId,
+              id: input.teamId,
+              ...teamRulePublisher(userId),
+            },
+            select: { id: true },
+          })
+        : tx.membership.findFirst({
+            where: {
+              organizationId,
+              ...organizationMembership(userId, "workspace.manage"),
+            },
+            select: { userId: true },
+          }),
+      tx.monitoringSource.findFirst({
+        where: {
+          ...eligibleMatchingSource(organizationId, userId),
+          id: input.sourceId,
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!publisher || !source) throw new ForbiddenException();
+  }
+  if (
+    input.topicId &&
+    !(await tx.matchingTopic.findFirst({
+      where: {
+        organizationId,
+        id: input.topicId,
+        visibility,
+        status: "ACTIVE",
+        ...(visibility === "PERSONAL" ? { ownerId: userId } : {}),
+        ...(visibility === "TEAM" ? { teamId: input.teamId } : {}),
+      },
+      select: { id: true },
+    }))
+  )
+    throw new ForbiddenException();
+  const rule = await tx.matchingRule.create({
+    data: {
+      organizationId,
+      ownerId: userId,
+      name: input.name.trim(),
+      visibility,
+      sourceId: input.sourceId ?? null,
+      teamId: input.teamId ?? null,
+      topicId: input.topicId ?? null,
+    },
+    select: matchingRuleView,
+  });
+  await tx.matchingRuleVersion.create({
+    data: {
+      organizationId,
+      ruleId: rule.id,
+      version: 1,
+      definition: input.definition,
+      topicId: rule.topicId,
+    },
+  });
+  await tx.auditEvent.create({
+    data: {
+      organizationId,
+      actorId: userId,
+      action: "matching.rule_created",
+      objectType: "matchingRule",
+      objectId: rule.id,
+      correlationId,
+    },
+  });
+  return rule;
 }
 
 export async function versionMatchingRule(

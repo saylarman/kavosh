@@ -49,6 +49,14 @@ async function lockAdmission(
   `;
 }
 
+const configuredQuotaFields = {
+  activeLimit: true,
+  runningLimit: true,
+  configVersion: true,
+  selectedPerJobLimit: true,
+  selectedActiveLimit: true,
+} as const;
+
 export async function historicalMatchingQuota(
   tx: Prisma.TransactionClient,
   organizationId: string,
@@ -56,7 +64,7 @@ export async function historicalMatchingQuota(
 ) {
   const config = await tx.historicalMatchingAdmission.findUnique({
     where: { organizationId },
-    select: { activeLimit: true, runningLimit: true, configVersion: true },
+    select: configuredQuotaFields,
   });
   const activeLimit =
     config?.activeLimit ??
@@ -66,34 +74,110 @@ export async function historicalMatchingQuota(
     config?.runningLimit ??
       configuredLimit(process.env.KAVOSH_HISTORICAL_RUNNING_LIMIT, 2, 100),
   );
-  const active = await tx.historicalMatchingJob.count({
-    where: { organizationId, status: { in: ["QUEUED", "RUNNING"] } },
-  });
-  const running = await tx.historicalMatchingJob.count({
-    where: { organizationId, status: "RUNNING", leaseUntil: { gt: now } },
-  });
+  const [usage] = await tx.$queryRaw<
+    {
+      active: number;
+      running: number;
+      selectedReserved: bigint;
+    }[]
+  >`
+    SELECT count(*)::int AS active,
+      count(*) FILTER (WHERE "status" = 'RUNNING' AND "leaseUntil" > ${now})::int AS running,
+      COALESCE(sum(COALESCE("selectedCount", cardinality("observationIds"))), 0) AS "selectedReserved"
+    FROM "HistoricalMatchingJob"
+    WHERE "organizationId" = ${organizationId}::uuid AND "status" IN ('QUEUED', 'RUNNING')
+  `;
   return {
-    active,
-    running,
+    active: usage.active,
+    running: usage.running,
     activeLimit,
     runningLimit,
+    selectedPerJobLimit: config?.selectedPerJobLimit ?? observationLimit,
+    selectedActiveLimit:
+      config?.selectedActiveLimit ?? activeLimit * observationLimit,
+    selectedReserved: Number(usage.selectedReserved),
     version: config?.configVersion ?? 0,
   };
+}
+
+export async function historicalSelectionHistory(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  now = new Date(),
+) {
+  const today = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const from = new Date(today - 29 * day);
+  const rows = await tx.$queryRaw<
+    {
+      date: string;
+      jobs: number;
+      selected: bigint;
+      processed: bigint;
+      reserved: bigint;
+    }[]
+  >`
+    SELECT to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS date,
+      count(*)::int AS jobs,
+      sum(COALESCE("selectedCount", cardinality("observationIds"))) AS selected,
+      sum(COALESCE("evaluated", "processed")) AS processed,
+      COALESCE(sum(COALESCE("selectedCount", cardinality("observationIds")))
+        FILTER (WHERE "status" IN ('QUEUED', 'RUNNING')), 0) AS reserved
+    FROM "HistoricalMatchingJob"
+    WHERE "organizationId" = ${organizationId}::uuid AND "createdAt" >= ${from} AND "createdAt" <= ${now}
+    GROUP BY 1
+    ORDER BY 1 DESC
+  `;
+  return rows.map(({ date, jobs, selected, processed, reserved }) => ({
+    date,
+    jobs,
+    selected: Number(selected),
+    processed: Number(processed),
+    reserved: Number(reserved),
+  }));
 }
 
 export async function updateHistoricalMatchingQuota(
   tx: Prisma.TransactionClient,
   organizationId: string,
-  input: { expectedVersion: number; activeLimit: number; runningLimit: number },
+  input: {
+    expectedVersion: number;
+    activeLimit: number;
+    runningLimit: number;
+    selectedPerJobLimit?: number;
+    selectedActiveLimit?: number;
+  },
 ) {
   if (input.runningLimit > input.activeLimit)
     throw new BadRequestException("Running limit cannot exceed active limit");
   await lockAdmission(tx, organizationId);
+  const existing = await tx.historicalMatchingAdmission.findUniqueOrThrow({
+    where: { organizationId },
+    select: configuredQuotaFields,
+  });
+  if (existing.configVersion !== input.expectedVersion)
+    throw new ConflictException("Historical matching quota changed");
+  const selectedPerJobLimit =
+    input.selectedPerJobLimit ?? existing.selectedPerJobLimit;
+  const selectedActiveLimit =
+    input.selectedActiveLimit ?? existing.selectedActiveLimit;
+  if (
+    (selectedPerJobLimit ?? observationLimit) >
+    (selectedActiveLimit ?? input.activeLimit * observationLimit)
+  )
+    throw new BadRequestException(
+      "Per-job observation limit cannot exceed budget",
+    );
   const changed = await tx.historicalMatchingAdmission.updateMany({
     where: { organizationId, configVersion: input.expectedVersion },
     data: {
       activeLimit: input.activeLimit,
       runningLimit: input.runningLimit,
+      selectedPerJobLimit,
+      selectedActiveLimit,
       configVersion: { increment: 1 },
     },
   });
@@ -216,6 +300,7 @@ export async function enqueueHistoricalMatchingJob(
   if (!rule?.sourceId) throw new ForbiddenException();
   if (rule.currentVersion !== expectedVersion)
     throw new ConflictException("The rule changed. Reload before evaluating.");
+  await lockAdmission(tx, organizationId);
   const existing = await tx.historicalMatchingJob.findUnique({
     where: { organizationId_actorId_key: { organizationId, actorId, key } },
     select: historicalMatchingJobView,
@@ -232,7 +317,6 @@ export async function enqueueHistoricalMatchingJob(
     return existing;
   }
 
-  await lockAdmission(tx, organizationId);
   const active = { organizationId, status: { in: ["QUEUED", "RUNNING"] } };
   const pending = await tx.historicalMatchingJob.count({
     where: { ...active, actorId },
@@ -255,13 +339,20 @@ export async function enqueueHistoricalMatchingJob(
     },
     select: { id: true },
     orderBy: [{ observedAt: "asc" }, { id: "asc" }],
-    take: observationLimit + 1,
+    take: quota.selectedPerJobLimit + 1,
   });
+  if (observations.length > quota.selectedPerJobLimit)
+    throw new PayloadTooLargeException(
+      `Choose a historical window with at most ${quota.selectedPerJobLimit} observations`,
+    );
   if (retry && observations.length !== retry.observationIds.length)
     throw new ConflictException("The original observations changed");
-  if (observations.length > observationLimit)
-    throw new PayloadTooLargeException(
-      `Choose a historical window with at most ${observationLimit} observations`,
+  if (
+    observations.length &&
+    quota.selectedReserved + observations.length > quota.selectedActiveLimit
+  )
+    throw new ConflictException(
+      "The organization's active observation budget is full",
     );
 
   const job = await tx.historicalMatchingJob.create({

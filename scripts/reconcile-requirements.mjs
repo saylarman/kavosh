@@ -51,7 +51,7 @@ const integrationEvidence = {
   "KAV-10-005":
     "Controlled topic ranking verifies actual zero, missing metrics, duplicate observations, immutable saved totals and Persian presentation",
   "KAV-07-003":
-    "Controlled versioned historical replay verifies lease recovery, revoked source and connection fences, cancellation and atomic publication",
+    "Controlled versioned historical replay verifies lease recovery, source and connection revocation, cancellation, atomic publication and concurrent selected-volume reservation",
   "KAV-07-005":
     "Controlled topic management and distinct topic statistics use current authorization; the Persian browser scenario exercises the persisted rule and topic workflow",
   "KAV-07-006":
@@ -81,7 +81,7 @@ const integrationEvidence = {
   "KAV-10-006":
     "Persisted evaluations retain score explanations and disappear on evidence revocation. Trend periods and canonical ranked-term scopes open the current-authorized archive",
   "KAV-10-001":
-    "Controlled observation-to-analysis flow executes an opted-in deterministic run and a selected-source Claude run with deduplication and budget settlement",
+    "Controlled observation-to-analysis flows verify deterministic and selected-source Claude execution, budget settlement and actor-private activity after separate source and connection revocation",
   "KAV-11-004":
     "Persisted case transitions and within-column ordering in the authenticated Persian board",
   "KAV-11-005":

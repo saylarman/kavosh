@@ -1869,11 +1869,17 @@ test(
         );
         const quotaChanged = await request(manager, quotaPath, "PATCH", config);
         assert.equal(quotaChanged.status, 200);
-        assert.deepEqual(await quotaChanged.json(), {
+        const { history: quotaHistory, ...quotaSettings } =
+          await quotaChanged.json();
+        assert.ok(Array.isArray(quotaHistory));
+        assert.deepEqual(quotaSettings, {
           active: 0,
           running: 0,
           activeLimit: 2,
           runningLimit: 1,
+          selectedPerJobLimit: 5000,
+          selectedActiveLimit: 10000,
+          selectedReserved: 0,
           version: 1,
         });
         assert.equal(
@@ -2110,6 +2116,181 @@ test(
             "SUCCEEDED",
           );
         }
+        const currentQuota = async () =>
+          (await request(manager, quotaPath)).json();
+        const volume = {
+          expectedVersion: 1,
+          activeLimit: 2,
+          runningLimit: 1,
+          selectedPerJobLimit: 2050,
+          selectedActiveLimit: 2051,
+        };
+        assert.equal(
+          (
+            await request(manager, quotaPath, "PATCH", {
+              ...volume,
+              selectedActiveLimit: 2049,
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (await request(manager, quotaPath, "PATCH", volume)).status,
+          200,
+        );
+        assert.equal(
+          (
+            await request(manager, path, "POST", {
+              ...input,
+              key: randomUUID(),
+            })
+          ).status,
+          413,
+        );
+        assert.equal((await currentQuota()).selectedReserved, 0);
+        assert.equal(
+          (
+            await request(manager, quotaPath, "PATCH", {
+              ...volume,
+              expectedVersion: 2,
+              selectedPerJobLimit: 2051,
+            })
+          ).status,
+          200,
+        );
+        const today = new Date().toISOString().slice(0, 10);
+        const historyBefore = (await currentQuota()).history.find(
+          ({ date }) => date === today,
+        );
+        const volumeInputs = Array.from({ length: 2 }, () => ({
+          ...input,
+          key: randomUUID(),
+        }));
+        const volumeContenders = await Promise.all(
+          volumeInputs.map((item) => request(manager, path, "POST", item)),
+        );
+        assert.deepEqual(
+          volumeContenders.map(({ status }) => status).sort(),
+          [201, 409],
+        );
+        const winner = volumeContenders.findIndex(
+          ({ status }) => status === 201,
+        );
+        const reserved = await volumeContenders[winner].json();
+        assert.equal(reserved.selectedCount, 2051);
+        const duplicate = await request(
+          manager,
+          path,
+          "POST",
+          volumeInputs[winner],
+        );
+        assert.equal(duplicate.status, 201);
+        assert.equal((await duplicate.json()).id, reserved.id);
+        await runHistoricalMatchingJob(db, reserved.id, 0);
+        const quotaWithSegment = await currentQuota();
+        assert.equal(quotaWithSegment.selectedReserved, 2051);
+        assert.equal(quotaWithSegment.active, 1);
+        assert.equal(quotaWithSegment.running, 0);
+        const historyWithSegment = quotaWithSegment.history.find(
+          ({ date }) => date === today,
+        );
+        assert.deepEqual(historyWithSegment, {
+          date: today,
+          jobs: historyBefore.jobs + 1,
+          selected: historyBefore.selected + 2051,
+          processed: historyBefore.processed + 100,
+          reserved: 2051,
+        });
+        assert.equal(
+          (
+            await request(
+              manager,
+              path + "/" + reserved.id + "/cancel",
+              "POST",
+              {},
+            )
+          ).status,
+          201,
+        );
+        assert.equal((await currentQuota()).selectedReserved, 0);
+        const requeued = await request(
+          manager,
+          path + "/" + reserved.id + "/retry",
+          "POST",
+          {
+            key: randomUUID(),
+          },
+        );
+        assert.equal(requeued.status, 201);
+        const retryVolume = await requeued.json();
+        assert.equal((await currentQuota()).selectedReserved, 2051);
+        await db.historicalMatchingJob.update({
+          where: { id: retryVolume.id },
+          data: {
+            status: "RUNNING",
+            attempts: 4,
+            leaseToken: randomUUID(),
+            leaseUntil: new Date(Date.now() - 1000),
+          },
+        });
+        assert.equal((await currentQuota()).selectedReserved, 2051);
+        await dispatchHistoricalMatchingJobs(db, async () => {});
+        assert.equal((await currentQuota()).selectedReserved, 0);
+        assert.equal(
+          (
+            await db.historicalMatchingJob.findUniqueOrThrow({
+              where: { id: retryVolume.id },
+            })
+          ).failureCode,
+          "LEASE_EXHAUSTED",
+        );
+        const legacyIds = (
+          await db.contentObservation.findMany({
+            where: {
+              organizationId: org.id,
+              version: { content: { sourceId: target.id } },
+            },
+            select: { id: true },
+            take: 3,
+          })
+        ).map(({ id }) => id);
+        assert.equal(legacyIds.length, 3);
+        const legacyReservation = await db.historicalMatchingJob.create({
+          data: {
+            organizationId: org.id,
+            actorId: manager.id,
+            sourceId: target.id,
+            ruleId: rule.id,
+            version: rule.currentVersion,
+            from: new Date("2025-01-01T00:00:00Z"),
+            through: new Date("2025-01-01T00:00:00Z"),
+            key: randomUUID(),
+            correlationId: randomUUID(),
+            observationIds: legacyIds,
+          },
+        });
+        assert.equal((await currentQuota()).selectedReserved, 3);
+        assert.equal(
+          (
+            await request(manager, path, "POST", {
+              ...input,
+              key: randomUUID(),
+            })
+          ).status,
+          409,
+        );
+        assert.equal(
+          (
+            await request(
+              manager,
+              path + "/" + legacyReservation.id + "/cancel",
+              "POST",
+              {},
+            )
+          ).status,
+          201,
+        );
+        assert.equal((await currentQuota()).selectedReserved, 0);
         const stale = await (
           await request(manager, path, "POST", { ...input, key: randomUUID() })
         ).json();
@@ -2130,6 +2311,7 @@ test(
           await db.collectionRun.count({ where: { organizationId: org.id } }),
           0,
         );
+        assert.equal((await currentQuota()).selectedReserved, 0);
       },
     );
   },

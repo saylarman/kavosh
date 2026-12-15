@@ -379,6 +379,7 @@ model TermRecommendationAcceptance {
   organizationId String @db.Uuid
   ruleId String @db.Uuid
   ruleVersion Int
+  action String @default("REQUIRE_IN_RULE")
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   recommendation TermRecommendation @relation(fields: [organizationId, recommendationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "TermAcceptance_recommendation_fkey")
   version MatchingRuleVersion @relation(fields: [organizationId, ruleId, ruleVersion], references: [organizationId, ruleId, version], onDelete: Cascade, onUpdate: NoAction, map: "TermAcceptance_version_fkey")
@@ -565,6 +566,7 @@ model HistoricalMatchingJob {
   @@unique([organizationId, actorId, key], map: "HistoricalMatchingJob_request_key")
   @@unique([organizationId, id], map: "HistoricalMatchingJob_tenant_id_key")
   @@index([organizationId, status], map: "HistoricalMatchingJob_tenant_status_idx")
+  @@index([organizationId, createdAt], map: "HistoricalMatchingJob_tenant_admitted_at_idx")
   @@index([status, availableAt, leaseUntil], map: "HistoricalMatchingJob_dispatch_idx")
   @@index([organizationId, actorId, ruleId, createdAt, id], map: "HistoricalMatchingJob_history_idx")
 }
@@ -586,6 +588,8 @@ model HistoricalMatchingAdmission {
   configVersion Int @default(0)
   activeLimit Int?
   runningLimit Int?
+  selectedPerJobLimit Int?
+  selectedActiveLimit Int?
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 }
 

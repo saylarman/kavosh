@@ -2978,6 +2978,162 @@ test(
                   data: { topicId: targetTopic.id },
                 });
               }
+              const additionalPost = await db.collectedContent.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  sourceId: candidate.id,
+                  externalId: "related-topic-acceptance-post",
+                  firstObservedAt: new Date(),
+                },
+              });
+              const additionalVersion = await db.contentVersion.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  contentId: additionalPost.id,
+                  digest: "related-topic-acceptance",
+                  text: "Evidence #monitoring",
+                  normalizedText: "evidence #monitoring",
+                },
+              });
+              const additionalEvidence = await db.contentObservation.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  contentId: additionalPost.id,
+                  versionId: additionalVersion.id,
+                  observationKey: "related-topic-acceptance",
+                  observedAt: new Date(),
+                },
+              });
+              await db.observationMatch.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  observationId: additionalEvidence.id,
+                  ruleId: matched.ruleId,
+                  version: matched.version,
+                  spans: [],
+                },
+              });
+              const eligibleTopicResponse = await request(
+                1,
+                termsPath + "/topics",
+              );
+              assert.equal(eligibleTopicResponse.status, 200);
+              assert.equal(
+                (await eligibleTopicResponse.json()).some(
+                  ({ id }) => id === targetTopic.id,
+                ),
+                true,
+              );
+              const foreignTopic = await db.matchingTopic.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  ownerId: users[0].id,
+                  name: "Synthetic other actor topic",
+                  visibility: "PERSONAL",
+                },
+              });
+              const nextTerms = await (
+                await request(1, termsPath, "POST", {})
+              ).json();
+              const topicTerm = nextTerms.suggestions.find(
+                ({ value }) => value === "#monitoring",
+              );
+              assert.ok(topicTerm);
+              assert.equal(topicTerm.distinctPosts, 3);
+              const topicPath =
+                termsPath + "/" + topicTerm.id + "/accept-topic";
+              const acceptTopic = (topicId, topicVersion, actor = 1) =>
+                request(actor, topicPath, "POST", {
+                  topicId,
+                  topicVersion,
+                  ruleName: "Synthetic topic acceptance rule",
+                  revision: topicTerm.revision,
+                });
+              assert.equal((await acceptTopic(foreignTopic.id, 1)).status, 403);
+              assert.equal(
+                (await acceptTopic(targetTopic.id, 1, 0)).status,
+                404,
+              );
+              assert.equal((await acceptTopic(targetTopic.id, 2)).status, 409);
+              const topicAttempts = await Promise.all([
+                acceptTopic(targetTopic.id, 1),
+                acceptTopic(targetTopic.id, 1),
+              ]);
+              assert.ok(
+                topicAttempts.every(({ status }) =>
+                  [201, 409].includes(status),
+                ),
+              );
+              const acceptedTopicResponse = topicAttempts.find(
+                ({ status }) => status === 201,
+              );
+              assert.ok(acceptedTopicResponse);
+              const acceptedTopic = await acceptedTopicResponse.json();
+              assert.equal(acceptedTopic.ruleVersion, 1);
+              assert.deepEqual(
+                await (await acceptTopic(targetTopic.id, 1)).json(),
+                acceptedTopic,
+              );
+              assert.equal((await accept(topicTerm, 3, 0)).status, 409);
+              const topicRuleHistory = await request(
+                1,
+                "/saved-rules/" + acceptedTopic.ruleId + "/versions",
+              );
+              const topicRule = await topicRuleHistory.json();
+              assert.equal(topicRule.topicId, targetTopic.id);
+              assert.deepEqual(
+                topicRule.versions.map(({ topicId, definition }) => [
+                  topicId,
+                  definition,
+                ]),
+                [
+                  [
+                    targetTopic.id,
+                    { kind: "term", value: "#monitoring", hashtag: true },
+                  ],
+                ],
+              );
+              assert.equal(
+                await db.auditEvent.count({
+                  where: {
+                    organizationId: anchor.organizationId,
+                    action: "recommendations.term_accepted",
+                    objectId: topicTerm.id,
+                  },
+                }),
+                1,
+              );
+              assert.equal(
+                await db.auditEvent.count({
+                  where: {
+                    organizationId: anchor.organizationId,
+                    action: "matching.rule_created",
+                    objectId: acceptedTopic.ruleId,
+                  },
+                }),
+                1,
+              );
+              await db.matchingTopic.update({
+                where: { id: targetTopic.id },
+                data: { status: "ARCHIVED" },
+              });
+              try {
+                assert.equal(
+                  (await acceptTopic(targetTopic.id, 1)).status,
+                  404,
+                );
+                assert.equal(
+                  (
+                    await (await request(1, historyPath)).json()
+                  ).suggestions.some(({ id }) => id === topicTerm.id),
+                  false,
+                );
+              } finally {
+                await db.matchingTopic.update({
+                  where: { id: targetTopic.id },
+                  data: { status: "ACTIVE" },
+                });
+              }
               const connection = await db.socialConnection.findUniqueOrThrow({
                 where: { id: candidate.connectionId },
               });
@@ -2989,6 +3145,10 @@ test(
                 assert.equal((await request(1, historyPath)).status, 403);
                 assert.equal((await update("CLEAR", 2)).status, 403);
                 assert.equal((await accept(secondTerm, 1, 0)).status, 403);
+                assert.equal(
+                  (await acceptTopic(targetTopic.id, 1)).status,
+                  403,
+                );
                 assert.equal(
                   (await request(1, termPath + "/events")).status,
                   403,
@@ -3066,6 +3226,7 @@ test(
               assert.equal((await request(1, historyPath)).status, 403);
               assert.equal((await update("CLEAR", 2)).status, 403);
               assert.equal((await accept(secondTerm, 1, 0)).status, 403);
+              assert.equal((await acceptTopic(targetTopic.id, 1)).status, 403);
               assert.deepEqual(
                 (await (await request(1, path)).json()).suggestions,
                 [],

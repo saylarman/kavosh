@@ -229,9 +229,9 @@ test("a report recipient consents privately and observes schedule-owner revocati
   }
 });
 
-test("a reviewer applies a saved keyword to an immutable personal rule", async ({
+test("a reviewer applies saved terms and inspects scoped automatic analysis", async ({
   page,
-}) => {
+}, testInfo) => {
   const db = new PrismaClient({
     adapter: new PrismaPg({
       connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
@@ -273,6 +273,12 @@ test("a reviewer applies a saved keyword to an immutable personal rule", async (
     });
     expect(ruleResponse.ok()).toBe(true);
     const rule = await ruleResponse.json();
+    const topicResponse = await page.request.post(editorPath + "/topics", {
+      headers: { origin: new URL(page.url()).origin },
+      data: { name: "Synthetic personal topic", visibility: "PERSONAL" },
+    });
+    expect(topicResponse.ok()).toBe(true);
+    const topic = await topicResponse.json();
     const now = new Date();
     for (const index of [1, 2]) {
       const content = await db.collectedContent.create({
@@ -288,8 +294,8 @@ test("a reviewer applies a saved keyword to an immutable personal rule", async (
           organizationId,
           contentId: content.id,
           digest: randomUUID(),
-          text: "رصد فراگیر",
-          normalizedText: "رصد فراگیر",
+          text: "رصد فراگیر #پیگیری",
+          normalizedText: "رصد فراگیر #پیگیری",
         },
       });
       const observation = await db.contentObservation.create({
@@ -332,10 +338,76 @@ test("a reviewer applies a saved keyword to an immutable personal rule", async (
     expect(
       await db.matchingRuleVersion.count({ where: { ruleId: rule.id } }),
     ).toBe(2);
+    const topicSuggestion = terms.getByRole("listitem").filter({
+      has: page.getByText(/^#?پیگیری$/u),
+    });
+    await topicSuggestion
+      .getByRole("button", { name: "افزودن عبارت به موضوع" })
+      .click();
+    await topicSuggestion.getByRole("combobox").selectOption(topic.id);
+    await topicSuggestion
+      .getByLabel("نام قاعدهٔ جدید")
+      .fill("Synthetic suggested topic rule");
+    await topicSuggestion
+      .getByRole("button", { name: "ساخت قاعدهٔ شخصی برای موضوع" })
+      .click();
+    await expect(topicSuggestion.getByText("در قاعده اعمال شد")).toBeVisible();
+    expect(
+      await db.matchingRule.findFirst({
+        where: { organizationId, name: "Synthetic suggested topic rule" },
+        select: { topicId: true, currentVersion: true },
+      }),
+    ).toEqual({ topicId: topic.id, currentVersion: 1 });
     await page.reload();
     await page.getByRole("tab", { name: "پیشنهادها" }).click();
     await terms.getByRole("button", { name: "تاریخچهٔ پیشنهادها" }).click();
     await expect(suggestion.getByText("در قاعده اعمال شد")).toBeVisible();
+    await expect(topicSuggestion.getByText("در قاعده اعمال شد")).toBeVisible();
+
+    const observation = await db.contentObservation.findFirstOrThrow({
+      where: { organizationId, version: { content: { sourceId: source.id } } },
+      select: { id: true },
+    });
+    await db.analysisRun.create({
+      data: {
+        organizationId,
+        observationId: observation.id,
+        actorId: ownerId,
+        automaticPolicyVersion: 1,
+      },
+    });
+    await page.goto("/intelligence/" + organizationId);
+    const activity = page.getByRole("region", {
+      name: "فعالیت تحلیل خودکار من در ۳۰ روز گذشته",
+    });
+    const loadActivity = activity.getByRole("button", {
+      name: "دریافت فعالیت",
+    });
+    await loadActivity.click();
+    await expect(
+      activity.getByRole("row", { name: /قطعی محلی.*در صف/u }),
+    ).toBeVisible();
+    await expect(
+      activity.getByRole("link", { name: "باز کردن مشاهده" }),
+    ).toHaveAttribute(
+      "href",
+      "/intelligence/" + organizationId + "/observations/" + observation.id,
+    );
+    if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
+      await activity.screenshot({
+        path: testInfo.outputPath("automatic-analysis-activity-fa.png"),
+      });
+    await db.monitoringSource.update({
+      where: { id: source.id },
+      data: { accessState: "UNVERIFIED" },
+    });
+    await loadActivity.click();
+    await expect(
+      activity.getByText("اجرای خودکار مجازی در این بازه ثبت نشده است."),
+    ).toBeVisible();
+    await expect(
+      activity.getByRole("link", { name: "باز کردن مشاهده" }),
+    ).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }
@@ -761,17 +833,21 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await queuedReplay
       .getByLabel("کارهای در حال اجرا", { exact: true })
       .fill("1");
+    await queuedReplay.getByLabel("حداکثر مشاهده در هر بازپردازش").fill("2000");
+    await queuedReplay.getByLabel("سقف مشاهده‌های رزروشدهٔ سازمان").fill("4000");
     await queuedReplay.getByRole("button", { name: "ذخیرهٔ سهمیه" }).click();
     await expect
       .poll(
         async () =>
-          (
-            await db.historicalMatchingAdmission.findUnique({
-              where: { organizationId },
-            })
-          )?.activeLimit,
+          await db.historicalMatchingAdmission.findUnique({
+            where: { organizationId },
+          }),
       )
-      .toBe(5);
+      .toMatchObject({
+        activeLimit: 5,
+        selectedPerJobLimit: 2000,
+        selectedActiveLimit: 4000,
+      });
     if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
       await queuedReplay.screenshot({
         path: testInfo.outputPath("historical-replay-quota-fa.png"),

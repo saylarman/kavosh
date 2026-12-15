@@ -55,6 +55,9 @@ test("Edge audit captures Persian and English, light and dark, desktop and mobil
       },
     }),
   );
+  await page.route("**/api/v1/sessions/scopes", (route) =>
+    route.fulfill({ status: 401, json: {} }),
+  );
   await page.goto("/dashboard/00000000-0000-4000-8000-000000000001");
   await expect(page.getByText("منابع فعال", { exact: true })).toBeVisible();
   await noHorizontalOverflow();

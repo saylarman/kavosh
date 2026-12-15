@@ -21,7 +21,17 @@ type Quota = {
   running: number;
   activeLimit: number;
   runningLimit: number;
+  selectedPerJobLimit: number;
+  selectedActiveLimit: number;
+  selectedReserved: number;
   version: number;
+  history: {
+    date: string;
+    jobs: number;
+    selected: number;
+    processed: number;
+    reserved: number;
+  }[];
 };
 
 const copy = {
@@ -38,11 +48,20 @@ const copy = {
     error: "انجام درخواست ممکن نشد.",
     denied: "دسترسی به بازپردازش وجود ندارد.",
     range: "بازهٔ معتبر تا ۹۰ روز انتخاب کنید.",
+    volume: "تعداد مشاهده‌ها از سقف هر بازپردازش بیشتر است.",
     evaluated: "بررسی‌شده",
     progress: "پیشرفت ذخیره‌شده",
     quota: "سهمیهٔ بازپردازش سازمان",
     activeQuota: "کارهای فعال شامل در صف و در حال اجرا",
     runningQuota: "کارهای در حال اجرا",
+    selectedPerJob: "حداکثر مشاهده در هر بازپردازش",
+    selectedActive: "سقف مشاهده‌های رزروشدهٔ سازمان",
+    reserved: "رزروشده",
+    selected: "انتخاب‌شده",
+    processed: "پردازش‌شده",
+    jobs: "کارها",
+    selectionHistory: "سابقهٔ روزانهٔ مصرف، ۳۰ روز (UTC)",
+    noSelectionHistory: "در ۳۰ روز گذشته بازپردازشی ثبت نشده است.",
     saveQuota: "ذخیرهٔ سهمیه",
     matched: "منطبق",
     inserted: "ثبت‌شده",
@@ -68,11 +87,21 @@ const copy = {
     error: "The request could not be completed.",
     denied: "You do not have access to reprocessing.",
     range: "Choose a valid range of up to 90 days.",
+    volume: "The observation count exceeds the per-job limit.",
     evaluated: "Evaluated",
     progress: "Saved progress",
     quota: "Organization reprocessing quota",
     activeQuota: "Active jobs including queued and running",
     runningQuota: "Running jobs",
+    selectedPerJob: "Maximum observations per reprocessing job",
+    selectedActive: "Organization limit for reserved observations",
+    reserved: "Reserved",
+    selected: "Selected",
+    processed: "Processed",
+    jobs: "Jobs",
+    selectionHistory: "Daily usage history, 30 days (UTC)",
+    noSelectionHistory:
+      "No reprocessing jobs were admitted in the last 30 days.",
     saveQuota: "Save quota",
     matched: "Matched",
     inserted: "Inserted",
@@ -115,6 +144,13 @@ function HistoricalQuota({
 }) {
   const t = copy[language];
   const format = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en");
+  const dateFormat = new Intl.DateTimeFormat(
+    language === "fa" ? "fa-IR" : "en-GB",
+    {
+      dateStyle: "medium",
+      timeZone: "UTC",
+    },
+  );
   const path =
     "/api/v1/organizations/" +
     encodeURIComponent(organizationId) +
@@ -141,10 +177,12 @@ function HistoricalQuota({
         }
         if (!response.ok) throw new Error();
         const value: Quota = await response.json();
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted) {
           setQuota((current) =>
             !current || value.version >= current.version ? value : current,
           );
+          setFailed(false);
+        }
       } catch {
         if (!controller.signal.aborted) setFailed(true);
       }
@@ -169,6 +207,13 @@ function HistoricalQuota({
           {format.format(quota.running)} / {format.format(quota.runningLimit)}
         </bdi>
       </p>
+      <p>
+        {t.reserved}{" "}
+        <bdi>
+          {format.format(quota.selectedReserved)} /{" "}
+          {format.format(quota.selectedActiveLimit)}
+        </bdi>
+      </p>
       <form
         key={quota.version}
         onSubmit={async (event) => {
@@ -185,6 +230,8 @@ function HistoricalQuota({
                 expectedVersion: quota.version,
                 activeLimit: Number(data.get("activeLimit")),
                 runningLimit: Number(data.get("runningLimit")),
+                selectedPerJobLimit: Number(data.get("selectedPerJobLimit")),
+                selectedActiveLimit: Number(data.get("selectedActiveLimit")),
               }),
             });
             if (!response.ok) {
@@ -222,9 +269,51 @@ function HistoricalQuota({
             required
           />
         </label>
+        <label>
+          {t.selectedPerJob}
+          <input
+            name="selectedPerJobLimit"
+            type="number"
+            min={1}
+            max={5000}
+            defaultValue={quota.selectedPerJobLimit}
+            required
+          />
+        </label>
+        <label>
+          {t.selectedActive}
+          <input
+            name="selectedActiveLimit"
+            type="number"
+            min={1}
+            max={5000000}
+            defaultValue={quota.selectedActiveLimit}
+            required
+          />
+        </label>
         <button disabled={busy}>{t.saveQuota}</button>
       </form>
       {failed && <p role="alert">{t.error}</p>}
+      <h4>{t.selectionHistory}</h4>
+      {quota.history.length === 0 ? (
+        <p>{t.noSelectionHistory}</p>
+      ) : (
+        <ul>
+          {quota.history.map(
+            ({ date, jobs, selected, processed, reserved }) => (
+              <li key={date}>
+                <time dateTime={date}>{dateFormat.format(new Date(date))}</time>
+                <span>
+                  {t.jobs} {format.format(jobs)} · {t.selected}{" "}
+                  {format.format(selected)} · {t.processed}{" "}
+                  {format.format(processed)} · {t.reserved}{" "}
+                  {format.format(reserved)}
+                </span>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
     </details>
   );
 }
@@ -244,7 +333,7 @@ function JobPanel({
     encodeURIComponent(ruleId) +
     "/historical-jobs";
   const [jobs, setJobs] = useState<Job[]>();
-  const [issue, setIssue] = useState<"denied" | "error" | "range">();
+  const [issue, setIssue] = useState<"denied" | "error" | "range" | "volume">();
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const retry = useRef<{ signature: string; key: string }>(null);
@@ -341,6 +430,10 @@ function JobPanel({
         setRefresh((value) => value + 1);
         return;
       }
+      if (reply.status === 413) {
+        setIssue("volume");
+        return;
+      }
       if (!reply.ok) throw new Error();
       retryKeys.current.delete(job.id);
       setRefresh((value) => value + 1);
@@ -399,6 +492,10 @@ function JobPanel({
               setJobs(undefined);
               setIssue("denied");
               setRefresh((value) => value + 1);
+              return;
+            }
+            if (reply.status === 413) {
+              setIssue("volume");
               return;
             }
             if (!reply.ok) throw new Error();

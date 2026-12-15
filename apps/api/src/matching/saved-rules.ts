@@ -45,6 +45,7 @@ import {
 import { topicAudience } from "./topic-access";
 import { matchContent, parseRule } from "./rules";
 import {
+  createMatchingRule,
   matchingRuleView as view,
   validatedRuleDefinition,
   versionMatchingRule,
@@ -55,6 +56,7 @@ import {
   historicalMatchingJobRuleScope,
   historicalMatchingJobView,
   historicalMatchingQuota,
+  historicalSelectionHistory,
   updateHistoricalMatchingQuota,
 } from "./historical-jobs";
 
@@ -199,6 +201,18 @@ class HistoricalQuotaInput {
   @Min(1)
   @Max(100)
   runningLimit!: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5000)
+  selectedPerJobLimit?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5000000)
+  selectedActiveLimit?: number;
 }
 
 class HistoricalJobInput extends HistoricalInput {
@@ -467,90 +481,14 @@ export class SavedRulesController {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
     const definition = validatedRuleDefinition(input.rule);
-    return this.mutate(async (tx) => {
-      await this.requireMember(tx, organizationId, userId);
-      const visibility = input.visibility ?? "PERSONAL";
-      if (
-        (visibility !== "PERSONAL") !== Boolean(input.sourceId) ||
-        (visibility === "TEAM") !== Boolean(input.teamId)
-      )
-        throw new BadRequestException(
-          "The selected visibility requires a matching source and team scope",
-        );
-      if (visibility !== "PERSONAL") {
-        const [publisher, source] = await Promise.all([
-          visibility === "TEAM"
-            ? tx.team.findFirst({
-                where: {
-                  organizationId,
-                  id: input.teamId,
-                  ...teamRulePublisher(userId),
-                },
-                select: { id: true },
-              })
-            : tx.membership.findFirst({
-                where: {
-                  organizationId,
-                  ...organizationMembership(userId, "workspace.manage"),
-                },
-                select: { userId: true },
-              }),
-          tx.monitoringSource.findFirst({
-            where: {
-              ...eligibleMatchingSource(organizationId, userId),
-              id: input.sourceId,
-            },
-            select: { id: true },
-          }),
-        ]);
-        if (!publisher || !source) throw new ForbiddenException();
-      }
-      if (
-        input.topicId &&
-        !(await tx.matchingTopic.findFirst({
-          where: {
-            organizationId,
-            id: input.topicId,
-            visibility,
-            ...(visibility === "PERSONAL" ? { ownerId: userId } : {}),
-            ...(visibility === "TEAM" ? { teamId: input.teamId } : {}),
-            status: "ACTIVE",
-          },
-          select: { id: true },
-        }))
-      )
-        throw new ForbiddenException();
-      const record = await tx.matchingRule.create({
-        data: {
-          organizationId,
-          ownerId: userId,
-          name: input.name.trim(),
-          visibility,
-          sourceId: input.sourceId ?? null,
-          teamId: input.teamId ?? null,
-          topicId: input.topicId ?? null,
-        },
-        select: view,
-      });
-      await tx.matchingRuleVersion.create({
-        data: {
-          organizationId,
-          ruleId: record.id,
-          version: 1,
-          definition,
-          topicId: record.topicId,
-        },
-      });
-      await this.audit(
+    const correlationId = String(response.getHeader("x-correlation-id"));
+    return this.mutate((tx) =>
+      createMatchingRule(
         tx,
-        response,
-        organizationId,
-        userId,
-        record.id,
-        "matching.rule_created",
-      );
-      return record;
-    });
+        { organizationId, userId, correlationId },
+        { ...input, definition },
+      ),
+    );
   }
 
   @Get("historical-quota")
@@ -563,7 +501,11 @@ export class SavedRulesController {
     return this.db.$transaction(
       async (tx) => {
         await this.requireHistoricalQuotaManager(tx, organizationId, userId);
-        return historicalMatchingQuota(tx, organizationId);
+        const quota = await historicalMatchingQuota(tx, organizationId);
+        return {
+          ...quota,
+          history: await historicalSelectionHistory(tx, organizationId),
+        };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -595,7 +537,10 @@ export class SavedRulesController {
         "matching.historical_quota_updated",
         "historicalMatchingAdmission",
       );
-      return quota;
+      return {
+        ...quota,
+        history: await historicalSelectionHistory(tx, organizationId),
+      };
     });
   }
 

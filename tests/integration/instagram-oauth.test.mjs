@@ -970,6 +970,62 @@ test(
                 ).state,
                 "SETTLED",
               );
+              const activityPath =
+                base +
+                "/organizations/" +
+                org.id +
+                "/intelligence/automatic/activity";
+              const activity = (cookie = actor.cookie) =>
+                fetch(activityPath, { headers: { cookie } });
+              const initial = await activity();
+              assert.equal(initial.status, 200);
+              assert.equal(initial.headers.get("cache-control"), "no-store");
+              const { counts, recent } = await initial.json();
+              assert.ok(
+                counts.some(
+                  ({ mode, status, count }) =>
+                    mode === "CLAUDE" && status === "SUCCEEDED" && count === 1,
+                ),
+              );
+              assert.ok(
+                recent.some(
+                  ({ id, result, observationId }) =>
+                    id === external[0].id &&
+                    result === undefined &&
+                    observationId === event.observationId,
+                ),
+              );
+              assert.equal((await fetch(activityPath)).status, 401);
+              const otherActivity = await activity(other.cookie);
+              assert.equal(otherActivity.status, 200);
+              const otherProjection = await otherActivity.json();
+              assert.deepEqual(otherProjection.counts, []);
+              assert.deepEqual(otherProjection.recent, []);
+              const savedConnection =
+                await db.socialConnection.findUniqueOrThrow({
+                  where: { id: connection.id },
+                  select: { state: true, encryptedCredential: true },
+                });
+              for (const [model, id, revoked, restored] of [
+                [
+                  db.monitoringSource,
+                  authorized.id,
+                  { accessState: "ACCESS_DENIED" },
+                  { accessState: "AUTHORIZED" },
+                ],
+                [
+                  db.socialConnection,
+                  connection.id,
+                  { state: "DISCONNECTED", encryptedCredential: null },
+                  savedConnection,
+                ],
+              ]) {
+                await model.update({ where: { id }, data: revoked });
+                const revokedActivity = await (await activity()).json();
+                assert.deepEqual(revokedActivity.counts, []);
+                assert.deepEqual(revokedActivity.recent, []);
+                await model.update({ where: { id }, data: restored });
+              }
             } finally {
               if (priorFlag === undefined)
                 delete process.env.KAVOSH_ALLOW_EXTERNAL_ANALYSIS;

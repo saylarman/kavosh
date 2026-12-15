@@ -58,6 +58,65 @@ export class AutomaticAnalysisController {
     );
   }
 
+  @Get("activity")
+  @Header("Cache-Control", "no-store")
+  async activity(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() req: Request,
+  ) {
+    const { userId } = await this.access.authenticate(req);
+    return this.db.$transaction(
+      async (tx) => {
+        await requireManager(tx, organizationId, userId);
+        const to = new Date();
+        const from = new Date(to.getTime() - 30 * 86_400_000);
+        const where: Prisma.AnalysisRunWhereInput = {
+          organizationId,
+          actorId: userId,
+          automaticPolicyVersion: { not: null },
+          createdAt: { gte: from, lte: to },
+          observation: {
+            version: {
+              content: { source: authorizedSource(organizationId, userId) },
+            },
+          },
+        };
+        const counts = await tx.analysisRun.groupBy({
+          by: ["mode", "status"],
+          where,
+          _count: { _all: true },
+          orderBy: [{ mode: "asc" }, { status: "asc" }],
+        });
+        const recent = await tx.analysisRun.findMany({
+          where,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 10,
+          select: {
+            id: true,
+            observationId: true,
+            mode: true,
+            status: true,
+            attempts: true,
+            createdAt: true,
+            finishedAt: true,
+            automaticPolicyVersion: true,
+          },
+        });
+        return {
+          from,
+          to,
+          counts: counts.map(({ mode, status, _count }) => ({
+            mode,
+            status,
+            count: _count._all,
+          })),
+          recent,
+        };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
   @Put()
   @Header("Cache-Control", "no-store")
   async update(
