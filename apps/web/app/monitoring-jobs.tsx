@@ -120,7 +120,13 @@ function relatedPath(organizationId: string, job: Job) {
     return "/intelligence/" + organizationId;
 }
 
-export function MonitoringJobs({ organizationId }: { organizationId: string }) {
+export function MonitoringJobs({
+  organizationId,
+  standalone = false,
+}: {
+  organizationId: string;
+  standalone?: boolean;
+}) {
   const [results, setResults] = useState<{
     items: Job[];
     next: string | null;
@@ -136,6 +142,8 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
   const retryKeys = useRef(new Map<string, string>());
   const [revision, setRevision] = useState(0);
   const base = "/api/v1/organizations/" + organizationId;
+  const Container = standalone ? "main" : "section";
+  const Heading = standalone ? "h1" : "h2";
   const t = (fa: string, en: string) => (language ? en : fa);
 
   useEffect(() => {
@@ -209,13 +217,13 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
   const items = !pending ? results?.items : undefined;
 
   return (
-    <section
+    <Container
       className={styles.workspace}
       aria-labelledby="job-center"
       lang={t("fa", "en")}
       dir={t("rtl", "ltr")}
     >
-      <h2 id="job-center">{t("مرکز کارهای پایش", "Job Center")}</h2>
+      <Heading id="job-center">{t("مرکز کارهای پایش", "Job Center")}</Heading>
       <label>
         {t("زبان", "Language")}
         <select
@@ -418,6 +426,6 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
           {t("بعدی", "Next")}
         </button>
       </nav>
-    </section>
+    </Container>
   );
 }

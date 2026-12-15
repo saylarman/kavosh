@@ -17,13 +17,14 @@ The follow-up production build passed both Edge scenarios in 10.5 seconds. The E
 
 ## Route inventory and audit coverage
 
-The inventory covers the 18 App Router pages. Seven have route-specific screenshots and eleven have browser assertions without a dedicated visual capture. Each screenshot covers a specific state, viewport and theme.
+The inventory covers the 19 App Router pages. Nine have route-specific screenshots and ten have browser assertions without a dedicated visual capture. Each screenshot covers a specific state, viewport and theme.
 
 | Route | Visual audit classification |
 |---|---|
 | `/` | **Screenshot.** Public entry and heading/direction assertions. |
 | `/sessions` | **Screenshot.** Public form, field type and keyboard focus. Authenticated session assertions are separate. |
 | `/management` | **Authenticated panel screenshots.** [Reloaded topic comparison](evidence/topic-ranking-comparison-fa.png) and [persisted quota controls](evidence/historical-replay-quota-fa.png). Full management layout and denied states remain open. |
+| `/jobs/[organizationId]` | **Authenticated screenshot.** [Dedicated Job Center](evidence/job-center-workspace-fa.png), current navigation state and persisted historical jobs. |
 | `/review` | **Authenticated screenshots.** Ranked analytical evidence in both languages. Browser assertions also cover archived media and revoked version visibility. |
 | `/review/[organizationId]` | **Browser assertions.** Case and task persistence, board ordering, conflict recovery and team assignment. |
 | `/sources/[organizationId]/[sourceId]` | **Authenticated screenshots.** [Populated](evidence/source-authenticated-populated.png) and [revoked](evidence/source-authenticated-revoked.png) after a real HTTP 403, plus a controlled denied-state capture. |
@@ -42,7 +43,7 @@ The inventory covers the 18 App Router pages. Seven have route-specific screensh
 
 ### Route access and browser evidence
 
-The public entry route `/` is functional for its tested navigation scope. The other 17 routes are partial at product-acceptance level. Their tables below record implemented workflows, route-level assertions and sampled screenshots.
+The public entry route `/` is functional for its tested navigation scope. The other 18 routes are partial at product-acceptance level. Their tables below record implemented workflows, route-level assertions and sampled screenshots.
 
 Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organizations/:organizationId`. Access describes the protected operation, since the frontend route shell can often render before an API returns 401 or 403. The browser column lists assertions present in the authenticated Playwright source. It does not assert that a particular run passed. See the [identity scenarios](../../tests/e2e/identity.spec.ts), [report scenario](../../tests/e2e/report-execution.spec.ts) and [test evidence](../TEST-EVIDENCE.md).
 
@@ -132,5 +133,6 @@ The archive evidence workflow uses the optimized build based on `4dde08c`, an au
 | [Server-filtered job center](evidence/job-center-filtered-fa.png) | KUI-15, `/management`, follow-up to `7f5b19c`, organization manager, persisted jobs with an applied type filter and card layout | Persian RTL, light, 1280 × 720 |
 | [Selected-volume budgets](evidence/historical-replay-volume-fa.png) | KUI-08/KUI-15, `/management`, follow-up to `98822f1`, manager persists per-job and organization volume limits | Persian RTL, light, 1280 × 720 |
 | [Automatic analysis activity](evidence/automatic-analysis-activity-fa.png) | KUI-12, `/intelligence/[organizationId]`, follow-up to `98822f1`, actor-private queued analysis and real status totals | Persian RTL, light, 1280 × 720 |
+| [Dedicated Job Center](evidence/job-center-workspace-fa.png) | KUI-15, `/jobs/[organizationId]`, follow-up to `8b4d93b`, organization manager with persisted queued and cancelled synthetic jobs | Persian RTL, light, 1280 × 720 |
 
 Use the authenticated PGlite Edge harness with `KAVOSH_CAPTURE_UI_EVIDENCE=1` and `--grep 'binds a Persian topic'`. The archive, intelligence, job and notification families remain partial. Evidence for the eight viewport widths in the earlier dashboard audit applies to that dashboard. Cross-route assistive technology and contrast acceptance remain open.

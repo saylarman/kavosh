@@ -91,6 +91,7 @@ const copy = {
     searchName: "نام جست‌وجو",
     remove: "حذف",
     savedError: "مدیریت جست‌وجوهای ذخیره‌شده ممکن نشد.",
+    savedUnavailable: "این جست‌وجوی ذخیره‌شده در دسترس نیست.",
     analyticalScope: "محدودهٔ شواهد تحلیلی اعمال شده است.",
     rankedTerm: "عبارت رتبه‌بندی‌شده",
     clearAnalyticalScope: "پاک کردن محدودهٔ تحلیل",
@@ -151,6 +152,7 @@ const copy = {
     searchName: "Search name",
     remove: "Remove",
     savedError: "Could not manage saved searches.",
+    savedUnavailable: "This saved search is unavailable.",
     analyticalScope: "Analytical evidence scope applied.",
     rankedTerm: "Ranked expression",
     clearAnalyticalScope: "Clear analysis scope",
@@ -330,7 +332,9 @@ export function ContentArchive({
   const [after, setAfter] = useState<string>();
   const [next, setNext] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedSearch[]>([]);
-  const [savedError, setSavedError] = useState(false);
+  const [savedError, setSavedError] = useState<
+    "savedError" | "savedUnavailable"
+  >();
   const [saving, setSaving] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const savedPath =
@@ -371,7 +375,7 @@ export function ContentArchive({
         if (!request.signal.aborted) setSaved(searches);
       })
       .catch(() => {
-        if (!request.signal.aborted) setSavedError(true);
+        if (!request.signal.aborted) setSavedError("savedError");
       });
     return () => request.abort();
   }, [savedPath]);
@@ -673,13 +677,17 @@ export function ContentArchive({
             const fields = Object.fromEntries(currentFilters);
             if (query) fields.query = query;
             setSaving(true);
-            setSavedError(false);
+            setSavedError(undefined);
             try {
               const response = await fetch(savedPath, {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ name, filters: fields }),
               });
+              if (response.status === 404) {
+                setSavedError("savedUnavailable");
+                return;
+              }
               if (!response.ok) throw new Error();
               const search: SavedSearch = await response.json();
               setSaved((items) => [
@@ -688,7 +696,7 @@ export function ContentArchive({
               ]);
               form.reset();
             } catch {
-              setSavedError(true);
+              setSavedError("savedError");
             } finally {
               setSaving(false);
             }
@@ -697,21 +705,54 @@ export function ContentArchive({
           <label>
             {words.searchName} <input name="name" required maxLength={120} />
           </label>
-          <button type="submit" disabled={saving || analysisFields.length > 0}>
+          <button
+            type="submit"
+            disabled={
+              saving ||
+              (analysisFields.length > 0 &&
+                (!currentFilters.has("rankedTerm") ||
+                  currentFilters.has("observation") ||
+                  !entries?.length))
+            }
+          >
             {words.save}
           </button>
         </form>
-        {savedError && <p role="alert">{words.savedError}</p>}
+        {savedError && <p role="alert">{words[savedError]}</p>}
         {saved.length > 0 && (
           <ul>
             {saved.map((search) => (
               <li key={search.id}>
                 <button
                   type="button"
-                  onClick={() => {
-                    const { query: text = "", ...fields } = search.filters;
-                    applySearch(text, new URLSearchParams(fields));
-                    setFormKey((value) => value + 1);
+                  disabled={saving}
+                  onClick={async () => {
+                    setSaving(true);
+                    setSavedError(undefined);
+                    try {
+                      const response = await fetch(
+                        savedPath + "/" + search.id,
+                        {
+                          cache: "no-store",
+                        },
+                      );
+                      if (response.status === 404) {
+                        setSaved((items) =>
+                          items.filter(({ id }) => id !== search.id),
+                        );
+                        setSavedError("savedUnavailable");
+                        return;
+                      }
+                      if (!response.ok) throw new Error();
+                      const fresh: SavedSearch = await response.json();
+                      const { query: text = "", ...fields } = fresh.filters;
+                      applySearch(text, new URLSearchParams(fields));
+                      setFormKey((value) => value + 1);
+                    } catch {
+                      setSavedError("savedError");
+                    } finally {
+                      setSaving(false);
+                    }
                   }}
                 >
                   {search.name}
@@ -722,7 +763,7 @@ export function ContentArchive({
                   aria-label={words.remove + " " + search.name}
                   onClick={async () => {
                     setSaving(true);
-                    setSavedError(false);
+                    setSavedError(undefined);
                     try {
                       const response = await fetch(
                         savedPath + "/" + search.id,
@@ -733,7 +774,7 @@ export function ContentArchive({
                         items.filter(({ id }) => id !== search.id),
                       );
                     } catch {
-                      setSavedError(true);
+                      setSavedError("savedError");
                     } finally {
                       setSaving(false);
                     }

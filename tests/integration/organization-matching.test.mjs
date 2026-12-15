@@ -960,6 +960,49 @@ test(
       ).json(),
       { entries: [], next: null },
     );
+    const savedPath = "/content/saved-searches";
+    const savedFilters = Object.fromEntries(currentRanked);
+    delete savedFilters.paged;
+    const inputRankedSearch = {
+      name: "Synthetic ranked archive",
+      filters: savedFilters,
+    };
+    const createdRankedSearch = await request(
+      member,
+      savedPath,
+      "POST",
+      inputRankedSearch,
+    );
+    assert.equal(createdRankedSearch.status, 201);
+    const savedRankedSearch = await createdRankedSearch.json();
+    const savedRankedPath = savedPath + "/" + savedRankedSearch.id;
+    assert.deepEqual(savedRankedSearch.filters, {
+      ...savedFilters,
+      expression: "#کاوش",
+    });
+    assert.equal((await request(manager, savedRankedPath)).status, 404);
+    assert.deepEqual(
+      await (await request(member, savedRankedPath)).json(),
+      savedRankedSearch,
+    );
+    assert.equal(
+      (
+        await request(member, savedPath, "POST", {
+          ...inputRankedSearch,
+          filters: { ...savedFilters, rankedTerm: "ixture" },
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await request(member, savedPath, "POST", {
+          ...inputRankedSearch,
+          filters: { ...savedFilters, observation: event.observationId },
+        })
+      ).status,
+      400,
+    );
     const rankedPageIds = Array.from({ length: 31 }, () => randomUUID());
     await db.contentObservation.createMany({
       data: rankedPageIds.map((id, index) => ({
@@ -1022,6 +1065,16 @@ test(
       [db.monitoringSource, target.id],
     ]) {
       await model.update({ where: { id }, data: { visibility: "PERSONAL" } });
+      assert.equal((await request(member, savedRankedPath)).status, 404);
+      assert.ok(
+        !(await (await request(member, savedPath)).json()).some(
+          (row) => row.id === savedRankedSearch.id,
+        ),
+      );
+      assert.equal(
+        (await request(member, savedPath, "POST", inputRankedSearch)).status,
+        404,
+      );
       assert.equal((await request(member, evaluationDetail)).status, 404);
       for (const path of [expressionEvidence, keywordEvidence]) {
         const deniedEvidence = await request(member, path);
@@ -1082,6 +1135,7 @@ test(
         where: { id },
         data: { visibility: "ORGANIZATION" },
       });
+      assert.equal((await request(member, savedRankedPath)).status, 200);
     }
     const deactivated = await request(manager, versionPath, "PATCH", {
       ...versionInput,
@@ -1089,6 +1143,7 @@ test(
       active: false,
     });
     assert.equal(deactivated.status, 200);
+    assert.equal((await request(member, savedRankedPath)).status, 404);
     assert.deepEqual(await (await request(member, currentRankedPath)).json(), {
       entries: [],
       next: null,

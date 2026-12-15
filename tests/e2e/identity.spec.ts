@@ -596,6 +596,25 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       expect(new URL(archivePage.url()).searchParams.has("observation")).toBe(
         false,
       );
+      await analyticalArchive
+        .getByLabel("نام جست‌وجو", { exact: true })
+        .fill("جست‌وجوی رتبه‌بندی آزمایشی");
+      await analyticalArchive
+        .getByRole("button", { name: "ذخیرهٔ جست‌وجوی فعلی" })
+        .click();
+      const savedRanking = analyticalArchive.getByRole("button", {
+        name: "جست‌وجوی رتبه‌بندی آزمایشی",
+        exact: true,
+      });
+      await expect(savedRanking).toBeVisible();
+      await archivePage.goto("/review?organization=" + organizationId);
+      await savedRanking.click();
+      await expect(
+        analyticalArchive.getByText("محدودهٔ شواهد تحلیلی اعمال شده است."),
+      ).toBeVisible();
+      await expect(
+        analyticalArchive.getByText("کاوش آزمایشی", { exact: true }),
+      ).toBeVisible();
       await archivePage.goto(drillDown!);
       await expect(
         analyticalArchive.getByText("کاوش آزمایشی", { exact: true }),
@@ -888,6 +907,34 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await expect(
       queuedJob.getByRole("button", { name: "لغو کار" }),
     ).toBeVisible();
+    const jobsLink = page
+      .getByRole("navigation", { name: "ناوبری کاوش" })
+      .getByRole("link", { name: "مرکز کارها", exact: true });
+    await expect(jobsLink).toHaveAttribute("href", "/jobs/" + organizationId);
+    const jobPage = await page.context().newPage();
+    try {
+      await jobPage.goto("/jobs/" + organizationId);
+      await expect(
+        jobPage.getByRole("heading", { name: "مرکز کارهای پایش", level: 1 }),
+      ).toBeVisible();
+      await expect(
+        jobPage
+          .getByRole("main")
+          .getByRole("listitem")
+          .filter({ hasText: "در صف" }),
+      ).toContainText("تطبیق تاریخی");
+      await expect(
+        jobPage
+          .getByRole("navigation", { name: "مسیر صفحه" })
+          .locator("[aria-current=page]"),
+      ).toHaveText("مرکز کارها");
+      if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
+        await jobPage.screenshot({
+          path: testInfo.outputPath("job-center-workspace-fa.png"),
+        });
+    } finally {
+      await jobPage.close();
+    }
     if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
       await jobs.screenshot({
         path: testInfo.outputPath("job-center-fa.png"),

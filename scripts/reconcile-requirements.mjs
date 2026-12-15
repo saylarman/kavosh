@@ -75,7 +75,7 @@ const integrationEvidence = {
   "KAV-08-003":
     "Controlled archive version history with current source grants, protected file references and media filters",
   "KAV-09-002":
-    "Controlled archive tests cover exact observation and canonical whole-term filters, filter-bound pagination, and current topic, rule, team, source and connection access",
+    "Controlled archive tests cover exact observation and saved canonical whole-term filters, filter-bound pagination, and current topic, rule, team, source and connection access",
   "KAV-10-004":
     "Isolated ranking API verifies ACL, weighted score explanations, policy version publication and request overrides",
   "KAV-10-006":

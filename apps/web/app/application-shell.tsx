@@ -40,6 +40,8 @@ const words = {
     intelligence: "تحلیل",
     notifications: "صندوق اعلان",
     unread: "خوانده‌نشده",
+    jobs: "مرکز کارها",
+    breadcrumbs: "مسیر صفحه",
     reports: "مرکز گزارش",
     account: "حساب کاربری",
     security: "امنیت حساب",
@@ -65,6 +67,8 @@ const words = {
     intelligence: "Intelligence",
     notifications: "Notification inbox",
     unread: "unread",
+    jobs: "Job Center",
+    breadcrumbs: "Breadcrumb",
     reports: "Report center",
     account: "Account",
     security: "Account security",
@@ -170,6 +174,7 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
       group: "intelligence",
     },
     { href: "/reports/" + id, label: t.reports, group: "reports" },
+    { href: "/jobs/" + id, label: t.jobs, group: "jobs" },
     {
       href: "/notifications/" + id,
       label: t.notifications,
@@ -222,11 +227,11 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
             >
               {t.drawer}
             </button>
-            <div className={styles.breadcrumb}>
+            <nav className={styles.breadcrumb} aria-label={t.breadcrumbs}>
               <Link href="/">{t.home}</Link>
               <span aria-hidden="true"> / </span>
-              {active?.label ?? t.workspace}
-            </div>
+              <span aria-current="page">{active?.label ?? t.workspace}</span>
+            </nav>
             <form action="/review" method="get" className={styles.search}>
               <input
                 type="hidden"

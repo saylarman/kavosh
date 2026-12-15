@@ -51,7 +51,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-06-011 — Controlled Telegram and owned Instagram attachment collection, carousel provenance, destination validation and revocation of protected grants.
 - KAV-08-001 — Source profile projects persisted authorized metadata and bilingual capability states and returns denial after revocation.
 - KAV-08-003 — Controlled archive version history with current source grants, protected file references and media filters.
-- KAV-09-002 — Controlled archive tests cover exact observation and canonical whole-term filters, filter-bound pagination, and current topic, rule, team, source and connection access.
+- KAV-09-002 — Controlled archive tests cover exact observation and saved canonical whole-term filters, filter-bound pagination, and current topic, rule, team, source and connection access.
 - KAV-10-004 — Isolated ranking API verifies ACL, weighted score explanations, policy version publication and request overrides.
 - KAV-10-006 — Persisted evaluations retain score explanations and disappear on evidence revocation. Trend periods and canonical ranked-term scopes open the current-authorized archive.
 - KAV-10-001 — Controlled observation-to-analysis flows verify deterministic and selected-source Claude execution, budget settlement and actor-private activity after separate source and connection revocation.

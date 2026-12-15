@@ -154,9 +154,53 @@ const archiveFilterKeys = [
   "publishedFrom",
   "publishedThrough",
 ] as const;
+const rankedSavedFilterKeys = [
+  "ruleId",
+  "observedStart",
+  "observedEnd",
+  "rankedTerm",
+  "rankedKind",
+  "expression",
+  "expressionKind",
+] as const;
+const savedFilterKeys = [
+  ...archiveFilterKeys,
+  ...rankedSavedFilterKeys,
+] as const;
 type ArchiveFilters = Partial<
-  Record<(typeof archiveFilterKeys)[number], string>
+  Record<(typeof savedFilterKeys)[number] | "observation", string>
 >;
+const archiveIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu;
+
+function analyticalArchiveFilters(fields: ArchiveFilters) {
+  const {
+    observation,
+    ruleId,
+    topicId,
+    observedStart,
+    observedEnd,
+    rankedTerm,
+    rankedKind,
+    expression,
+    expressionKind,
+  } = fields;
+  const start = archiveInstant(observedStart);
+  const end = archiveInstant(observedEnd);
+  const ranked = rankedArchiveFilter(
+    rankedTerm,
+    rankedKind,
+    expression,
+    expressionKind,
+  );
+  if (
+    (observation !== undefined && !archiveIdPattern.test(observation)) ||
+    (ruleId !== undefined && (!topicId || !archiveIdPattern.test(ruleId))) ||
+    (start && end && start >= end) ||
+    (ranked && (!topicId || !start || !end || +end - +start > 90 * 86_400_000))
+  )
+    throw new BadRequestException("Invalid analytical archive scope");
+  return { start, end, ranked };
+}
 
 function validateArchiveFilters({
   query,
@@ -238,12 +282,19 @@ function parseSavedSearch(input: unknown) {
     throw new BadRequestException("Invalid saved search");
   const fields: ArchiveFilters = {};
   for (const [key, value] of Object.entries(filters)) {
-    const field = archiveFilterKeys.find((candidate) => candidate === key);
+    const field = savedFilterKeys.find((candidate) => candidate === key);
     if (!field || typeof value !== "string")
       throw new BadRequestException("Invalid saved search filter");
     fields[field] = value;
   }
   validateArchiveFilters(fields);
+  const { ranked } = analyticalArchiveFilters(fields);
+  if (!ranked && rankedSavedFilterKeys.some((key) => fields[key] !== undefined))
+    throw new BadRequestException("A ranked expression is required");
+  if (ranked) {
+    fields.rankedTerm = ranked.canonical;
+    if (ranked.expression !== undefined) fields.expression = ranked.expression;
+  }
   return { name: name.trim(), filters: fields };
 }
 
@@ -264,12 +315,76 @@ export class ContentArchiveController {
   ) {
     const { userId } = await this.access.authenticate(request);
     await this.requireMembership(organizationId, userId);
-    return this.db.savedArchiveSearch.findMany({
+    const saved = await this.db.savedArchiveSearch.findMany({
       where: { organizationId, ownerId: userId },
       select: savedSearchView,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
+    const visible: typeof saved = [];
+    for (let offset = 0; offset < saved.length; offset += 4) {
+      const batch = saved.slice(offset, offset + 4);
+      const checks = await Promise.all(
+        batch.map(async ({ name, filters }) => {
+          const search = parseSavedSearch({ name, filters });
+          return this.visibleSavedSearch(
+            organizationId,
+            userId,
+            search.filters,
+          );
+        }),
+      );
+      visible.push(...batch.filter((_, index) => checks[index]));
+    }
+    return visible;
+  }
+
+  @Get("saved-searches/:id")
+  @Header("Cache-Control", "no-store")
+  async savedSearch(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    await this.requireMembership(organizationId, userId);
+    const saved = await this.db.savedArchiveSearch.findFirst({
+      where: { id, organizationId, ownerId: userId },
+      select: savedSearchView,
+    });
+    if (!saved) throw new NotFoundException();
+    const search = parseSavedSearch({
+      name: saved.name,
+      filters: saved.filters,
+    });
+    if (
+      !(await this.visibleSavedSearch(organizationId, userId, search.filters))
+    )
+      throw new NotFoundException();
+    return saved;
+  }
+
+  private async visibleSavedSearch(
+    organizationId: string,
+    userId: string,
+    fields: ArchiveFilters,
+    db: Prisma.TransactionClient = this.db,
+  ) {
+    if (fields.rankedTerm === undefined) return true;
+    try {
+      const { entries } = await this.listForActor(
+        organizationId,
+        userId,
+        fields,
+        true,
+        undefined,
+        db,
+      );
+      return entries.length > 0;
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException) return false;
+      throw error;
+    }
   }
 
   @Post("saved-searches")
@@ -285,6 +400,16 @@ export class ContentArchiveController {
     return this.db.$transaction(async (tx) => {
       await this.requireMembership(organizationId, userId, tx);
       if (
+        !(await this.visibleSavedSearch(
+          organizationId,
+          userId,
+          search.filters,
+          tx,
+        ))
+      )
+        throw new NotFoundException();
+      if (
+        search.filters.rankedTerm === undefined &&
         search.filters.topicId &&
         !(await tx.matchingTopic.findFirst({
           where: {
@@ -298,6 +423,7 @@ export class ContentArchiveController {
       )
         throw new ForbiddenException();
       if (
+        search.filters.rankedTerm === undefined &&
         search.filters.source &&
         !(await tx.monitoringSource.findFirst({
           where: {
@@ -462,35 +588,49 @@ export class ContentArchiveController {
     @Query("expressionKind") expressionKind?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
-    const start = archiveInstant(observedStart);
-    const end = archiveInstant(observedEnd);
-    const ranked = rankedArchiveFilter(
-      rankedTerm,
-      rankedKind,
-      expression,
-      expressionKind,
-    );
-    if (
-      (start && end && start >= end) ||
-      (ruleId && !topicId) ||
-      (ranked &&
-        (!topicId || !start || !end || +end - +start > 90 * 86_400_000))
-    )
-      throw new BadRequestException("Invalid analytical archive scope");
-    const { normalized, tag, from, through, publishedStart, publishedEnd } =
-      validateArchiveFilters({
+    const result = await this.listForActor(
+      organizationId,
+      userId,
+      {
         query,
-        provider,
-        mediaType,
         source,
         topicId,
-        sort,
-        hashtag,
+        provider,
+        mediaType,
         observedFrom,
         observedThrough,
         publishedFrom,
         publishedThrough,
-      });
+        hashtag,
+        sort,
+        observation,
+        ruleId,
+        observedStart,
+        observedEnd,
+        rankedTerm,
+        rankedKind,
+        expression,
+        expressionKind,
+      },
+      paged,
+      after,
+    );
+    return paged ? result : result.entries;
+  }
+
+  private async listForActor(
+    organizationId: string,
+    userId: string,
+    fields: ArchiveFilters,
+    paged = false,
+    after?: string,
+    db: Prisma.TransactionClient = this.db,
+  ) {
+    const { source, topicId, provider, mediaType, sort, observation, ruleId } =
+      fields;
+    const { start, end, ranked } = analyticalArchiveFilters(fields);
+    const { normalized, tag, from, through, publishedStart, publishedEnd } =
+      validateArchiveFilters(fields);
     const analyticalTopic = Boolean(
       topicId && (observation || ruleId || start || end),
     );
@@ -620,7 +760,7 @@ export class ContentArchiveController {
         throw new BadRequestException("Invalid archive cursor");
       }
     }
-    await this.requireMembership(organizationId, userId);
+    await this.requireMembership(organizationId, userId, db);
     const search = normalized
       ? Prisma.sql`AND to_tsvector('simple', v."normalizedText") @@ websearch_to_tsquery('simple', ${normalized})`
       : Prisma.empty;
@@ -628,7 +768,7 @@ export class ContentArchiveController {
       normalized && sort !== "newest"
         ? Prisma.sql`ts_rank_cd(to_tsvector('simple', v."normalizedText"), websearch_to_tsquery('simple', ${normalized}))`
         : Prisma.sql`0::real`;
-    const candidates = await this.db.$queryRaw<ArchiveEntry[]>`
+    const candidates = await db.$queryRaw<ArchiveEntry[]>`
       WITH entries AS (
       SELECT ${rank} AS rank, o."id", o."observedAt", o."views", o."engagement", v."text",
              c."id" AS "contentId", c."originalUrl", c."publishedAt",
@@ -748,10 +888,9 @@ export class ContentArchiveController {
           },
         }),
       );
-    if (!paged) return entries;
     const tail = rows[49];
     const next =
-      rows.length > 50
+      paged && rows.length > 50
         ? Buffer.from(
             JSON.stringify([
               cursorScope,
