@@ -931,6 +931,91 @@ test(
       ).status,
       404,
     );
+    const rankedArchive = new URLSearchParams(archivalFilters);
+    rankedArchive.set("rankedKind", "hashtags");
+    rankedArchive.set("rankedTerm", "#كاوش");
+    rankedArchive.set("observedStart", compared.previous.from);
+    rankedArchive.set("observedEnd", compared.previous.through);
+    const rankedPath = "/content?" + rankedArchive;
+    const currentRanked = new URLSearchParams(archivalFilters);
+    currentRanked.set("rankedKind", "keywords");
+    currentRanked.set("rankedTerm", "fixture");
+    currentRanked.set("expression", "#كاوش");
+    currentRanked.set("expressionKind", "hashtag");
+    currentRanked.set("publishedFrom", publication);
+    currentRanked.set("publishedThrough", publication);
+    const currentRankedPath = "/content?" + currentRanked;
+    const currentRankedPage = await request(member, currentRankedPath);
+    assert.equal(currentRankedPage.status, 200);
+    assert.deepEqual(
+      (await currentRankedPage.json()).entries.map(({ id }) => id),
+      [event.observationId],
+    );
+    assert.deepEqual(
+      await (
+        await request(
+          member,
+          currentRankedPath.replace("rankedTerm=fixture", "rankedTerm=ixture"),
+        )
+      ).json(),
+      { entries: [], next: null },
+    );
+    const rankedPageIds = Array.from({ length: 31 }, () => randomUUID());
+    await db.contentObservation.createMany({
+      data: rankedPageIds.map((id, index) => ({
+        ...priorSnapshot,
+        observedAt: new Date(+priorSnapshot.observedAt + 100 + index),
+        id,
+        organizationId: org.id,
+        observationKey: "ranked-archive-" + id,
+      })),
+    });
+    await db.observationMatch.createMany({
+      data: rankedPageIds.map((observationId) => ({
+        organizationId: org.id,
+        observationId,
+        ruleId: shared.id,
+        version: 2,
+        spans: [],
+      })),
+    });
+    try {
+      const firstRanked = await request(member, rankedPath);
+      assert.equal(firstRanked.status, 200);
+      const rankedRows = await firstRanked.json();
+      assert.equal(rankedRows.entries.length, 50);
+      assert.ok(rankedRows.next);
+      const next = "&after=" + encodeURIComponent(rankedRows.next);
+      const finalRanked = await request(member, rankedPath + next);
+      assert.equal(finalRanked.status, 200);
+      const finalRows = await finalRanked.json();
+      assert.equal(finalRows.entries.length, 2);
+      assert.equal(finalRows.next, null);
+      assert.equal(
+        new Set(
+          [...rankedRows.entries, ...finalRows.entries].map(({ id }) => id),
+        ).size,
+        52,
+      );
+      assert.equal((await request(manager, rankedPath + next)).status, 400);
+      assert.equal(
+        (
+          await request(
+            member,
+            rankedPath.replace("provider=INSTAGRAM", "provider=TELEGRAM") +
+              next,
+          )
+        ).status,
+        400,
+      );
+    } finally {
+      await db.observationMatch.deleteMany({
+        where: { observationId: { in: rankedPageIds } },
+      });
+      await db.contentObservation.deleteMany({
+        where: { id: { in: rankedPageIds } },
+      });
+    }
 
     for (const [model, id] of [
       [db.socialConnection, connection.id],
@@ -959,7 +1044,12 @@ test(
       assert.deepEqual(await (await request(member, "/matches")).json(), []);
       assert.deepEqual(await (await request(member, topicMatches)).json(), []);
       assert.deepEqual(await (await request(member, topicArchive)).json(), []);
-      for (const path of [analyticalArchive, analyticalObservation])
+      for (const path of [
+        analyticalArchive,
+        analyticalObservation,
+        rankedPath,
+        currentRankedPath,
+      ])
         assert.deepEqual(await (await request(member, path)).json(), {
           entries: [],
           next: null,
@@ -999,6 +1089,10 @@ test(
       active: false,
     });
     assert.equal(deactivated.status, 200);
+    assert.deepEqual(await (await request(member, currentRankedPath)).json(), {
+      entries: [],
+      next: null,
+    });
     assert.deepEqual(
       await (await request(member, analyticalObservation)).json(),
       {
@@ -1484,6 +1578,104 @@ test(
           (await jobCenter(outsider)).some(({ id }) => id === job.id),
           false,
         );
+        const historyDate = new Date("2025-01-03T08:30:00Z");
+        const historyRows = Array.from({ length: 53 }, () => ({
+          id: randomUUID(),
+          organizationId: org.id,
+          actorId: manager.id,
+          ruleId: rule.id,
+          version: rule.currentVersion,
+          sourceId: target.id,
+          from: new Date("2025-01-01T00:00:00Z"),
+          through: new Date("2025-01-01T00:00:00Z"),
+          key: randomUUID(),
+          correlationId: randomUUID(),
+          observationIds: [],
+          status: "SUCCEEDED",
+          evaluated: 0,
+          matched: 0,
+          inserted: 0,
+          createdAt: historyDate,
+          finishedAt: historyDate,
+        }));
+        await db.historicalMatchingJob.createMany({ data: historyRows });
+        const historyPath =
+          "/monitoring-jobs?kind=HISTORICAL_MATCHING&status=SUCCEEDED&date=2025-01-03&limit=50";
+        const historyPage = await (await request(manager, historyPath)).json();
+        assert.equal(historyPage.items.length, 50);
+        assert.ok(historyPage.next);
+        const followingPath = historyPath + "&after=" + historyPage.next;
+        const following = await (await request(manager, followingPath)).json();
+        assert.equal(following.items.length, 3);
+        assert.equal(following.next, null);
+        assert.deepEqual(
+          [...historyPage.items, ...following.items].map(({ id }) => id),
+          historyRows
+            .map(({ id }) => id)
+            .sort()
+            .reverse(),
+        );
+        assert.equal((await request(member, followingPath)).status, 400);
+        assert.equal(
+          (await request(manager, followingPath + "&q=changed-filter")).status,
+          400,
+        );
+        for (const [model, id, revoked, restored] of [
+          [
+            db.monitoringSource,
+            target.id,
+            { accessState: "UNVERIFIED" },
+            { accessState: "AUTHORIZED" },
+          ],
+          [
+            db.socialConnection,
+            connection.id,
+            { state: "DISCONNECTED", encryptedCredential: null },
+            {
+              state: "CONNECTED",
+              encryptedCredential: "synthetic-envelope",
+            },
+          ],
+        ]) {
+          await model.update({ where: { id }, data: revoked });
+          assert.deepEqual(
+            await (await request(manager, followingPath)).json(),
+            {
+              items: [],
+              next: null,
+            },
+          );
+          await model.update({ where: { id }, data: restored });
+        }
+        for (const query of [
+          "date=2025-02-29",
+          "limit=51",
+          "after=bad",
+          "kind=UNKNOWN",
+        ])
+          assert.equal(
+            (await request(manager, "/monitoring-jobs?" + query)).status,
+            400,
+          );
+        const byCorrelation = await (
+          await request(
+            manager,
+            historyPath + "&q=" + historyRows[0].correlationId,
+          )
+        ).json();
+        assert.deepEqual(
+          byCorrelation.items.map(({ id }) => id),
+          [historyRows[0].id],
+        );
+        const bySource = await (
+          await request(
+            manager,
+            historyPath + "&q=" + encodeURIComponent(target.identifier),
+          )
+        ).json();
+        assert.deepEqual(bySource.items, historyPage.items);
+        assert.ok(bySource.next);
+        assert.notEqual(bySource.next, historyPage.next);
         assert.equal(
           (await (await request(manager, path, "POST", input)).json()).id,
           job.id,
@@ -1505,6 +1697,11 @@ test(
         assert.equal(partial.status, "QUEUED");
         assert.equal(partial.processed, 100);
         assert.equal(partial.selectedCount, 2051);
+        const duringProcessing = await (
+          await request(manager, "/monitoring-jobs?limit=1&q=" + job.id)
+        ).json();
+        assert.equal(duringProcessing.items[0].processed, 100);
+        assert.equal(duringProcessing.items[0].selectedCount, 2051);
         assert.deepEqual(partial.observationIds, []);
         const segments = await db.historicalMatchingSegment.findMany({
           where: { organizationId: org.id, jobId: job.id },

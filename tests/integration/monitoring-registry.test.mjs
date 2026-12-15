@@ -2798,6 +2798,186 @@ test(
                 ).decision,
                 "DISMISSED",
               );
+              const targetTopic = await db.matchingTopic.create({
+                data: {
+                  organizationId: anchor.organizationId,
+                  name: "Synthetic term acceptance target topic",
+                  ownerId: users[1].id,
+                  visibility: "PERSONAL",
+                },
+              });
+              const targetResponse = await request(1, "/saved-rules", "POST", {
+                name: "Synthetic recommendation target",
+                rule: { kind: "term", value: "existing" },
+                topicId: targetTopic.id,
+              });
+              assert.equal(targetResponse.status, 201);
+              const target = await targetResponse.json();
+              const targets = await request(1, termsPath + "/rules");
+              assert.equal(
+                (await targets.json()).some(({ id }) => id === target.id),
+                true,
+              );
+              const secondTerm = savedTerms[1];
+              const accept = (term, ruleVersion, revision, actor = 1) =>
+                request(actor, termsPath + "/" + term.id + "/accept", "POST", {
+                  ruleId: target.id,
+                  ruleVersion,
+                  revision,
+                });
+              assert.equal((await accept(secondTerm, 1, 0, 0)).status, 404);
+              assert.equal((await accept(secondTerm, 2, 0)).status, 409);
+              assert.equal((await accept(saved, 1, 2)).status, 409);
+              const attempts = await Promise.all([
+                accept(secondTerm, 1, 0),
+                accept(secondTerm, 1, 0),
+              ]);
+              assert.ok(
+                attempts.every(({ status }) => [201, 409].includes(status)),
+              );
+              const acceptedTerm = attempts.find(
+                ({ status }) => status === 201,
+              );
+              assert.ok(acceptedTerm);
+              const applied = await acceptedTerm.json();
+              assert.equal(applied.ruleVersion, 2);
+              assert.deepEqual(
+                await (await accept(secondTerm, 1, 0)).json(),
+                applied,
+              );
+              assert.equal((await update("CLEAR", 2)).status, 200);
+              const acceptedPrevious = await accept(saved, 2, 3);
+              assert.equal(acceptedPrevious.status, 201);
+              assert.equal((await acceptedPrevious.json()).ruleVersion, 3);
+              const targetHistory = await request(
+                1,
+                "/saved-rules/" + target.id + "/versions",
+              );
+              assert.deepEqual(
+                (await targetHistory.json()).versions.map(
+                  ({ version, definition }) => ({ version, definition }),
+                ),
+                [
+                  {
+                    version: 3,
+                    definition: {
+                      kind: "and",
+                      rules: [
+                        { kind: "term", value: "existing" },
+                        {
+                          kind: "term",
+                          value: secondTerm.value,
+                          hashtag: secondTerm.kind === "HASHTAG",
+                        },
+                        {
+                          kind: "term",
+                          value: saved.value,
+                          hashtag: saved.kind === "HASHTAG",
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    version: 2,
+                    definition: {
+                      kind: "and",
+                      rules: [
+                        { kind: "term", value: "existing" },
+                        {
+                          kind: "term",
+                          value: secondTerm.value,
+                          hashtag: secondTerm.kind === "HASHTAG",
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    version: 1,
+                    definition: { kind: "term", value: "existing" },
+                  },
+                ],
+              );
+              const appliedHistory = await request(1, historyPath);
+              assert.equal(
+                (await appliedHistory.json()).suggestions.every(
+                  ({ applied }) => applied,
+                ),
+                true,
+              );
+              assert.equal(
+                await db.auditEvent.count({
+                  where: {
+                    organizationId: anchor.organizationId,
+                    action: "recommendations.term_accepted",
+                    objectId: { in: [saved.id, secondTerm.id] },
+                  },
+                }),
+                2,
+              );
+              assert.equal(
+                await db.auditEvent.count({
+                  where: {
+                    organizationId: anchor.organizationId,
+                    action: "matching.rule_versioned",
+                    objectId: target.id,
+                  },
+                }),
+                2,
+              );
+              await db.matchingRule.update({
+                where: { id: target.id },
+                data: { active: false },
+              });
+              try {
+                assert.deepEqual(
+                  (await (await request(1, historyPath)).json()).suggestions,
+                  [],
+                );
+                assert.deepEqual(
+                  (await (await request(1, termsPath, "POST", {})).json())
+                    .suggestions,
+                  [],
+                );
+                assert.equal(
+                  (await request(1, termPath + "/events")).status,
+                  404,
+                );
+                assert.equal((await accept(secondTerm, 1, 0)).status, 404);
+                assert.equal(
+                  (await (await request(1, termsPath)).json()).suggestions
+                    .length,
+                  2,
+                );
+              } finally {
+                await db.matchingRule.update({
+                  where: { id: target.id },
+                  data: { active: true },
+                });
+              }
+              await db.matchingRule.update({
+                where: { id: target.id },
+                data: { topicId: null },
+              });
+              await db.matchingTopic.update({
+                where: { id: targetTopic.id },
+                data: { status: "ARCHIVED" },
+              });
+              try {
+                assert.deepEqual(
+                  (await (await request(1, historyPath)).json()).suggestions,
+                  [],
+                );
+                assert.equal((await accept(secondTerm, 1, 0)).status, 404);
+              } finally {
+                await db.matchingTopic.update({
+                  where: { id: targetTopic.id },
+                  data: { status: "ACTIVE" },
+                });
+                await db.matchingRule.update({
+                  where: { id: target.id },
+                  data: { topicId: targetTopic.id },
+                });
+              }
               const connection = await db.socialConnection.findUniqueOrThrow({
                 where: { id: candidate.connectionId },
               });
@@ -2808,6 +2988,7 @@ test(
               try {
                 assert.equal((await request(1, historyPath)).status, 403);
                 assert.equal((await update("CLEAR", 2)).status, 403);
+                assert.equal((await accept(secondTerm, 1, 0)).status, 403);
                 assert.equal(
                   (await request(1, termPath + "/events")).status,
                   403,
@@ -2831,6 +3012,7 @@ test(
                   [],
                 );
                 assert.equal((await update("CLEAR", 2)).status, 404);
+                assert.equal((await accept(secondTerm, 1, 0)).status, 404);
                 assert.equal(
                   (await request(1, termPath + "/events")).status,
                   404,
@@ -2883,6 +3065,7 @@ test(
               assert.equal((await request(1, termsPath)).status, 403);
               assert.equal((await request(1, historyPath)).status, 403);
               assert.equal((await update("CLEAR", 2)).status, 403);
+              assert.equal((await accept(secondTerm, 1, 0)).status, 403);
               assert.deepEqual(
                 (await (await request(1, path)).json()).suggestions,
                 [],

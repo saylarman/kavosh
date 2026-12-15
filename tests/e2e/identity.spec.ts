@@ -31,6 +31,82 @@ test.afterEach(({ page }) => {
   ).toEqual([]);
 });
 
+test("account recovery removes the fragment and redeems a one-time email link", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  const email = "reset-" + randomUUID() + "@example.invalid";
+  const previous = "Previous synthetic browser password";
+  const replacement = "Replacement synthetic browser password";
+  try {
+    await db.user.create({
+      data: {
+        email,
+        passwordHash: await hashPassword(previous),
+        verifiedAt: new Date(),
+      },
+    });
+    await page.goto("/account-action#invalid");
+    const account = page.getByRole("main");
+    await expect(account.getByRole("alert")).toHaveText(
+      "ساختار پیوند معتبر نیست.",
+    );
+    await expect(page).toHaveURL(/\/account-action$/u);
+    await page.getByLabel("زبان", { exact: true }).selectOption("en");
+    await expect(account.getByRole("alert")).toHaveText(
+      "The link format is invalid.",
+    );
+    await expect(page.getByRole("main")).toHaveAttribute("dir", "ltr");
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.getByRole("status")).toHaveText(
+      "If eligible, the account will receive an email.",
+    );
+    const directory = process.env.KAVOSH_TEST_MAIL_CAPTURE!;
+    let token = "";
+    await expect
+      .poll(async () => {
+        for (const name of await readdir(directory)) {
+          const message = JSON.parse(
+            await readFile(join(directory, name), "utf8"),
+          );
+          if (message.email === email && message.page === "account-action")
+            token = message.token;
+        }
+        return token.length;
+      })
+      .toBe(43);
+
+    await page.goto("/account-action#" + token);
+    await expect(page).toHaveURL(/\/account-action$/u);
+    await page
+      .getByLabel("New password for activation or reset")
+      .fill(replacement);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Action completed");
+    await page.goto("/sessions");
+    await page.goto("/account-action#" + token);
+    await page
+      .getByLabel("گذرواژه جدید برای فعال‌سازی یا بازیابی")
+      .fill(replacement);
+    await page.getByRole("button", { name: "ادامه", exact: true }).click();
+    await expect(account.getByRole("alert")).toContainText("درخواست انجام نشد");
+    await page.getByRole("link", { name: "رفتن به ورود" }).click();
+    await page.getByLabel("ایمیل").fill(email);
+    await page.getByLabel("گذرواژه").fill(replacement);
+    await page.getByRole("button", { name: "ورود", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "خروج", exact: true }),
+    ).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
 test("a reviewer persists and pauses a report schedule across reload", async ({
   page,
 }) => {
@@ -149,6 +225,118 @@ test("a report recipient consents privately and observes schedule-owner revocati
     );
   } finally {
     await recipientContext.close();
+    await db.$disconnect();
+  }
+});
+
+test("a reviewer applies a saved keyword to an immutable personal rule", async ({
+  page,
+}) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        provider: "TELEGRAM",
+        label: "Synthetic recommendations",
+        visibility: "PERSONAL",
+        externalId: randomUUID(),
+        encryptedCredential: "synthetic-envelope",
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "TELEGRAM",
+        identifier: "recommendation_fixture",
+        externalSourceId: "-10023456",
+        canonicalUrl: "https://t.me/recommendation_fixture",
+        accessState: "AUTHORIZED",
+      },
+    });
+    const editorPath =
+      "/api/v1/organizations/" + organizationId + "/saved-rules";
+    const ruleResponse = await page.request.post(editorPath, {
+      headers: { origin: new URL(page.url()).origin },
+      data: {
+        name: "Synthetic personal rule",
+        rule: { kind: "term", value: "رصد", exact: true },
+      },
+    });
+    expect(ruleResponse.ok()).toBe(true);
+    const rule = await ruleResponse.json();
+    const now = new Date();
+    for (const index of [1, 2]) {
+      const content = await db.collectedContent.create({
+        data: {
+          organizationId,
+          sourceId: source.id,
+          externalId: "recommendation-fixture-" + index,
+          firstObservedAt: now,
+        },
+      });
+      const version = await db.contentVersion.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          digest: randomUUID(),
+          text: "رصد فراگیر",
+          normalizedText: "رصد فراگیر",
+        },
+      });
+      const observation = await db.contentObservation.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          versionId: version.id,
+          observedAt: now,
+          observationKey: randomUUID(),
+        },
+      });
+      await db.observationMatch.create({
+        data: {
+          organizationId,
+          observationId: observation.id,
+          ruleId: rule.id,
+          version: 1,
+          spans: [],
+        },
+      });
+    }
+
+    await page.goto("/sources/" + organizationId + "/" + source.id);
+    await page.getByRole("tab", { name: "پیشنهادها" }).click();
+    const terms = page.getByRole("region", {
+      name: "عبارت‌ها و هشتگ‌های پیشنهادی",
+    });
+    await terms.getByRole("button", { name: "یافتن عبارت‌های مرتبط" }).click();
+    const suggestion = terms.getByRole("listitem").filter({
+      has: page.getByText("فراگیر", { exact: true }),
+    });
+    await suggestion
+      .getByRole("button", { name: "الزام این عبارت در قاعده" })
+      .click();
+    await suggestion.getByRole("combobox").selectOption(rule.id);
+    await suggestion
+      .getByRole("button", { name: "ثبت نسخهٔ جدید قاعده" })
+      .click();
+    await expect(suggestion.getByText("در قاعده اعمال شد")).toBeVisible();
+    expect(
+      await db.matchingRuleVersion.count({ where: { ruleId: rule.id } }),
+    ).toBe(2);
+    await page.reload();
+    await page.getByRole("tab", { name: "پیشنهادها" }).click();
+    await terms.getByRole("button", { name: "تاریخچهٔ پیشنهادها" }).click();
+    await expect(suggestion.getByText("در قاعده اعمال شد")).toBeVisible();
+  } finally {
     await db.$disconnect();
   }
 });
@@ -316,10 +504,13 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     const drillDown = await expressionEvidence
       .getByRole("link", { name: "نمایش مشاهده در بایگانی" })
       .getAttribute("href");
+    const rankedEvidence = await expressionEvidence
+      .getByRole("link", { name: "نمایش شواهد رتبه‌بندی در بایگانی" })
+      .getAttribute("href");
     const archivePage = await page.context().newPage();
     try {
       await archivePage.setViewportSize({ width: 390, height: 844 });
-      await archivePage.goto(drillDown!);
+      await archivePage.goto(rankedEvidence!);
       const analyticalArchive = archivePage.getByRole("region", {
         name: "مشاهده‌های اخیر",
       });
@@ -329,6 +520,13 @@ test("an organization manager binds a Persian topic to a source rule", async ({
       ).toBeVisible();
       await expect(
         analyticalArchive.getByText("محدودهٔ شواهد تحلیلی اعمال شده است."),
+      ).toBeVisible();
+      expect(new URL(archivePage.url()).searchParams.has("observation")).toBe(
+        false,
+      );
+      await archivePage.goto(drillDown!);
+      await expect(
+        analyticalArchive.getByText("کاوش آزمایشی", { exact: true }),
       ).toBeVisible();
       const filters = analyticalArchive.getByRole("group", {
         name: "فیلترهای بایگانی",
@@ -600,6 +798,15 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await jobs
       .getByRole("combobox", { name: "نوع", exact: true })
       .selectOption("HISTORICAL_MATCHING");
+    const filteredJobs = page.waitForResponse((response) => {
+      const { pathname, searchParams } = new URL(response.url());
+      return (
+        pathname.endsWith("/monitoring-jobs") &&
+        searchParams.get("kind") === "HISTORICAL_MATCHING"
+      );
+    });
+    await jobs.getByRole("button", { name: "اعمال فیلترها" }).click();
+    expect((await filteredJobs).ok()).toBe(true);
     const queuedJob = jobs.getByRole("listitem").filter({ hasText: "در صف" });
     await expect(queuedJob).toContainText("تطبیق تاریخی");
     await expect(
@@ -617,6 +824,7 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     expect((await page.request.get(endpoint)).status()).toBe(403);
     await page.reload();
     await expect(ruleButton).toHaveCount(0);
+    await expect(jobs.getByText("کاری یافت نشد.")).toBeVisible();
     await expect(
       jobs.getByRole("listitem").filter({ hasText: "تطبیق تاریخی" }),
     ).toHaveCount(0);

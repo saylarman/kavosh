@@ -368,8 +368,22 @@ model TermRecommendation {
   source MonitoringSource @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "TermRecommendation_source_fkey")
   actor User @relation(fields: [actorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   events TermRecommendationEvent[]
+  acceptance TermRecommendationAcceptance?
+  @@unique([organizationId, id], map: "TermRecommendation_tenant_key")
   @@unique([organizationId, sourceId, actorId, fingerprint], map: "TermRecommendation_identity_key")
   @@index([organizationId, sourceId, actorId, createdAt, id], map: "TermRecommendation_history_idx")
+}
+
+model TermRecommendationAcceptance {
+  recommendationId String @id @db.Uuid
+  organizationId String @db.Uuid
+  ruleId String @db.Uuid
+  ruleVersion Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  recommendation TermRecommendation @relation(fields: [organizationId, recommendationId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "TermAcceptance_recommendation_fkey")
+  version MatchingRuleVersion @relation(fields: [organizationId, ruleId, ruleVersion], references: [organizationId, ruleId, version], onDelete: Cascade, onUpdate: NoAction, map: "TermAcceptance_version_fkey")
+  @@unique([organizationId, recommendationId], map: "TermAcceptance_tenant_key")
+  @@index([organizationId, ruleId, ruleVersion], map: "TermAcceptance_version_idx")
 }
 
 model TermRecommendationEvent {
@@ -480,6 +494,7 @@ model MatchingRule {
 }
 
 model MatchingRuleVersion {
+  acceptedTermRecommendations TermRecommendationAcceptance[]
   topicId String? @db.Uuid
   historicalMatchingJobs HistoricalMatchingJob[]
   historicalRuns HistoricalMatchingRun[]

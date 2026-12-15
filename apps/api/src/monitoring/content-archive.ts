@@ -12,6 +12,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  PayloadTooLargeException,
   Query,
   Req,
 } from "@nestjs/common";
@@ -20,7 +21,11 @@ import { createHash } from "node:crypto";
 import type { Request } from "express";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
-import { normalizeContent } from "../matching/rules";
+import { matchContent, normalizeContent } from "../matching/rules";
+import {
+  topicFrequencyObservationLimit,
+  topicTokens,
+} from "../matching/topic-frequency";
 import { authorizedSource } from "../intelligence/ranking";
 
 type ArchiveEntry = {
@@ -74,6 +79,66 @@ function archiveInstant(value: unknown) {
   if (!Number.isFinite(date.getTime()) || date.toISOString() !== value)
     throw new BadRequestException("Invalid archive instant");
   return date;
+}
+
+function exactArchiveTerm(value: string, kind: "keywords" | "hashtags") {
+  const term = normalizeContent(value);
+  const tokens = topicTokens(term)[kind];
+  if (tokens.length !== 1 || tokens[0] !== term)
+    throw new BadRequestException("Invalid analytical archive term");
+  return term;
+}
+
+function rankedArchiveFilter(
+  term: unknown,
+  kind: unknown,
+  expression: unknown,
+  expressionKind: unknown,
+):
+  | {
+      canonical: string;
+      kind: "keywords" | "hashtags";
+      expression?: string;
+      expressionKind?: "keyword" | "hashtag" | "phrase";
+    }
+  | undefined {
+  if (
+    [term, kind, expression, expressionKind].every(
+      (value) => value === undefined,
+    )
+  )
+    return undefined;
+  if (
+    typeof term !== "string" ||
+    term.length > 200 ||
+    (kind !== "keywords" && kind !== "hashtags") ||
+    (expression === undefined) !== (expressionKind === undefined)
+  )
+    throw new BadRequestException("Invalid analytical archive term");
+  const canonical = exactArchiveTerm(term, kind);
+  if (expression === undefined) return { canonical, kind };
+  if (
+    typeof expression !== "string" ||
+    expression.length > 200 ||
+    !expression.trim() ||
+    expression.includes("\u0000") ||
+    (expressionKind !== "phrase" &&
+      expressionKind !== "hashtag" &&
+      expressionKind !== "keyword")
+  )
+    throw new BadRequestException("Invalid analytical archive expression");
+  return {
+    canonical,
+    kind,
+    expressionKind,
+    expression:
+      expressionKind === "phrase"
+        ? expression.trim()
+        : exactArchiveTerm(
+            expression,
+            expressionKind === "hashtag" ? "hashtags" : "keywords",
+          ),
+  };
 }
 
 const archiveFilterKeys = [
@@ -391,11 +456,26 @@ export class ContentArchiveController {
     @Query("ruleId", new ParseUUIDPipe({ optional: true })) ruleId?: string,
     @Query("observedStart") observedStart?: string,
     @Query("observedEnd") observedEnd?: string,
+    @Query("rankedTerm") rankedTerm?: string,
+    @Query("rankedKind") rankedKind?: string,
+    @Query("expression") expression?: string,
+    @Query("expressionKind") expressionKind?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
     const start = archiveInstant(observedStart);
     const end = archiveInstant(observedEnd);
-    if ((start && end && start >= end) || (ruleId && !topicId))
+    const ranked = rankedArchiveFilter(
+      rankedTerm,
+      rankedKind,
+      expression,
+      expressionKind,
+    );
+    if (
+      (start && end && start >= end) ||
+      (ruleId && !topicId) ||
+      (ranked &&
+        (!topicId || !start || !end || +end - +start > 90 * 86_400_000))
+    )
       throw new BadRequestException("Invalid analytical archive scope");
     const { normalized, tag, from, through, publishedStart, publishedEnd } =
       validateArchiveFilters({
@@ -438,6 +518,9 @@ export class ContentArchiveController {
         ...(observation ? [Prisma.sql`o.id = ${observation}::uuid`] : []),
         ...(start ? [Prisma.sql`o."observedAt" >= ${start}`] : []),
         ...(end ? [Prisma.sql`o."observedAt" < ${end}`] : []),
+        ...(ranked?.expressionKind === "phrase"
+          ? [Prisma.sql`strpos(v."text", ${ranked.expression}) > 0`]
+          : []),
         ...(source ? [Prisma.sql`s.id = ${source}::uuid`] : []),
         ...(topicId
           ? [
@@ -502,10 +585,13 @@ export class ContentArchiveController {
           ...(observation || ruleId || start || end
             ? [{ observation, ruleId, start, end }]
             : []),
+          ...(ranked ? [ranked] : []),
         ]),
       )
       .digest("base64url");
     let boundary = Prisma.empty;
+    let rankedCursor:
+      { score: number; timestamp: string; id: string } | undefined;
     if (after !== undefined) {
       if (
         !paged ||
@@ -527,7 +613,9 @@ export class ContentArchiveController {
           !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iu.test(id)
         )
           throw new Error();
-        boundary = Prisma.sql`WHERE (rank, "observedAt", id) < (${score}::real, ${new Date(timestamp)}, ${id}::uuid)`;
+        if (ranked) rankedCursor = { score, timestamp, id };
+        else
+          boundary = Prisma.sql`WHERE (rank, "observedAt", id) < (${score}::real, ${new Date(timestamp)}, ${id}::uuid)`;
       } catch {
         throw new BadRequestException("Invalid archive cursor");
       }
@@ -540,7 +628,7 @@ export class ContentArchiveController {
       normalized && sort !== "newest"
         ? Prisma.sql`ts_rank_cd(to_tsvector('simple', v."normalizedText"), websearch_to_tsquery('simple', ${normalized}))`
         : Prisma.sql`0::real`;
-    const rows = await this.db.$queryRaw<ArchiveEntry[]>`
+    const candidates = await this.db.$queryRaw<ArchiveEntry[]>`
       WITH entries AS (
       SELECT ${rank} AS rank, o."id", o."observedAt", o."views", o."engagement", v."text",
              c."id" AS "contentId", c."originalUrl", c."publishedAt",
@@ -590,7 +678,45 @@ export class ContentArchiveController {
       SELECT * FROM entries
       ${boundary}
       ORDER BY rank DESC, "observedAt" DESC, id DESC
-      LIMIT ${paged ? 51 : 50}`;
+      LIMIT ${ranked ? topicFrequencyObservationLimit + 1 : paged ? 51 : 50}`;
+    let rows = candidates;
+    if (ranked) {
+      if (
+        candidates.length > topicFrequencyObservationLimit ||
+        candidates.some(({ text }) => text.length > 100_000) ||
+        candidates.reduce((size, { text }) => size + text.length, 0) > 2_000_000
+      )
+        throw new PayloadTooLargeException(
+          "Choose a smaller topic frequency window",
+        );
+      rows = candidates.filter(({ text }) => {
+        const terms = topicTokens(text);
+        if (!terms[ranked.kind].includes(ranked.canonical)) return false;
+        if (!ranked.expression) return true;
+        if (ranked.expressionKind === "phrase") {
+          return matchContent(text, {
+            kind: "term",
+            value: ranked.expression,
+            exact: true,
+          }).matched;
+        }
+        return terms[
+          ranked.expressionKind === "hashtag" ? "hashtags" : "keywords"
+        ].includes(ranked.expression);
+      });
+      if (rankedCursor) {
+        const { score, timestamp, id } = rankedCursor;
+        const cursorIndex = rows.findIndex(
+          (row) =>
+            row.id === id &&
+            row.rank === score &&
+            row.observedAt.toISOString() === timestamp,
+        );
+        if (cursorIndex < 0)
+          throw new NotFoundException("Archive cursor unavailable");
+        rows = rows.slice(cursorIndex + 1);
+      }
+    }
     const entries = rows
       .slice(0, 50)
       .map(

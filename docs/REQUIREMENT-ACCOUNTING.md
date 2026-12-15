@@ -7,7 +7,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | Phase | Rows | Implementation | Verification | Integration | Runtime |
 |---|---:|---|---|---|---|
 | 00 | 11 | 3 / 8 / 0 / 0 / 0 (27.27%) | 2 / 7 / 2 / 0 / 0 (18.18%) | 0 / 0 / 8 / 0 / 3 (0.00%) | 0 / 0 / 5 / 3 / 3 (0.00%) |
-| 01 | 12 | 1 / 9 / 2 / 0 / 0 (8.33%) | 1 / 9 / 2 / 0 / 0 (8.33%) | 0 / 1 / 11 / 0 / 0 (0.00%) | 0 / 0 / 5 / 7 / 0 (0.00%) |
+| 01 | 12 | 1 / 9 / 2 / 0 / 0 (8.33%) | 1 / 9 / 2 / 0 / 0 (8.33%) | 0 / 2 / 10 / 0 / 0 (0.00%) | 0 / 0 / 5 / 7 / 0 (0.00%) |
 | 02 | 10 | 1 / 6 / 3 / 0 / 0 (10.00%) | 1 / 6 / 3 / 0 / 0 (10.00%) | 0 / 1 / 7 / 1 / 1 (0.00%) | 0 / 0 / 2 / 7 / 1 (0.00%) |
 | 03 | 10 | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 1 / 9 / 0 / 0 (0.00%) | 0 / 0 / 3 / 7 / 0 (0.00%) |
 | 04 | 17 | 0 / 14 / 3 / 0 / 0 (0.00%) | 0 / 13 / 4 / 0 / 0 (0.00%) | 0 / 2 / 15 / 0 / 0 (0.00%) | 0 / 0 / 7 / 10 / 0 (0.00%) |
@@ -19,8 +19,8 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | 10 | 10 | 1 / 8 / 1 / 0 / 0 (10.00%) | 1 / 8 / 1 / 0 / 0 (10.00%) | 0 / 5 / 5 / 0 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
 | 11 | 9 | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
 | 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
-| All | 58 | 1 / 4 / 53 / 0 / 0 (1.72%) | 1 / 3 / 54 / 0 / 0 (1.72%) | 0 / 0 / 57 / 0 / 1 (0.00%) | 0 / 0 / 57 / 0 / 1 (0.00%) |
-| Overall | 189 | 9 / 88 / 92 / 0 / 0 (4.76%) | 8 / 85 / 96 / 0 / 0 (4.23%) | 0 / 25 / 158 / 1 / 5 (0.00%) | 0 / 0 / 114 / 70 / 5 (0.00%) |
+| All | 58 | 1 / 5 / 52 / 0 / 0 (1.72%) | 1 / 4 / 53 / 0 / 0 (1.72%) | 0 / 1 / 56 / 0 / 1 (0.00%) | 0 / 0 / 56 / 1 / 1 (0.00%) |
+| Overall | 189 | 9 / 89 / 91 / 0 / 0 (4.76%) | 8 / 86 / 95 / 0 / 0 (4.23%) | 0 / 27 / 156 / 1 / 5 (0.00%) | 0 / 0 / 113 / 71 / 5 (0.00%) |
 
 ## Explicit PASS evidence
 
@@ -36,6 +36,8 @@ The explicitly reviewed documentation obligations have no integration or runtime
 
 ## Explicit PARTIAL integration evidence
 
+- KAV-01-006 — Controlled six-kind Job Center projects authorized domain records, reuses cancel and retry, and verifies stable filtering, cursors and independent source and connection revocation.
+- KAV-03-007 — Controlled accounts verify one-time synthetic mail links, reset and replay denial, and updated-password sign-in in authenticated Edge.
 - KAV-10-005 — Controlled topic ranking verifies actual zero, missing metrics, duplicate observations, immutable saved totals and Persian presentation.
 - KAV-07-003 — Controlled versioned historical replay verifies lease recovery, revoked source and connection fences, cancellation and atomic publication.
 - KAV-07-005 — Controlled topic management and distinct topic statistics use current authorization; the Persian browser scenario exercises the persisted rule and topic workflow.
@@ -49,15 +51,15 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-06-011 — Controlled Telegram and owned Instagram attachment collection, carousel provenance, destination validation and revocation of protected grants.
 - KAV-08-001 — Source profile projects persisted authorized metadata and bilingual capability states and returns denial after revocation.
 - KAV-08-003 — Controlled archive version history with current source grants, protected file references and media filters.
-- KAV-09-002 — Controlled operational archive tests cover combined filters, filter-bound pagination and current source/connection access.
+- KAV-09-002 — Controlled archive tests cover exact observation and canonical whole-term filters, filter-bound pagination, and current topic, rule, team, source and connection access.
 - KAV-10-004 — Isolated ranking API verifies ACL, weighted score explanations, policy version publication and request overrides.
-- KAV-10-006 — Persisted ranking evaluations retain score explanations and are withheld when a recorded source is revoked.
+- KAV-10-006 — Persisted evaluations retain score explanations and disappear on evidence revocation. Trend periods and canonical ranked-term scopes open the current-authorized archive.
 - KAV-10-001 — Controlled observation-to-analysis flow executes an opted-in deterministic run and a selected-source Claude run with deduplication and budget settlement.
 - KAV-11-004 — Persisted case transitions and within-column ordering in the authenticated Persian board.
 - KAV-11-005 — Case and observation access plus protected evidence grants in isolated integration.
 - KAV-12-004 — Saved workload configuration and authorized preview in isolated integration and Edge.
 - KAV-12-001 — Tenant-scoped workspace and platform dashboard routes verified with source and connection isolation.
 - KAV-12-005 — Controlled production handler and scheduler verify private XLSX and Persian/English PDF, protected download, deduplication and disabled-owner rejection.
-- KAV-12-006 — Case, expiry and workload completion notices retain recipient, ownership and current artifact provenance guards.
+- KAV-12-006 — Case, expiry and workload completion notices retain recipient, ownership and current artifact provenance guards. The no-store toolbar count shares those guards and excludes a notice after a connection ownership transfer.
 - KAV-13-003 — Protected evidence holds and guarded manual deletion, persistent scan lease recovery, and audited manual provider-file quarantine with prior grant invalidation.
 - KAV-13-006 — Isolated regression covers workload exports and case evidence after access revocation.

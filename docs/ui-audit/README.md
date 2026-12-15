@@ -17,14 +17,14 @@ The follow-up production build passed both Edge scenarios in 10.5 seconds. The E
 
 ## Route inventory and audit coverage
 
-The inventory covers the 18 App Router pages. Six have route-specific screenshots, eleven have browser assertions without a dedicated visual capture, and one has no direct Edge assertion located. These classifications describe evidence depth for a route. Each screenshot covers a specific state, viewport and theme.
+The inventory covers the 18 App Router pages. Seven have route-specific screenshots and eleven have browser assertions without a dedicated visual capture. Each screenshot covers a specific state, viewport and theme.
 
 | Route | Visual audit classification |
 |---|---|
 | `/` | **Screenshot.** Public entry and heading/direction assertions. |
 | `/sessions` | **Screenshot.** Public form, field type and keyboard focus. Authenticated session assertions are separate. |
 | `/management` | **Authenticated panel screenshots.** [Reloaded topic comparison](evidence/topic-ranking-comparison-fa.png) and [persisted quota controls](evidence/historical-replay-quota-fa.png). Full management layout and denied states remain open. |
-| `/review` | **Browser assertions.** Archived media selection and revoked version visibility after source scope changes. |
+| `/review` | **Authenticated screenshots.** Ranked analytical evidence in both languages. Browser assertions also cover archived media and revoked version visibility. |
 | `/review/[organizationId]` | **Browser assertions.** Case and task persistence, board ordering, conflict recovery and team assignment. |
 | `/sources/[organizationId]/[sourceId]` | **Authenticated screenshots.** [Populated](evidence/source-authenticated-populated.png) and [revoked](evidence/source-authenticated-revoked.png) after a real HTTP 403, plus a controlled denied-state capture. |
 | `/dashboard/[organizationId]` | **Screenshot.** Controlled populated and unavailable values, localization and responsive grid. Separate authenticated assertions cover scope changes and retry. |
@@ -38,11 +38,11 @@ The inventory covers the 18 App Router pages. Six have route-specific screenshot
 | `/intelligence/[organizationId]/observations/[observationId]` | **Browser assertions.** Deterministic analysis persistence, media/evidence controls and revocation. |
 | `/security` | **Browser assertions.** MFA enrollment and recovery-code use during an invitation journey. |
 | `/invitation` | **Browser assertions.** Controlled invitation acceptance and follow-on sign-in. |
-| `/account-action` | **No direct Edge assertion located.** Account verification and reset have separate isolated API integration evidence. |
+| `/account-action` | **Browser assertions.** Malformed and replayed links fail. A one-time synthetic reset link updates the password and the next sign-in succeeds. |
 
 ### Route access and browser evidence
 
-The public entry route `/` is functional for its tested navigation scope. The other 17 routes are partial at product-acceptance level. Their tables below record implemented workflows, route-level assertions and sampled screenshots. `/account-action` has isolated API evidence and still needs direct browser verification. No route is classified as a placeholder based on this inventory.
+The public entry route `/` is functional for its tested navigation scope. The other 17 routes are partial at product-acceptance level. Their tables below record implemented workflows, route-level assertions and sampled screenshots.
 
 Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organizations/:organizationId`. Access describes the protected operation, since the frontend route shell can often render before an API returns 401 or 403. The browser column lists assertions present in the authenticated Playwright source. It does not assert that a particular run passed. See the [identity scenarios](../../tests/e2e/identity.spec.ts), [report scenario](../../tests/e2e/report-execution.spec.ts) and [test evidence](../TEST-EVIDENCE.md).
 
@@ -65,7 +65,7 @@ Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organiza
 | `/intelligence/[organizationId]/observations/[observationId]` | Actor with current observation, source and connection grants; analysis output stays scoped to the requester. `{org}/intelligence/observations/:observationId` and nested run/correction routes. | Deterministic analysis persistence, media/evidence interactions and revocation. |
 | `/security` | Current account actor, with additional proof for sensitive mutations. `mfa` and `account-actions/email-change`. | Invitation journey continues into MFA enrollment and recovery-code use. |
 | `/invitation` | Public acceptance form; server validates invitation and eligibility. `invitations/accept`. | Acceptance of a controlled invitation and subsequent sign-in. |
-| `/account-action` | Public request and token-confirmation forms. `account-actions/request`, `account-actions/confirm`. | No direct scenario located in the authenticated spec; account lifecycle integration is separate. |
+| `/account-action` | Public request and token-confirmation forms. `account-actions/request`, `account-actions/confirm`. | Synthetic reset in Edge verifies fragment removal, localized feedback, replay denial and subsequent sign-in. |
 
 ### Remaining visual acceptance
 
@@ -129,5 +129,6 @@ The archive evidence workflow uses the optimized build based on `4dde08c`, an au
 | [Analytical archive, Persian](evidence/topic-evidence-archive-fa.png) | KUI-09, `/review`, organization manager, scoped synthetic observation | Persian RTL, light, 1280 × 720 |
 | [Analytical archive, English](evidence/topic-evidence-archive-en.png) | KUI-09, `/review`, organization manager, same synthetic observation | English LTR, light, 1280 × 720 |
 | [Recent job center](evidence/job-center-fa.png) | KUI-15, `/management`, organization manager, persisted queued and cancelled synthetic historical jobs | Persian RTL, light, 1280 × 720 |
+| [Server-filtered job center](evidence/job-center-filtered-fa.png) | KUI-15, `/management`, follow-up to `7f5b19c`, organization manager, persisted jobs with an applied type filter and card layout | Persian RTL, light, 1280 × 720 |
 
 Use the authenticated PGlite Edge harness with `KAVOSH_CAPTURE_UI_EVIDENCE=1` and `--grep 'binds a Persian topic'`. The archive, intelligence, job and notification families remain partial. Evidence for the eight viewport widths in the earlier dashboard audit applies to that dashboard. Cross-route assistive technology and contrast acceptance remain open.

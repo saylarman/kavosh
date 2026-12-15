@@ -8,6 +8,10 @@ const archiveParameters = [
   "observedEnd",
   "publishedFrom",
   "publishedThrough",
+  "rankedTerm",
+  "rankedKind",
+  "expression",
+  "expressionKind",
 ] as const;
 
 type ArchiveParameter = (typeof archiveParameters)[number];
@@ -36,7 +40,7 @@ export function readArchiveLink(
       // Repeated or overlong filters must fail validation rather than widen the search.
       query.set(
         field,
-        typeof value === "string" && value.length <= 100 ? value : "invalid",
+        typeof value === "string" && value.length <= 200 ? value : "\u0000",
       );
     }
   }

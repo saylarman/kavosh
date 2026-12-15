@@ -25,7 +25,10 @@ type TermSuggestion = {
   expired: boolean;
   decision: "USEFUL" | "DISMISSED" | null;
   revision: number;
+  applied: boolean;
 };
+
+type TargetRule = { id: string; name: string; currentVersion: number };
 
 type TermSuggestions = {
   truncated?: boolean;
@@ -63,6 +66,13 @@ const copy = {
     termHistory: "تاریخچهٔ پیشنهادها",
     reviewHistory: "تاریخچهٔ بازخورد",
     reviewCleared: "بازخورد پاک شد",
+    apply: "الزام این عبارت در قاعده",
+    applyRule: "قاعدهٔ شخصی فعال",
+    applySubmit: "ثبت نسخهٔ جدید قاعده",
+    applyBasis: "این عبارت به شرط‌های لازم قاعده افزوده می‌شود.",
+    applied: "در قاعده اعمال شد",
+    noRules: "قاعدهٔ شخصی فعال و مجازی یافت نشد.",
+    applyFailed: "قاعده به‌روز نشد. پیشنهاد و قاعده را دوباره بررسی کنید.",
     expired: "منقضی‌شده",
     termsBasis:
       "عبارت‌ها در دست‌کم دو مطلب متفاوت از این منبع که با قواعد فعال شما منطبق‌اند، تکرار شده‌اند.",
@@ -100,6 +110,15 @@ const copy = {
     termHistory: "Recommendation history",
     reviewHistory: "Feedback history",
     reviewCleared: "Feedback cleared",
+    apply: "Require this term in a rule",
+    applyRule: "Active personal rule",
+    applySubmit: "Save new rule version",
+    applyBasis:
+      "This term will become a required condition in the selected rule.",
+    applied: "Applied to a rule",
+    noRules: "No active personal rules are available.",
+    applyFailed:
+      "The rule could not be updated. Check the recommendation and rule again.",
     expired: "Expired",
     termsBasis:
       "Each term appears in at least two distinct posts from this source that matched your active rules.",
@@ -174,6 +193,12 @@ export function SourceRecommendations({
     }
   }
   const [terms, setTerms] = useState<TermSuggestions>();
+  const [target, setTarget] = useState<{
+    termId: string;
+    rules: TargetRule[];
+  }>();
+  const [targetRule, setTargetRule] = useState("");
+  const [applyError, setApplyError] = useState(false);
   const [termEvents, setTermEvents] = useState<{
     id: string;
     events?: TermEvent[];
@@ -184,6 +209,8 @@ export function SourceRecommendations({
 
   async function loadTerms(history = false) {
     setTerms(undefined);
+    setTarget(undefined);
+    setApplyError(false);
     setTermEvents(undefined);
     setTermsStatus("busy");
     try {
@@ -209,6 +236,63 @@ export function SourceRecommendations({
       setTermsStatus(undefined);
     } catch {
       setTermsStatus("message");
+    }
+  }
+
+  async function pickRule(termId: string) {
+    setTarget(undefined);
+    setTargetRule("");
+    setApplyError(false);
+    setSaving(true);
+    try {
+      const response = await fetch(endpoint + "/recommendations/terms/rules", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+      });
+      if ([401, 403, 404].includes(response.status)) {
+        await loadTerms(true);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const rules: TargetRule[] = await response.json();
+      setTarget({ termId, rules });
+    } catch {
+      setApplyError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function applyTerm(term: TermSuggestion) {
+    const rule = target?.rules.find(({ id }) => id === targetRule);
+    if (!rule) return;
+    setSaving(true);
+    setApplyError(false);
+    try {
+      const response = await fetch(
+        endpoint + "/recommendations/terms/" + term.id + "/accept",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ruleId: rule.id,
+            ruleVersion: rule.currentVersion,
+            revision: term.revision,
+          }),
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      if ([401, 403, 404, 409].includes(response.status)) {
+        await loadTerms(true);
+        if (response.status === 409) setApplyError(true);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      await loadTerms(true);
+    } catch {
+      setApplyError(true);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -440,6 +524,7 @@ export function SourceRecommendations({
           </p>
         )}
         {terms?.truncated && <p>{words.termLimited}</p>}
+        {applyError && <p role="alert">{words.applyFailed}</p>}
         {terms?.suggestions.length === 0 && <p>{words.termsEmpty}</p>}
         {terms && terms.suggestions.length > 0 && (
           <ol>
@@ -477,6 +562,7 @@ export function SourceRecommendations({
                   ))}
                 </ul>
                 {term.expired && <p>{words.expired}</p>}
+                {term.applied && <p role="status">{words.applied}</p>}
                 {term.decision && (
                   <p role="status">
                     {term.decision === "USEFUL"
@@ -484,7 +570,7 @@ export function SourceRecommendations({
                       : words.dismissed}
                   </p>
                 )}
-                {term.revision > 0 && (
+                {term.revision > Number(term.applied) && (
                   <button
                     type="button"
                     disabled={saving}
@@ -515,8 +601,17 @@ export function SourceRecommendations({
                     )}
                   </ol>
                 )}
-                {!term.expired && (
+                {!term.expired && !term.applied && (
                   <div>
+                    {term.decision !== "DISMISSED" && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void pickRule(term.id)}
+                      >
+                        {words.apply}
+                      </button>
+                    )}
                     {term.decision !== "USEFUL" && (
                       <button
                         type="button"
@@ -546,6 +641,43 @@ export function SourceRecommendations({
                     )}
                   </div>
                 )}
+                {target?.termId === term.id &&
+                  !term.applied &&
+                  !term.expired &&
+                  term.decision !== "DISMISSED" &&
+                  (target.rules.length ? (
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void applyTerm(term);
+                      }}
+                    >
+                      <p>{words.applyBasis}</p>
+                      <label>
+                        {words.applyRule}
+                        <select
+                          required
+                          disabled={saving}
+                          value={targetRule}
+                          onChange={(event) =>
+                            setTargetRule(event.target.value)
+                          }
+                        >
+                          <option value="">{words.applyRule}</option>
+                          {target.rules.map((rule) => (
+                            <option key={rule.id} value={rule.id}>
+                              {rule.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button type="submit" disabled={!targetRule || saving}>
+                        {words.applySubmit}
+                      </button>
+                    </form>
+                  ) : (
+                    <p role="status">{words.noRules}</p>
+                  ))}
               </li>
             ))}
           </ol>

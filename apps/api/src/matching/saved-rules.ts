@@ -45,6 +45,11 @@ import {
 import { topicAudience } from "./topic-access";
 import { matchContent, parseRule } from "./rules";
 import {
+  matchingRuleView as view,
+  validatedRuleDefinition,
+  versionMatchingRule,
+} from "./rule-version";
+import {
   controlHistoricalMatchingJob,
   enqueueHistoricalMatchingJob,
   historicalMatchingJobRuleScope,
@@ -224,17 +229,6 @@ function historicalRuleScope(
     visibility: { in: ["ORGANIZATION", "TEAM"] },
   };
 }
-
-const view = {
-  id: true,
-  name: true,
-  active: true,
-  currentVersion: true,
-  visibility: true,
-  sourceId: true,
-  teamId: true,
-  topicId: true,
-} as const;
 
 @Controller("organizations/:organizationId/saved-rules")
 export class SavedRulesController {
@@ -472,7 +466,7 @@ export class SavedRulesController {
   ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
-    const definition = this.definition(input.rule);
+    const definition = validatedRuleDefinition(input.rule);
     return this.mutate(async (tx) => {
       await this.requireMember(tx, organizationId, userId);
       const visibility = input.visibility ?? "PERSONAL";
@@ -615,66 +609,15 @@ export class SavedRulesController {
   ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
-    const definition = this.definition(input.rule);
-    return this.mutate(async (tx) => {
-      const current = await tx.matchingRule.findFirst({
-        where: { ...editableMatchingRule(organizationId, userId), id },
-        select: view,
-      });
-      if (!current) throw new ForbiddenException();
-      if (current.currentVersion !== input.expectedVersion)
-        throw new ConflictException("The rule changed. Reload before editing.");
-      if (
-        input.topicId &&
-        !(await tx.matchingTopic.findFirst({
-          where: {
-            id: input.topicId,
-            organizationId,
-            status: "ACTIVE",
-            visibility: current.visibility,
-            ...(current.visibility === "PERSONAL" ? { ownerId: userId } : {}),
-            ...(current.visibility === "TEAM"
-              ? { teamId: current.teamId }
-              : {}),
-          },
-          select: { id: true },
-        }))
-      )
-        throw new ForbiddenException();
-      const next = await tx.matchingRule.updateManyAndReturn({
-        where: {
-          ...editableMatchingRule(organizationId, userId),
-          id,
-          currentVersion: input.expectedVersion,
-        },
-        data: {
-          name: input.name.trim(),
-          active: input.active,
-          topicId: input.topicId,
-          currentVersion: { increment: 1 },
-        },
-        select: view,
-      });
-      if (!next.length) throw new ConflictException("The rule changed");
-      await tx.matchingRuleVersion.create({
-        data: {
-          organizationId,
-          ruleId: id,
-          version: next[0].currentVersion,
-          definition,
-          topicId: next[0].topicId,
-        },
-      });
-      await this.audit(
+    const definition = validatedRuleDefinition(input.rule);
+    const correlationId = String(response.getHeader("x-correlation-id"));
+    return this.mutate((tx) =>
+      versionMatchingRule(
         tx,
-        response,
-        organizationId,
-        userId,
-        id,
-        "matching.rule_versioned",
-      );
-      return next[0];
-    });
+        { organizationId, userId, id, correlationId },
+        { ...input, definition },
+      ),
+    );
   }
 
   @Get(":id/historical-jobs")
@@ -994,17 +937,6 @@ export class SavedRulesController {
       select: { userId: true },
     });
     if (!member) throw new ForbiddenException();
-  }
-  private definition(input: unknown): Prisma.InputJsonValue {
-    try {
-      const rule = parseRule(input);
-      matchContent("", rule);
-      return JSON.parse(JSON.stringify(rule));
-    } catch (error) {
-      if (error instanceof RangeError)
-        throw new BadRequestException("Invalid matching rule");
-      throw error;
-    }
   }
   private audit(
     tx: Prisma.TransactionClient,

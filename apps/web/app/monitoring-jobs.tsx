@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import styles from "./monitoring-jobs.module.css";
 
 const kinds = {
   MATCH_OBSERVATION: ["تطبیق مشاهده", "Observation matching"],
@@ -120,15 +121,16 @@ function relatedPath(organizationId: string, job: Job) {
 }
 
 export function MonitoringJobs({ organizationId }: { organizationId: string }) {
-  const [results, setResults] = useState<Job[]>();
+  const [results, setResults] = useState<{
+    items: Job[];
+    next: string | null;
+  }>();
   const [error, setError] = useState(false);
   const [actionError, setActionError] = useState(false);
   const [pending, setPending] = useState(false);
-  const [kind, setKind] = useState("");
-  const [status, setStatus] = useState("");
-  const [date, setDate] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
+  const [filters, setFilters] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+  const after = history.at(-1);
   const [language, setLanguage] = useState(0);
   const [busy, setBusy] = useState(false);
   const retryKeys = useRef(new Map<string, string>());
@@ -141,15 +143,17 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
     async function load() {
       setPending(true);
       try {
-        const response = await fetch(base + "/monitoring-jobs", {
+        const params = new URLSearchParams(filters);
+        params.set("limit", "10");
+        if (after) params.set("after", after);
+        const response = await fetch(base + "/monitoring-jobs?" + params, {
           cache: "no-store",
           signal: controller.signal,
         });
         if (!response.ok) throw new Error();
-        const results: Job[] = await response.json();
+        const results = await response.json();
         if (!controller.signal.aborted) {
           setResults(results);
-          setPage(0);
           setError(false);
         }
       } catch {
@@ -163,7 +167,7 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [base, revision]);
+  }, [base, revision, filters, after]);
 
   async function operate(
     job: Job,
@@ -189,32 +193,24 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
       if (!response.ok) throw new Error();
       retryKeys.current.delete(job.id);
     } catch {
-      setResults(undefined);
       setActionError(true);
     } finally {
+      setResults(undefined);
       setRevision((value) => value + 1);
       setBusy(false);
     }
   }
 
-  const filtered = results?.filter(
-    (job) =>
-      (!kind || job.kind === kind) &&
-      (!status || job.status === status) &&
-      (!date || job.createdAt.slice(0, 10) === date) &&
-      [job.id, job.source, job.correlationId].some((value) =>
-        value?.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-      ),
-  );
   const formatter = new Intl.DateTimeFormat(t("fa-IR", "en-GB"), {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone: "UTC",
   });
-  const pageSize = 10;
+  const items = !pending ? results?.items : undefined;
 
   return (
     <section
+      className={styles.workspace}
       aria-labelledby="job-center"
       lang={t("fa", "en")}
       dir={t("rtl", "ltr")}
@@ -233,7 +229,10 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
       <button
         type="button"
         disabled={pending || busy}
-        onClick={() => setRevision((value) => value + 1)}
+        onClick={() => {
+          setResults(undefined);
+          setRevision((value) => value + 1);
+        }}
       >
         {t("دریافت وضعیت پردازش", "Refresh job status")}
       </button>
@@ -245,176 +244,180 @@ export function MonitoringJobs({ organizationId }: { organizationId: string }) {
             : t("انجام عملیات ممکن نشد.", "Could not complete the action.")}
         </p>
       )}
-      {results && (
-        <>
-          <p>
-            {t("حداکثر ۵۰ کار اخیر مجاز", "Up to 50 recent authorized jobs")}
-          </p>
-          <label>
-            {t("نوع", "Type")}
-            <select
-              value={kind}
-              onChange={(event) => {
-                setKind(event.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">{t("همه", "All")}</option>
-              {Object.entries(kinds).map(([key, words]) => (
-                <option key={key} value={key}>
-                  {words[language]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t("وضعیت", "Status")}
-            <select
-              value={status}
-              onChange={(event) => {
-                setStatus(event.target.value);
-                setPage(0);
-              }}
-            >
-              <option value="">{t("همه", "All")}</option>
-              {Object.entries(statuses).map(([key, words]) => (
-                <option key={key} value={key}>
-                  {words[language]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t("تاریخ ایجاد (UTC)", "Creation date (UTC)")}
-            <input
-              type="date"
-              value={date}
-              onChange={(event) => {
-                setDate(event.target.value);
-                setPage(0);
-              }}
-            />
-          </label>
-          <label>
-            {t("جست‌وجوی منبع یا شناسه", "Search source or ID")}
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setPage(0);
-              }}
-            />
-          </label>
-        </>
-      )}
-      {filtered?.length === 0 && <p>{t("کاری یافت نشد.", "No jobs found.")}</p>}
-      {filtered && filtered.length > 0 && (
-        <>
-          <p role="status">
-            {filtered.length} {t("کار", "jobs")}
-          </p>
-          <ul>
-            {filtered
-              .slice(page * pageSize, (page + 1) * pageSize)
-              .map((job) => {
-                const related = relatedPath(organizationId, job);
-                const operation = operationFor(job);
-                return (
-                  <li key={job.kind + job.id}>
-                    <strong>{kinds[job.kind][language]}</strong>
-                    {" · "}
-                    {statuses[job.status]?.[language] ?? job.status}
-                    {" · "}
-                    <time dateTime={job.createdAt}>
-                      {formatter.format(new Date(job.createdAt))} UTC
-                    </time>
-                    {related && (
-                      <p>
-                        <Link href={related}>
-                          {job.source ?? t("منبع مرتبط", "Related resource")}
-                        </Link>
-                      </p>
+      <form
+        className={styles.filters}
+        onSubmit={(event) => {
+          event.preventDefault();
+          const values = new FormData(event.currentTarget);
+          const selection = new URLSearchParams();
+          for (const [name, value] of values) {
+            if (typeof value === "string" && value.trim())
+              selection.set(name, value.trim());
+          }
+          setResults(undefined);
+          setHistory([]);
+          setFilters(selection.toString());
+          setRevision((value) => value + 1);
+        }}
+      >
+        <label>
+          {t("نوع", "Type")}
+          <select name="kind">
+            <option value="">{t("همه", "All")}</option>
+            {Object.entries(kinds).map(([key, words]) => (
+              <option key={key} value={key}>
+                {words[language]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t("وضعیت", "Status")}
+          <select name="status">
+            <option value="">{t("همه", "All")}</option>
+            {Object.entries(statuses).map(([key, words]) => (
+              <option key={key} value={key}>
+                {words[language]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t("تاریخ ایجاد (UTC)", "Creation date (UTC)")}
+          <input type="date" name="date" />
+        </label>
+        <label>
+          {t("نام منبع یا شناسهٔ کامل", "Source name or full ID")}
+          <input type="search" name="q" maxLength={120} />
+        </label>
+        <button type="submit" disabled={pending || busy}>
+          {t("اعمال فیلترها", "Apply filters")}
+        </button>
+      </form>
+      {items?.length === 0 && <p>{t("کاری یافت نشد.", "No jobs found.")}</p>}
+      {items && items.length > 0 && (
+        <ul className={styles.jobs}>
+          {items.map((job) => {
+            const related = relatedPath(organizationId, job);
+            const operation = operationFor(job);
+            return (
+              <li className={styles.job} key={job.kind + job.id}>
+                <strong>{kinds[job.kind][language]}</strong>
+                {" · "}
+                {statuses[job.status]?.[language] ?? job.status}
+                {" · "}
+                <time dateTime={job.createdAt}>
+                  {formatter.format(new Date(job.createdAt))} UTC
+                </time>
+                {related && (
+                  <p>
+                    <Link href={related}>
+                      {job.source ?? t("منبع مرتبط", "Related resource")}
+                    </Link>
+                  </p>
+                )}
+                {job.processed !== undefined && job.selectedCount != null && (
+                  <p>
+                    {t("پردازش‌شده", "Processed")} {job.processed} /{" "}
+                    {job.selectedCount}
+                    {job.selectedCount > 0 && (
+                      <progress
+                        aria-label={t("پیشرفت پردازش", "Processing progress")}
+                        max={job.selectedCount}
+                        value={job.processed}
+                      />
                     )}
-                    {job.processed !== undefined &&
-                      job.selectedCount != null && (
-                        <p>
-                          {t("پردازش‌شده", "Processed")} {job.processed} /{" "}
-                          {job.selectedCount}
-                        </p>
-                      )}
-                    <details>
-                      <summary>{t("جزئیات", "Details")}</summary>
-                      <dl>
-                        <dt>{t("شناسه", "ID")}</dt>
+                  </p>
+                )}
+                <details>
+                  <summary>{t("جزئیات", "Details")}</summary>
+                  <dl>
+                    <dt>{t("شناسه", "ID")}</dt>
+                    <dd>
+                      <bdi>{job.id}</bdi>
+                    </dd>
+                    {job.attempts !== undefined && (
+                      <>
+                        <dt>{t("تلاش‌ها", "Attempts")}</dt>
+                        <dd>{job.attempts}</dd>
+                      </>
+                    )}
+                    {job.finishedAt && (
+                      <>
+                        <dt>{t("پایان", "Finished")}</dt>
                         <dd>
-                          <bdi>{job.id}</bdi>
+                          <time dateTime={job.finishedAt}>
+                            {formatter.format(new Date(job.finishedAt))} UTC
+                          </time>
                         </dd>
-                        {job.attempts !== undefined && (
-                          <>
-                            <dt>{t("تلاش‌ها", "Attempts")}</dt>
-                            <dd>{job.attempts}</dd>
-                          </>
-                        )}
-                        {job.finishedAt && (
-                          <>
-                            <dt>{t("پایان", "Finished")}</dt>
-                            <dd>
-                              <time dateTime={job.finishedAt}>
-                                {formatter.format(new Date(job.finishedAt))} UTC
-                              </time>
-                            </dd>
-                          </>
-                        )}
-                        {job.failureCode && (
-                          <>
-                            <dt>{t("خطا", "Failure")}</dt>
-                            <dd>
-                              <bdi>{job.failureCode}</bdi>
-                            </dd>
-                          </>
-                        )}
-                        {job.correlationId && (
-                          <>
-                            <dt>{t("شناسه پیگیری", "Correlation ID")}</dt>
-                            <dd>
-                              <bdi>{job.correlationId}</bdi>
-                            </dd>
-                          </>
-                        )}
-                      </dl>
-                    </details>
-                    {operation && (
-                      <button
-                        type="button"
-                        disabled={busy || pending}
-                        onClick={() => void operate(job, operation)}
-                      >
-                        {operation.action === "cancel"
-                          ? t("لغو کار", "Cancel job")
-                          : t("تلاش مجدد", "Retry job")}
-                      </button>
+                      </>
                     )}
-                  </li>
-                );
-              })}
-          </ul>
-          <button
-            type="button"
-            disabled={page === 0}
-            onClick={() => setPage((value) => value - 1)}
-          >
-            {t("قبلی", "Previous")}
-          </button>
-          <button
-            type="button"
-            disabled={(page + 1) * pageSize >= filtered.length}
-            onClick={() => setPage((value) => value + 1)}
-          >
-            {t("بعدی", "Next")}
-          </button>
-        </>
+                    {job.failureCode && (
+                      <>
+                        <dt>{t("خطا", "Failure")}</dt>
+                        <dd>
+                          <bdi>{job.failureCode}</bdi>
+                        </dd>
+                      </>
+                    )}
+                    {job.correlationId && (
+                      <>
+                        <dt>{t("شناسه پیگیری", "Correlation ID")}</dt>
+                        <dd>
+                          <bdi>{job.correlationId}</bdi>
+                        </dd>
+                      </>
+                    )}
+                  </dl>
+                </details>
+                {operation && (
+                  <button
+                    type="button"
+                    disabled={busy || pending}
+                    onClick={() => void operate(job, operation)}
+                  >
+                    {operation.action === "cancel"
+                      ? t("لغو کار", "Cancel job")
+                      : t("تلاش مجدد", "Retry job")}
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
+      <nav
+        className={styles.pagination}
+        aria-label={t("صفحه‌بندی کارها", "Job pagination")}
+      >
+        <button
+          type="button"
+          disabled={pending || busy || history.length === 0}
+          onClick={() => {
+            setResults(undefined);
+            setHistory((values) => values.slice(0, -1));
+          }}
+        >
+          {t("قبلی", "Previous")}
+        </button>
+        <span aria-live="polite">
+          {t("صفحه", "Page")}{" "}
+          {(history.length + 1).toLocaleString(t("fa-IR", "en-GB"))}
+        </span>
+        <button
+          type="button"
+          disabled={pending || busy || !results?.next}
+          onClick={() => {
+            const next = results?.next;
+            if (next) {
+              setResults(undefined);
+              setHistory((values) => [...values, next]);
+            }
+          }}
+        >
+          {t("بعدی", "Next")}
+        </button>
+      </nav>
     </section>
   );
 }

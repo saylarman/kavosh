@@ -57,6 +57,7 @@ const copy = {
     nextEvidence: "صفحهٔ بعد شواهد",
     analysis: "جزئیات مشاهده",
     archive: "نمایش مشاهده در بایگانی",
+    archiveTerm: "نمایش شواهد رتبه‌بندی در بایگانی",
     unpublished: "تاریخ انتشار ناموجود",
     priorWindow: "نمایش رتبه‌های دورهٔ قبلی",
     source: "منبع فراوانی",
@@ -98,6 +99,7 @@ const copy = {
     nextEvidence: "Next evidence page",
     analysis: "Observation details",
     archive: "Open observation in archive",
+    archiveTerm: "Open ranked evidence in archive",
     unpublished: "Publication date unavailable",
     priorWindow: "Show previous period rankings",
     source: "Frequency source",
@@ -224,6 +226,27 @@ function FrequencyPanel({
   }, [item, data, dates, days, endpoint, network, rule, showPrior, source]);
   const displayed = showPrior ? data?.previous : data;
   const appliedDates = new URLSearchParams(dates);
+  function termArchive(
+    term: string,
+    kind: "keywords" | "hashtags",
+    observation?: string,
+  ) {
+    return archiveLink(organizationId, language, {
+      observation,
+      topicId,
+      source,
+      ruleId: rule,
+      provider: network,
+      observedStart: showPrior ? data?.previousFrom : data?.from,
+      observedEnd: showPrior ? data?.from : data?.through,
+      publishedFrom: appliedDates.get("publishedFrom") ?? undefined,
+      publishedThrough: appliedDates.get("publishedThrough") ?? undefined,
+      rankedTerm: term,
+      rankedKind: kind,
+      expression: appliedDates.get("expression") ?? undefined,
+      expressionKind: appliedDates.get("expressionKind") ?? undefined,
+    });
+  }
   function clear() {
     setItem(undefined);
     setEvidence(undefined);
@@ -452,6 +475,9 @@ function FrequencyPanel({
           <h4>
             {t.evidence} · <bdi>{item.term}</bdi>
           </h4>
+          {evidence && !evidenceError && evidence.entries.length > 0 && (
+            <a href={termArchive(item.term, item.kind)}>{t.archiveTerm}</a>
+          )}
           {evidenceError ? (
             <p role="alert">{t.error}</p>
           ) : !evidence ? (
@@ -485,23 +511,7 @@ function FrequencyPanel({
                     {t.analysis}
                   </a>
                   {" · "}
-                  <a
-                    href={archiveLink(organizationId, language, {
-                      observation: entry.id,
-                      topicId,
-                      source,
-                      ruleId: rule,
-                      provider: network,
-                      observedStart: showPrior
-                        ? data?.previousFrom
-                        : data?.from,
-                      observedEnd: showPrior ? data?.from : data?.through,
-                      publishedFrom:
-                        appliedDates.get("publishedFrom") ?? undefined,
-                      publishedThrough:
-                        appliedDates.get("publishedThrough") ?? undefined,
-                    })}
-                  >
+                  <a href={termArchive(item.term, item.kind, entry.id)}>
                     {t.archive}
                   </a>
                 </li>

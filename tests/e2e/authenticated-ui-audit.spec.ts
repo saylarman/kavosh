@@ -141,6 +141,10 @@ test("authenticated Edge audit captures a populated source and its revoked state
       });
     }
   } finally {
-    await db.$disconnect();
+    try {
+      await page.unrouteAll({ behavior: "wait" });
+    } finally {
+      await db.$disconnect();
+    }
   }
 });

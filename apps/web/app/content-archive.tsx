@@ -56,6 +56,8 @@ const copy = {
     search: "جست‌وجو",
     refresh: "به‌روزرسانی مشاهده‌ها",
     error: "دریافت مشاهده‌ها ممکن نشد.",
+    tooLarge:
+      "نمونهٔ شواهد از حد بررسی بزرگ‌تر است. یک بازه یا منبع محدودتر انتخاب کنید.",
     loading: "در حال دریافت مشاهده‌ها…",
     empty: "مشاهدهٔ قابل نمایش وجود ندارد.",
     analyze: "تحلیل مشاهده",
@@ -90,6 +92,7 @@ const copy = {
     remove: "حذف",
     savedError: "مدیریت جست‌وجوهای ذخیره‌شده ممکن نشد.",
     analyticalScope: "محدودهٔ شواهد تحلیلی اعمال شده است.",
+    rankedTerm: "عبارت رتبه‌بندی‌شده",
     clearAnalyticalScope: "پاک کردن محدودهٔ تحلیل",
   },
   en: {
@@ -113,6 +116,8 @@ const copy = {
     search: "Search",
     refresh: "Refresh observations",
     error: "Could not load observations.",
+    tooLarge:
+      "The evidence sample exceeds the analysis limit. Choose a narrower date range or source.",
     loading: "Loading observations…",
     empty: "No authorized observations match.",
     analyze: "Analyze observation",
@@ -147,6 +152,7 @@ const copy = {
     remove: "Remove",
     savedError: "Could not manage saved searches.",
     analyticalScope: "Analytical evidence scope applied.",
+    rankedTerm: "Ranked expression",
     clearAnalyticalScope: "Clear analysis scope",
   },
 };
@@ -312,7 +318,7 @@ export function ContentArchive({
   const [entries, setEntries] = useState<Entry[]>();
   const [openMedia, setOpenMedia] = useState<string>();
   const [openHistory, setOpenHistory] = useState<string>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<"error" | "tooLarge">();
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState(initialQuery);
   const [filters, setFilters] = useState(initialFilters);
@@ -332,12 +338,21 @@ export function ContentArchive({
   const currentFilters = new URLSearchParams(filters);
   const currentTopic = currentFilters.get("topicId");
   const analysisFields = (
-    ["observation", "ruleId", "observedStart", "observedEnd"] as const
+    [
+      "observation",
+      "ruleId",
+      "observedStart",
+      "observedEnd",
+      "rankedTerm",
+      "rankedKind",
+      "expression",
+      "expressionKind",
+    ] as const
   ).filter((field) => currentFilters.has(field));
 
   function applySearch(text: string, submitted: URLSearchParams) {
     setEntries(undefined);
-    setError(false);
+    setError(undefined);
     setOpenHistory(undefined);
     setOpenMedia(undefined);
     setAfter(undefined);
@@ -402,17 +417,25 @@ export function ContentArchive({
           "/api/v1/organizations/" + organizationId + "/content?" + params,
           { cache: "no-store", signal: controller.signal },
         );
+        if (response.status === 413) {
+          if (!controller.signal.aborted) {
+            setEntries(undefined);
+            setNext(null);
+            setError("tooLarge");
+          }
+          return;
+        }
         if (!response.ok) throw new Error();
         const page: { entries: Entry[]; next: string | null } =
           await response.json();
         if (controller.signal.aborted) return;
         setEntries(page.entries);
         setNext(page.next);
-        setError(false);
+        setError(undefined);
       } catch {
         if (!controller.signal.aborted) {
           setEntries(undefined);
-          setError(true);
+          setError("error");
         }
       }
     }
@@ -445,6 +468,12 @@ export function ContentArchive({
       {analysisFields.length > 0 && (
         <p className={styles.analyticalScope}>
           {words.analyticalScope}{" "}
+          {entries && !error && currentFilters.has("rankedTerm") && (
+            <>
+              {words.rankedTerm} ·{" "}
+              <bdi>{currentFilters.get("rankedTerm")}</bdi>{" "}
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -721,7 +750,7 @@ export function ContentArchive({
         type="button"
         onClick={() => {
           setEntries(undefined);
-          setError(false);
+          setError(undefined);
           setAfter(undefined);
           setNext(null);
           setRevision((value) => value + 1);
@@ -730,7 +759,7 @@ export function ContentArchive({
         {words.refresh}
       </button>
       {error ? (
-        <p role="alert">{words.error}</p>
+        <p role="alert">{words[error]}</p>
       ) : !entries ? (
         <p role="status">{words.loading}</p>
       ) : entries.length === 0 ? (

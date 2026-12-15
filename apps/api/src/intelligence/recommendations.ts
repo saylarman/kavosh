@@ -15,9 +15,18 @@ import {
   Req,
 } from "@nestjs/common";
 import { Prisma, type TermRecommendation } from "@prisma/client";
-import { IsIn, IsInt, Min } from "class-validator";
+import { IsIn, IsInt, IsUUID, Min } from "class-validator";
 import type { Request } from "express";
-import { personalRuleOwnedBy } from "../matching/scope";
+import {
+  availableMatchingTopic,
+  editableMatchingRule,
+  personalRuleOwnedBy,
+} from "../matching/scope";
+import {
+  validatedRuleDefinition,
+  versionMatchingRule,
+} from "../matching/rule-version";
+import { normalizeContent, parseRule, type Rule } from "../matching/rules";
 import { Database } from "../identity/database";
 import { SessionAccess } from "../identity/session-access";
 import { authorizedSource } from "./ranking";
@@ -47,6 +56,44 @@ class TermFeedbackInput {
   revision!: number;
 }
 
+class AcceptTermInput {
+  @IsUUID()
+  ruleId!: string;
+
+  @IsInt()
+  @Min(1)
+  ruleVersion!: number;
+
+  @IsInt()
+  @Min(0)
+  revision!: number;
+}
+
+function requiredTerm(definition: unknown, row: TermRecommendation) {
+  const rule = parseRule(definition);
+  const term: Rule = {
+    kind: "term",
+    value: row.value,
+    hashtag: row.kind === "HASHTAG",
+  };
+  const clauses = rule.kind === "and" ? rule.rules : [rule];
+  const comparable = (value: string) => {
+    const normalized = normalizeContent(value);
+    return term.hashtag ? normalized.replace(/^#/u, "") : normalized;
+  };
+  const value = comparable(term.value);
+  const included = clauses.some(
+    (clause) =>
+      clause.kind === "term" &&
+      !clause.exact &&
+      Boolean(clause.hashtag) === term.hashtag &&
+      comparable(clause.value) === value,
+  );
+  if (included)
+    throw new ConflictException("The selected rule already requires this term");
+  return validatedRuleDefinition({ kind: "and", rules: [...clauses, term] });
+}
+
 function termConflict(error: unknown): never {
   if (
     error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -56,7 +103,14 @@ function termConflict(error: unknown): never {
   throw error;
 }
 
-function termProjection(row: TermRecommendation, now: Date) {
+const termAcceptance = {
+  acceptance: { select: { recommendationId: true } },
+} as const;
+type ProjectedTerm = Prisma.TermRecommendationGetPayload<{
+  include: typeof termAcceptance;
+}>;
+
+function termProjection(row: ProjectedTerm, now: Date) {
   return {
     id: row.id,
     value: row.value,
@@ -70,6 +124,7 @@ function termProjection(row: TermRecommendation, now: Date) {
     expired: row.expiresAt <= now,
     decision: row.decision,
     revision: row.revision,
+    applied: row.acceptance !== null,
   };
 }
 
@@ -212,6 +267,7 @@ export class SourceRecommendationsController {
             const row = await tx.termRecommendation.upsert({
               where: { organizationId_sourceId_actorId_fingerprint: identity },
               update: {},
+              include: termAcceptance,
               create: {
                 ...identity,
                 value,
@@ -222,9 +278,19 @@ export class SourceRecommendationsController {
                 expiresAt: new Date(+now + lookback),
               },
             });
-            saved.push(termProjection(row, now));
+            saved.push(row);
           }
-          return { days: 30, truncated, suggestions: saved };
+          const visible = await this.visibleAcceptances(
+            tx,
+            organizationId,
+            userId,
+            saved,
+          );
+          return {
+            days: 30,
+            truncated,
+            suggestions: visible.map((row) => termProjection(row, now)),
+          };
         },
         { isolationLevel: "Serializable" },
       )
@@ -251,6 +317,7 @@ export class SourceRecommendationsController {
           where: { organizationId, sourceId, actorId: userId },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: 60,
+          include: termAcceptance,
         });
         const allowed = await this.readableTermEvidence(
           tx,
@@ -259,11 +326,15 @@ export class SourceRecommendationsController {
           userId,
           rows,
         );
+        const visible = await this.visibleAcceptances(
+          tx,
+          organizationId,
+          userId,
+          rows.filter((row) => row.evidenceIds.every((id) => allowed.has(id))),
+        );
         const now = new Date();
         return {
-          suggestions: rows
-            .filter((row) => row.evidenceIds.every((id) => allowed.has(id)))
-            .map((row) => termProjection(row, now)),
+          suggestions: visible.map((row) => termProjection(row, now)),
         };
       },
       { isolationLevel: "RepeatableRead" },
@@ -322,8 +393,8 @@ export class SourceRecommendationsController {
             recommendationId,
           );
           const now = new Date();
-          if (row.expiresAt <= now)
-            throw new ConflictException("The recommendation expired");
+          if (row.expiresAt <= now || row.acceptance)
+            throw new ConflictException("The recommendation is unavailable");
           const decision = input.decision === "CLEAR" ? null : input.decision;
           if (row.decision === decision) return termProjection(row, now);
           if (row.revision !== input.revision)
@@ -332,6 +403,7 @@ export class SourceRecommendationsController {
           const updated = await tx.termRecommendation.update({
             where: { id: row.id, revision: row.revision },
             data: { decision, revision },
+            include: termAcceptance,
           });
           await tx.termRecommendationEvent.create({
             data: { recommendationId: row.id, revision, decision },
@@ -353,6 +425,137 @@ export class SourceRecommendationsController {
       .catch(termConflict);
   }
 
+  @Get("terms/rules")
+  @Header("Cache-Control", "no-store")
+  async termRules(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        await this.termSource(tx, organizationId, sourceId, userId);
+        return tx.matchingRule.findMany({
+          where: this.termRuleScope(organizationId, userId),
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          take: 100,
+          select: { id: true, name: true, currentVersion: true },
+        });
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  @Post("terms/:recommendationId/accept")
+  @Header("Cache-Control", "no-store")
+  async acceptTerm(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Param("recommendationId", ParseUUIDPipe) recommendationId: string,
+    @Body() input: AcceptTermInput,
+    @Req() request: Request,
+  ) {
+    this.access.requireOrigin(request);
+    const { userId } = await this.access.authenticate(request);
+    const correlationId = String(request.res?.getHeader("x-correlation-id"));
+    return this.db
+      .$transaction(
+        async (tx) => {
+          const row = await this.readableTerm(
+            tx,
+            organizationId,
+            sourceId,
+            userId,
+            recommendationId,
+          );
+          const target = await tx.matchingRule.findFirst({
+            where: {
+              ...this.termRuleScope(organizationId, userId),
+              id: input.ruleId,
+            },
+            select: { id: true, currentVersion: true },
+          });
+          if (!target) throw new ForbiddenException();
+          const accepted = await tx.termRecommendationAcceptance.findUnique({
+            where: { recommendationId: row.id },
+            select: { ruleId: true, ruleVersion: true, createdAt: true },
+          });
+          if (accepted) {
+            if (accepted.ruleId !== target.id)
+              throw new ConflictException(
+                "The recommendation has already been applied",
+              );
+            return { ...accepted, revision: row.revision };
+          }
+          if (row.expiresAt <= new Date() || row.decision === "DISMISSED")
+            throw new ConflictException("The recommendation is unavailable");
+          if (
+            row.revision !== input.revision ||
+            target.currentVersion !== input.ruleVersion
+          )
+            throw new ConflictException("The rule or recommendation changed");
+          const currentVersion = await tx.matchingRuleVersion.findUniqueOrThrow(
+            {
+              where: {
+                organizationId_ruleId_version: {
+                  organizationId,
+                  ruleId: target.id,
+                  version: target.currentVersion,
+                },
+              },
+              select: { definition: true },
+            },
+          );
+          const definition = requiredTerm(currentVersion.definition, row);
+          const updated = await versionMatchingRule(
+            tx,
+            { organizationId, userId, id: target.id, correlationId },
+            { expectedVersion: target.currentVersion, definition },
+          );
+          const recommendation = await tx.termRecommendation.update({
+            where: { id: row.id, revision: row.revision },
+            data: { revision: { increment: 1 } },
+            select: { revision: true },
+          });
+          const acceptance = await tx.termRecommendationAcceptance.create({
+            data: {
+              recommendationId: row.id,
+              organizationId,
+              ruleId: target.id,
+              ruleVersion: updated.currentVersion,
+            },
+            select: { ruleId: true, ruleVersion: true, createdAt: true },
+          });
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              actorId: userId,
+              action: "recommendations.term_accepted",
+              objectType: "termRecommendation",
+              objectId: row.id,
+              correlationId,
+            },
+          });
+          return { ...acceptance, revision: recommendation.revision };
+        },
+        { isolationLevel: "Serializable" },
+      )
+      .catch(termConflict);
+  }
+
+  private termRuleScope(
+    organizationId: string,
+    userId: string,
+  ): Prisma.MatchingRuleWhereInput {
+    return {
+      ...editableMatchingRule(organizationId, userId),
+      ...availableMatchingTopic,
+      active: true,
+      visibility: "PERSONAL",
+    };
+  }
+
   private async readableTerm(
     tx: Prisma.TransactionClient,
     organizationId: string,
@@ -368,6 +571,7 @@ export class SourceRecommendationsController {
         sourceId,
         actorId: userId,
       },
+      include: termAcceptance,
     });
     if (!row) throw new NotFoundException();
     const allowed = await this.readableTermEvidence(
@@ -379,16 +583,53 @@ export class SourceRecommendationsController {
     );
     if (!row.evidenceIds.every((id) => allowed.has(id)))
       throw new NotFoundException();
+    if (
+      !(await this.visibleAcceptances(tx, organizationId, userId, [row])).length
+    )
+      throw new NotFoundException();
     return row;
   }
 
-  private async termObservationScope(
+  private async visibleAcceptances(
     tx: Prisma.TransactionClient,
-    source: Prisma.MonitoringSourceWhereInput,
     organizationId: string,
     userId: string,
-  ): Promise<Prisma.ContentObservationWhereInput> {
-    const activeTopics = await tx.matchingTopic.findMany({
+    rows: ProjectedTerm[],
+  ) {
+    const acceptedIds = rows
+      .filter(({ acceptance }) => acceptance)
+      .map(({ id }) => id);
+    if (!acceptedIds.length) return rows;
+    const activeTopics = await this.activeTermTopics(
+      tx,
+      organizationId,
+      userId,
+    );
+    const acceptances = await tx.termRecommendationAcceptance.findMany({
+      where: {
+        organizationId,
+        recommendationId: { in: acceptedIds },
+        version: {
+          OR: [{ topicId: null }, { topicId: { in: activeTopics } }],
+          rule: this.termRuleScope(organizationId, userId),
+        },
+      },
+      select: { recommendationId: true },
+    });
+    const authorized = new Set(
+      acceptances.map(({ recommendationId }) => recommendationId),
+    );
+    return rows.filter(
+      ({ id, acceptance }) => !acceptance || authorized.has(id),
+    );
+  }
+
+  private async activeTermTopics(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+  ) {
+    const topics = await tx.matchingTopic.findMany({
       where: {
         organizationId,
         ownerId: userId,
@@ -397,15 +638,26 @@ export class SourceRecommendationsController {
       },
       select: { id: true },
     });
+    return topics.map(({ id }) => id);
+  }
+
+  private async termObservationScope(
+    tx: Prisma.TransactionClient,
+    source: Prisma.MonitoringSourceWhereInput,
+    organizationId: string,
+    userId: string,
+  ): Promise<Prisma.ContentObservationWhereInput> {
+    const activeTopics = await this.activeTermTopics(
+      tx,
+      organizationId,
+      userId,
+    );
     return {
       organizationId,
       matches: {
         some: {
           ruleVersion: {
-            OR: [
-              { topicId: null },
-              { topicId: { in: activeTopics.map(({ id }) => id) } },
-            ],
+            OR: [{ topicId: null }, { topicId: { in: activeTopics } }],
             rule: {
               ...personalRuleOwnedBy(userId),
               active: true,

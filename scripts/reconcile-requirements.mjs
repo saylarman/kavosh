@@ -44,6 +44,10 @@ const review = {
   },
 };
 const integrationEvidence = {
+  "KAV-01-006":
+    "Controlled six-kind Job Center projects authorized domain records, reuses cancel and retry, and verifies stable filtering, cursors and independent source and connection revocation",
+  "KAV-03-007":
+    "Controlled accounts verify one-time synthetic mail links, reset and replay denial, and updated-password sign-in in authenticated Edge",
   "KAV-10-005":
     "Controlled topic ranking verifies actual zero, missing metrics, duplicate observations, immutable saved totals and Persian presentation",
   "KAV-07-003":
@@ -71,11 +75,11 @@ const integrationEvidence = {
   "KAV-08-003":
     "Controlled archive version history with current source grants, protected file references and media filters",
   "KAV-09-002":
-    "Controlled operational archive tests cover combined filters, filter-bound pagination and current source/connection access",
+    "Controlled archive tests cover exact observation and canonical whole-term filters, filter-bound pagination, and current topic, rule, team, source and connection access",
   "KAV-10-004":
     "Isolated ranking API verifies ACL, weighted score explanations, policy version publication and request overrides",
   "KAV-10-006":
-    "Persisted ranking evaluations retain score explanations and are withheld when a recorded source is revoked",
+    "Persisted evaluations retain score explanations and disappear on evidence revocation. Trend periods and canonical ranked-term scopes open the current-authorized archive",
   "KAV-10-001":
     "Controlled observation-to-analysis flow executes an opted-in deterministic run and a selected-source Claude run with deduplication and budget settlement",
   "KAV-11-004":
@@ -89,7 +93,7 @@ const integrationEvidence = {
   "KAV-12-005":
     "Controlled production handler and scheduler verify private XLSX and Persian/English PDF, protected download, deduplication and disabled-owner rejection",
   "KAV-12-006":
-    "Case, expiry and workload completion notices retain recipient, ownership and current artifact provenance guards",
+    "Case, expiry and workload completion notices retain recipient, ownership and current artifact provenance guards. The no-store toolbar count shares those guards and excludes a notice after a connection ownership transfer",
   "KAV-13-003":
     "Protected evidence holds and guarded manual deletion, persistent scan lease recovery, and audited manual provider-file quarantine with prior grant invalidation",
   "KAV-13-006":
