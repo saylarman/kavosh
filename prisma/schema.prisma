@@ -56,6 +56,7 @@ model Team {
 }
 
 model User {
+  termRecommendations TermRecommendation[]
   matchingTopics MatchingTopic[]
   historicalMatchingJobs HistoricalMatchingJob[]
   protectedFileQuarantineEvents ProtectedFileQuarantineEvent[]
@@ -300,6 +301,7 @@ model InstagramOAuthAttempt {
 }
 
 model MonitoringSource {
+  termRecommendations TermRecommendation[]
   historicalMatchingJobs HistoricalMatchingJob[]
   boundMatchingRules MatchingRule[]
   recommendationAnchors SourceRecommendationFeedback[] @relation("RecommendationAnchor")
@@ -347,6 +349,36 @@ model SourceRecommendationFeedback {
   candidate MonitoringSource @relation("RecommendationCandidate", fields: [organizationId, suggestedSourceId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "RecommendationFeedback_candidate_fkey")
   @@id([organizationId, actorId, anchorSourceId, suggestedSourceId], map: "RecommendationFeedback_pkey")
   @@index([organizationId, suggestedSourceId], map: "RecommendationFeedback_candidate_idx")
+}
+
+model TermRecommendation {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  sourceId String @db.Uuid
+  actorId String @db.Uuid
+  fingerprint String @db.Char(64)
+  kind String
+  value String @db.VarChar(64)
+  analysisVersion String
+  evidenceIds String[] @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  decision String?
+  revision Int @default(0)
+  source MonitoringSource @relation(fields: [organizationId, sourceId], references: [organizationId, id], onDelete: Cascade, onUpdate: NoAction, map: "TermRecommendation_source_fkey")
+  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  events TermRecommendationEvent[]
+  @@unique([organizationId, sourceId, actorId, fingerprint], map: "TermRecommendation_identity_key")
+  @@index([organizationId, sourceId, actorId, createdAt, id], map: "TermRecommendation_history_idx")
+}
+
+model TermRecommendationEvent {
+  recommendationId String @db.Uuid
+  revision Int
+  decision String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  recommendation TermRecommendation @relation(fields: [recommendationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  @@id([recommendationId, revision])
 }
 
 model CollectedContent {

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { archiveLink } from "./archive-link";
 
 type Decision = "ACCEPTED" | "DISMISSED";
 
@@ -15,14 +16,26 @@ type Suggestions = {
   }[];
 };
 
+type TermSuggestion = {
+  id: string;
+  value: string;
+  kind: "KEYWORD" | "HASHTAG";
+  distinctPosts: number;
+  evidenceObservationIds: string[];
+  expired: boolean;
+  decision: "USEFUL" | "DISMISSED" | null;
+  revision: number;
+};
+
 type TermSuggestions = {
-  truncated: boolean;
-  suggestions: {
-    value: string;
-    kind: "KEYWORD" | "HASHTAG";
-    distinctPosts: number;
-    evidenceObservationIds: string[];
-  }[];
+  truncated?: boolean;
+  suggestions: TermSuggestion[];
+};
+
+type TermEvent = {
+  revision: number;
+  decision: TermSuggestion["decision"];
+  createdAt: string;
 };
 
 const copy = {
@@ -47,6 +60,10 @@ const copy = {
     feedbackFailed: "ثبت بازخورد ممکن نشد. دوباره تلاش کنید.",
     terms: "عبارت‌ها و هشتگ‌های پیشنهادی",
     loadTerms: "یافتن عبارت‌های مرتبط",
+    termHistory: "تاریخچهٔ پیشنهادها",
+    reviewHistory: "تاریخچهٔ بازخورد",
+    reviewCleared: "بازخورد پاک شد",
+    expired: "منقضی‌شده",
     termsBasis:
       "عبارت‌ها در دست‌کم دو مطلب متفاوت از این منبع که با قواعد فعال شما منطبق‌اند، تکرار شده‌اند.",
     termsEmpty: "عبارت تکرارشونده‌ای در نمونهٔ مجاز پیدا نشد.",
@@ -56,6 +73,7 @@ const copy = {
     hashtag: "هشتگ",
     distinctPosts: "تعداد مطالب متفاوت",
     evidence: "مشاهدهٔ شاهد",
+    archive: "نمایش مشاهده در بایگانی",
   },
   en: {
     title: "Suggested sources",
@@ -79,6 +97,10 @@ const copy = {
     feedbackFailed: "Feedback could not be saved. Try again.",
     terms: "Suggested keywords and hashtags",
     loadTerms: "Find related terms",
+    termHistory: "Recommendation history",
+    reviewHistory: "Feedback history",
+    reviewCleared: "Feedback cleared",
+    expired: "Expired",
     termsBasis:
       "Each term appears in at least two distinct posts from this source that matched your active rules.",
     termsEmpty: "No recurring terms were found in the authorized sample.",
@@ -87,15 +109,18 @@ const copy = {
     hashtag: "Hashtag",
     distinctPosts: "Distinct posts",
     evidence: "Supporting observation",
+    archive: "Open observation in archive",
   },
 };
 
 export function SourceRecommendations({
   endpoint,
   organizationId,
+  sourceId,
 }: {
   endpoint: string;
   organizationId: string;
+  sourceId: string;
 }) {
   const [language, setLanguage] = useState<"fa" | "en">("fa");
   const [status, setStatus] = useState<"busy" | "forbidden" | "message">();
@@ -149,18 +174,27 @@ export function SourceRecommendations({
     }
   }
   const [terms, setTerms] = useState<TermSuggestions>();
+  const [termEvents, setTermEvents] = useState<{
+    id: string;
+    events?: TermEvent[];
+  }>();
   const [termsStatus, setTermsStatus] = useState<
     "busy" | "forbidden" | "message"
   >();
 
-  async function loadTerms() {
+  async function loadTerms(history = false) {
     setTerms(undefined);
+    setTermEvents(undefined);
     setTermsStatus("busy");
     try {
-      const response = await fetch(endpoint + "/recommendations/terms", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-      });
+      const response = await fetch(
+        endpoint + "/recommendations/terms" + (history ? "/history" : ""),
+        {
+          method: history ? "GET" : "POST",
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
       if (
         response.status === 401 ||
         response.status === 403 ||
@@ -175,6 +209,72 @@ export function SourceRecommendations({
       setTermsStatus(undefined);
     } catch {
       setTermsStatus("message");
+    }
+  }
+
+  async function loadTermEvents(id: string) {
+    setTermEvents(undefined);
+    setSaving(true);
+    setFeedbackError(false);
+    try {
+      const response = await fetch(
+        endpoint + "/recommendations/terms/" + id + "/events",
+        {
+          cache: "no-store",
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      if ([401, 403, 404].includes(response.status)) {
+        await loadTerms(true);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const { events }: { events: TermEvent[] } = await response.json();
+      setTermEvents({ id, events });
+    } catch {
+      setFeedbackError(true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveTerm(
+    term: TermSuggestion,
+    decision: "USEFUL" | "DISMISSED" | "CLEAR",
+  ) {
+    setSaving(true);
+    setTermEvents(undefined);
+    setFeedbackError(false);
+    try {
+      const response = await fetch(
+        endpoint + "/recommendations/terms/" + term.id + "/feedback",
+        {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ decision, revision: term.revision }),
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      if ([401, 403, 404, 409].includes(response.status)) {
+        await loadTerms(true);
+        if (response.status === 409) setFeedbackError(true);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const saved: TermSuggestion = await response.json();
+      setTerms(
+        (current) =>
+          current && {
+            ...current,
+            suggestions: current.suggestions.map((row) =>
+              row.id === saved.id ? saved : row,
+            ),
+          },
+      );
+    } catch {
+      setFeedbackError(true);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -269,6 +369,15 @@ export function SourceRecommendations({
                     >
                       {rule}
                     </Link>
+                    {" · "}
+                    <Link
+                      href={archiveLink(organizationId, language, {
+                        observation: observationId,
+                        source: source.id,
+                      })}
+                    >
+                      {words.archive}
+                    </Link>
                   </li>
                 ))}
               </ul>
@@ -313,10 +422,17 @@ export function SourceRecommendations({
         <p>{words.termsBasis}</p>
         <button
           type="button"
-          disabled={termsStatus === "busy"}
+          disabled={termsStatus === "busy" || saving}
           onClick={() => void loadTerms()}
         >
           {words.loadTerms}
+        </button>
+        <button
+          type="button"
+          disabled={termsStatus === "busy" || saving}
+          onClick={() => void loadTerms(true)}
+        >
+          {words.termHistory}
         </button>
         {termsStatus && (
           <p role={termsStatus === "busy" ? "status" : "alert"}>
@@ -327,35 +443,111 @@ export function SourceRecommendations({
         {terms?.suggestions.length === 0 && <p>{words.termsEmpty}</p>}
         {terms && terms.suggestions.length > 0 && (
           <ol>
-            {terms.suggestions.map(
-              ({ value, kind, distinctPosts, evidenceObservationIds }) => (
-                <li key={value}>
-                  <p>
-                    <bdi>{value}</bdi> ·{" "}
-                    {kind === "HASHTAG" ? words.hashtag : words.keyword} ·{" "}
-                    {words.distinctPosts}{" "}
-                    {distinctPosts.toLocaleString(language)}
+            {terms.suggestions.map((term) => (
+              <li key={term.id}>
+                <p>
+                  <bdi>{term.value}</bdi> ·{" "}
+                  {term.kind === "HASHTAG" ? words.hashtag : words.keyword} ·{" "}
+                  {words.distinctPosts}{" "}
+                  {term.distinctPosts.toLocaleString(language)}
+                </p>
+                <ul>
+                  {term.evidenceObservationIds.map((id, index) => (
+                    <li key={id}>
+                      <Link
+                        href={
+                          "/intelligence/" +
+                          organizationId +
+                          "/observations/" +
+                          id
+                        }
+                      >
+                        {words.evidence} {(index + 1).toLocaleString(language)}
+                      </Link>
+                      {" · "}
+                      <Link
+                        href={archiveLink(organizationId, language, {
+                          observation: id,
+                          source: sourceId,
+                        })}
+                      >
+                        {words.archive}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                {term.expired && <p>{words.expired}</p>}
+                {term.decision && (
+                  <p role="status">
+                    {term.decision === "USEFUL"
+                      ? words.accepted
+                      : words.dismissed}
                   </p>
-                  <ul>
-                    {evidenceObservationIds.map((id, index) => (
-                      <li key={id}>
-                        <Link
-                          href={
-                            "/intelligence/" +
-                            organizationId +
-                            "/observations/" +
-                            id
-                          }
-                        >
-                          {words.evidence}{" "}
-                          {(index + 1).toLocaleString(language)}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ),
-            )}
+                )}
+                {term.revision > 0 && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void loadTermEvents(term.id)}
+                  >
+                    {words.reviewHistory}
+                  </button>
+                )}
+                {termEvents?.id === term.id && (
+                  <ol aria-label={words.reviewHistory}>
+                    {termEvents.events?.map(
+                      ({ revision, decision, createdAt }) => (
+                        <li key={revision}>
+                          <time dateTime={createdAt}>
+                            {new Date(createdAt).toLocaleString(
+                              language === "fa" ? "fa-IR" : "en",
+                              { dateStyle: "medium", timeStyle: "short" },
+                            )}
+                          </time>
+                          {" · "}
+                          {decision === "USEFUL"
+                            ? words.accepted
+                            : decision === "DISMISSED"
+                              ? words.dismissed
+                              : words.reviewCleared}
+                        </li>
+                      ),
+                    )}
+                  </ol>
+                )}
+                {!term.expired && (
+                  <div>
+                    {term.decision !== "USEFUL" && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void saveTerm(term, "USEFUL")}
+                      >
+                        {words.accept}
+                      </button>
+                    )}
+                    {term.decision !== "DISMISSED" && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void saveTerm(term, "DISMISSED")}
+                      >
+                        {words.dismiss}
+                      </button>
+                    )}
+                    {term.decision && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void saveTerm(term, "CLEAR")}
+                      >
+                        {words.undo}
+                      </button>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
           </ol>
         )}
       </section>

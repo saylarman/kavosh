@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { archiveLink } from "./archive-link";
 
 type Term = {
   term: string;
@@ -55,6 +56,7 @@ const copy = {
     evidence: "شواهد عبارت",
     nextEvidence: "صفحهٔ بعد شواهد",
     analysis: "جزئیات مشاهده",
+    archive: "نمایش مشاهده در بایگانی",
     unpublished: "تاریخ انتشار ناموجود",
     priorWindow: "نمایش رتبه‌های دورهٔ قبلی",
     source: "منبع فراوانی",
@@ -95,6 +97,7 @@ const copy = {
     evidence: "Expression evidence",
     nextEvidence: "Next evidence page",
     analysis: "Observation details",
+    archive: "Open observation in archive",
     unpublished: "Publication date unavailable",
     priorWindow: "Show previous period rankings",
     source: "Frequency source",
@@ -113,6 +116,7 @@ const copy = {
 export function TopicFrequencyPanel(props: {
   endpoint: string;
   organizationId: string;
+  topicId: string;
   language: "fa" | "en";
   sources: { id: string; identifier: string }[];
   rules: { id: string; name: string }[];
@@ -123,6 +127,7 @@ export function TopicFrequencyPanel(props: {
 function FrequencyPanel({
   endpoint,
   organizationId,
+  topicId,
   language,
   sources,
   rules,
@@ -218,6 +223,7 @@ function FrequencyPanel({
     return () => controller.abort();
   }, [item, data, dates, days, endpoint, network, rule, showPrior, source]);
   const displayed = showPrior ? data?.previous : data;
+  const appliedDates = new URLSearchParams(dates);
   function clear() {
     setItem(undefined);
     setEvidence(undefined);
@@ -477,6 +483,26 @@ function FrequencyPanel({
                     }
                   >
                     {t.analysis}
+                  </a>
+                  {" · "}
+                  <a
+                    href={archiveLink(organizationId, language, {
+                      observation: entry.id,
+                      topicId,
+                      source,
+                      ruleId: rule,
+                      provider: network,
+                      observedStart: showPrior
+                        ? data?.previousFrom
+                        : data?.from,
+                      observedEnd: showPrior ? data?.from : data?.through,
+                      publishedFrom:
+                        appliedDates.get("publishedFrom") ?? undefined,
+                      publishedThrough:
+                        appliedDates.get("publishedThrough") ?? undefined,
+                    })}
+                  >
+                    {t.archive}
                   </a>
                 </li>
               ))}

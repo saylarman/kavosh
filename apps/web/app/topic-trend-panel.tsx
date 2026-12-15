@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { archiveLink } from "./archive-link";
 import { SourceRanking } from "./intelligence/source-ranking";
 
 type Bucket = {
@@ -112,6 +113,17 @@ function TrendPanel({
   const [evidenceError, setEvidenceError] = useState(false);
   const [previous, setPrevious] = useState(false);
   const fa = language === "fa";
+  function periodArchive(selected: Bucket, observation?: string) {
+    return archiveLink(organizationId, language, {
+      observation,
+      topicId,
+      source: filters.source,
+      ruleId: filters.rule,
+      provider: filters.network,
+      observedStart: selected.evidenceFrom,
+      observedEnd: selected.evidenceThrough,
+    });
+  }
   useEffect(() => {
     if (!bucket) return;
     const controller = new AbortController();
@@ -390,6 +402,11 @@ function TrendPanel({
       )}
       {data && bucket && (
         <section aria-label={fa ? "شواهد بازه" : "Period evidence"}>
+          {evidence && !evidenceError && (
+            <a href={periodArchive(bucket)}>
+              {fa ? "نمایش بازه در بایگانی" : "Open period in archive"}
+            </a>
+          )}
           {evidenceError ? (
             <p role="alert">{t.unavailable}</p>
           ) : !evidence ? (
@@ -402,6 +419,11 @@ function TrendPanel({
                 <li key={id}>
                   <bdi>{source.identifier}</bdi>
                   <p dir="auto">{excerpt}</p>
+                  <a href={periodArchive(bucket, id)}>
+                    {fa
+                      ? "نمایش مشاهده در بایگانی"
+                      : "Open observation in archive"}
+                  </a>
                 </li>
               ))}
             </ul>

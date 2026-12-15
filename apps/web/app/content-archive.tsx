@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { EvidenceFiles } from "./review/evidence-files";
+import styles from "./content-archive.module.css";
 
 type MediaType = "IMAGE" | "VIDEO" | "CAROUSEL_ALBUM" | "DOCUMENT" | "UNKNOWN";
 
@@ -88,6 +89,8 @@ const copy = {
     searchName: "نام جست‌وجو",
     remove: "حذف",
     savedError: "مدیریت جست‌وجوهای ذخیره‌شده ممکن نشد.",
+    analyticalScope: "محدودهٔ شواهد تحلیلی اعمال شده است.",
+    clearAnalyticalScope: "پاک کردن محدودهٔ تحلیل",
   },
   en: {
     title: "Recent observations",
@@ -143,6 +146,8 @@ const copy = {
     searchName: "Search name",
     remove: "Remove",
     savedError: "Could not manage saved searches.",
+    analyticalScope: "Analytical evidence scope applied.",
+    clearAnalyticalScope: "Clear analysis scope",
   },
 };
 function dateFormatter(locale: string) {
@@ -291,11 +296,15 @@ function ArchiveVersionHistory({
 export function ContentArchive({
   organizationId,
   initialQuery = "",
+  initialFilters = "",
+  initialLanguage = "fa",
 }: {
   organizationId: string;
   initialQuery?: string;
+  initialFilters?: string;
+  initialLanguage?: "fa" | "en";
 }) {
-  const [language, setLanguage] = useState<"fa" | "en">("fa");
+  const [language, setLanguage] = useState<"fa" | "en">(initialLanguage);
   const words = copy[language];
   const locale = language === "fa" ? "fa-IR" : "en-GB";
   const dateFormat = dateFormatter(locale);
@@ -306,7 +315,7 @@ export function ContentArchive({
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState(initialQuery);
-  const [filters, setFilters] = useState("");
+  const [filters, setFilters] = useState(initialFilters);
   const [sources, setSources] = useState<{ id: string; identifier: string }[]>(
     [],
   );
@@ -322,6 +331,9 @@ export function ContentArchive({
     "/api/v1/organizations/" + organizationId + "/content/saved-searches";
   const currentFilters = new URLSearchParams(filters);
   const currentTopic = currentFilters.get("topicId");
+  const analysisFields = (
+    ["observation", "ruleId", "observedStart", "observedEnd"] as const
+  ).filter((field) => currentFilters.has(field));
 
   function applySearch(text: string, submitted: URLSearchParams) {
     setEntries(undefined);
@@ -425,11 +437,28 @@ export function ContentArchive({
   return (
     <section
       aria-labelledby="archive-title"
+      className={styles.archive}
       lang={language}
       dir={language === "fa" ? "rtl" : "ltr"}
     >
       <h2 id="archive-title">{words.title}</h2>
-      <label>
+      {analysisFields.length > 0 && (
+        <p className={styles.analyticalScope}>
+          {words.analyticalScope}{" "}
+          <button
+            type="button"
+            onClick={() => {
+              const nextFilters = new URLSearchParams(currentFilters);
+              for (const field of analysisFields) nextFilters.delete(field);
+              applySearch(query, nextFilters);
+              setFormKey((value) => value + 1);
+            }}
+          >
+            {words.clearAnalyticalScope}
+          </button>
+        </p>
+      )}
+      <label className={styles.language}>
         زبان / Language{" "}
         <select
           value={language}
@@ -455,6 +484,14 @@ export function ContentArchive({
           applySearch(text, submitted);
         }}
       >
+        {analysisFields.map((field) => (
+          <input
+            key={field}
+            type="hidden"
+            name={field}
+            value={currentFilters.get(field) ?? ""}
+          />
+        ))}
         <label>
           {words.query}{" "}
           <input
@@ -464,139 +501,142 @@ export function ContentArchive({
             defaultValue={query}
           />
         </label>
-        <fieldset>
+        <fieldset className={styles.filters}>
           <legend>{words.filters}</legend>
-          <label>
-            {words.source}{" "}
-            <select
-              name="source"
-              defaultValue={currentFilters.get("source") ?? ""}
-            >
-              <option value="">{words.allSources}</option>
-              {currentFilters.get("source") &&
-                !sources.some(
-                  ({ id }) => id === currentFilters.get("source"),
-                ) && (
-                  <option value={currentFilters.get("source")!}>
-                    {words.unavailable}
+          <div className={styles.filterFields}>
+            <label>
+              {words.source}{" "}
+              <select
+                name="source"
+                defaultValue={currentFilters.get("source") ?? ""}
+              >
+                <option value="">{words.allSources}</option>
+                {currentFilters.get("source") &&
+                  !sources.some(
+                    ({ id }) => id === currentFilters.get("source"),
+                  ) && (
+                    <option value={currentFilters.get("source")!}>
+                      {words.unavailable}
+                    </option>
+                  )}
+                {sources.map((source) => (
+                  <option key={source.id} value={source.id}>
+                    {source.identifier}
                   </option>
-                )}
-              {sources.map((source) => (
-                <option key={source.id} value={source.id}>
-                  {source.identifier}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {words.topic}{" "}
-            <select name="topicId" defaultValue={currentTopic ?? ""}>
-              <option value="">{words.allTopics}</option>
-              {currentTopic &&
-                !topics?.some(({ id }) => id === currentTopic) && (
-                  <option value={currentTopic}>{words.unavailable}</option>
-                )}
-              {topics?.map(({ id, name }) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {!topics && !topicsError && (
-            <p role="status">{words.loadingTopics}</p>
-          )}
-          {topicsError && <p role="alert">{words.topicsUnavailable}</p>}
-          <label>
-            {words.network}{" "}
-            <select
-              name="provider"
-              defaultValue={currentFilters.get("provider") ?? ""}
-            >
-              <option value="">{words.allNetworks}</option>
-              <option value="TELEGRAM">{words.telegram}</option>
-              <option value="INSTAGRAM">{words.instagram}</option>
-            </select>
-          </label>
-          <label>
-            {words.mediaType}{" "}
-            <select
-              name="mediaType"
-              defaultValue={currentFilters.get("mediaType") ?? ""}
-            >
-              <option value="">{words.allMedia}</option>
-              {(
-                [
-                  "IMAGE",
-                  "VIDEO",
-                  "CAROUSEL_ALBUM",
-                  "DOCUMENT",
-                  "UNKNOWN",
-                ] as const
-              ).map((type) => (
-                <option key={type} value={type}>
-                  {words[type]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {words.hashtag}{" "}
-            <input
-              name="hashtag"
-              maxLength={100}
-              dir="auto"
-              defaultValue={currentFilters.get("hashtag") ?? ""}
-            />
-          </label>
-          <label>
-            {words.observedFrom}{" "}
-            <input
-              name="observedFrom"
-              type="date"
-              defaultValue={currentFilters.get("observedFrom") ?? ""}
-            />
-          </label>
-          <label>
-            {words.observedThrough}{" "}
-            <input
-              name="observedThrough"
-              type="date"
-              defaultValue={currentFilters.get("observedThrough") ?? ""}
-            />
-          </label>
-          <label>
-            {words.publishedFrom}{" "}
-            <input
-              name="publishedFrom"
-              type="date"
-              defaultValue={currentFilters.get("publishedFrom") ?? ""}
-            />
-          </label>
-          <label>
-            {words.publishedThrough}{" "}
-            <input
-              name="publishedThrough"
-              type="date"
-              defaultValue={currentFilters.get("publishedThrough") ?? ""}
-            />
-          </label>
-          <label>
-            {words.sort}{" "}
-            <select
-              name="sort"
-              defaultValue={currentFilters.get("sort") ?? "relevance"}
-            >
-              <option value="relevance">{words.relevance}</option>
-              <option value="newest">{words.newest}</option>
-            </select>
-          </label>
+                ))}
+              </select>
+            </label>
+            <label>
+              {words.topic}{" "}
+              <select name="topicId" defaultValue={currentTopic ?? ""}>
+                <option value="">{words.allTopics}</option>
+                {currentTopic &&
+                  !topics?.some(({ id }) => id === currentTopic) && (
+                    <option value={currentTopic}>{words.unavailable}</option>
+                  )}
+                {topics?.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!topics && !topicsError && (
+              <p role="status">{words.loadingTopics}</p>
+            )}
+            {topicsError && <p role="alert">{words.topicsUnavailable}</p>}
+            <label>
+              {words.network}{" "}
+              <select
+                name="provider"
+                defaultValue={currentFilters.get("provider") ?? ""}
+              >
+                <option value="">{words.allNetworks}</option>
+                <option value="TELEGRAM">{words.telegram}</option>
+                <option value="INSTAGRAM">{words.instagram}</option>
+              </select>
+            </label>
+            <label>
+              {words.mediaType}{" "}
+              <select
+                name="mediaType"
+                defaultValue={currentFilters.get("mediaType") ?? ""}
+              >
+                <option value="">{words.allMedia}</option>
+                {(
+                  [
+                    "IMAGE",
+                    "VIDEO",
+                    "CAROUSEL_ALBUM",
+                    "DOCUMENT",
+                    "UNKNOWN",
+                  ] as const
+                ).map((type) => (
+                  <option key={type} value={type}>
+                    {words[type]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {words.hashtag}{" "}
+              <input
+                name="hashtag"
+                maxLength={100}
+                dir="auto"
+                defaultValue={currentFilters.get("hashtag") ?? ""}
+              />
+            </label>
+            <label>
+              {words.observedFrom}{" "}
+              <input
+                name="observedFrom"
+                type="date"
+                defaultValue={currentFilters.get("observedFrom") ?? ""}
+              />
+            </label>
+            <label>
+              {words.observedThrough}{" "}
+              <input
+                name="observedThrough"
+                type="date"
+                defaultValue={currentFilters.get("observedThrough") ?? ""}
+              />
+            </label>
+            <label>
+              {words.publishedFrom}{" "}
+              <input
+                name="publishedFrom"
+                type="date"
+                defaultValue={currentFilters.get("publishedFrom") ?? ""}
+              />
+            </label>
+            <label>
+              {words.publishedThrough}{" "}
+              <input
+                name="publishedThrough"
+                type="date"
+                defaultValue={currentFilters.get("publishedThrough") ?? ""}
+              />
+            </label>
+            <label>
+              {words.sort}{" "}
+              <select
+                name="sort"
+                defaultValue={currentFilters.get("sort") ?? "relevance"}
+              >
+                <option value="relevance">{words.relevance}</option>
+                <option value="newest">{words.newest}</option>
+              </select>
+            </label>
+          </div>
         </fieldset>
         <button type="submit">{words.search}</button>
       </form>
       <section aria-label={words.saved}>
         <h3>{words.saved}</h3>
         <form
+          className={styles.savedSearch}
           onSubmit={async (event) => {
             event.preventDefault();
             const form = event.currentTarget;
@@ -628,7 +668,7 @@ export function ContentArchive({
           <label>
             {words.searchName} <input name="name" required maxLength={120} />
           </label>
-          <button type="submit" disabled={saving}>
+          <button type="submit" disabled={saving || analysisFields.length > 0}>
             {words.save}
           </button>
         </form>
@@ -696,7 +736,7 @@ export function ContentArchive({
       ) : entries.length === 0 ? (
         <p>{words.empty}</p>
       ) : (
-        <ul>
+        <ul className={styles.results}>
           {entries.map((item) => (
             <li key={item.id}>
               <a

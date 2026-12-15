@@ -142,11 +142,11 @@ export const historicalMatchingJobView = {
 export function historicalMatchingJobRuleScope(
   organizationId: string,
   actorId: string,
-  ruleId: string,
+  ruleId?: string,
 ): Prisma.MatchingRuleWhereInput {
   return {
     ...editableMatchingRule(organizationId, actorId),
-    id: ruleId,
+    ...(ruleId ? { id: ruleId } : {}),
     active: true,
     ...availableMatchingTopic,
     visibility: { in: ["ORGANIZATION", "TEAM"] },
@@ -321,6 +321,7 @@ export async function controlHistoricalMatchingJob(
     organizationId,
     actorId,
     ruleId,
+    source: eligibleMatchingSource(organizationId, actorId),
     ruleVersion: {
       rule: historicalMatchingJobRuleScope(organizationId, actorId, ruleId),
     },

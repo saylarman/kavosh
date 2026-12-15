@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { archiveLink } from "../archive-link";
 import { RankingTrends } from "./ranking-trends";
 
 type Factors = { posts: number; rules: number; recency: number };
@@ -906,6 +907,19 @@ export function SourceRanking({
                             }
                           >
                             {words.observation} {number.format(index + 1)}
+                          </a>
+                          {" · "}
+                          <a
+                            href={archiveLink(organizationId, language, {
+                              observation: id,
+                              topicId: displayed.topicId ?? topicId,
+                              source: source.id,
+                              provider: displayed.network ?? undefined,
+                            })}
+                          >
+                            {language === "fa"
+                              ? "نمایش مشاهده در بایگانی"
+                              : "Open observation in archive"}
                           </a>
                         </li>
                       ))}

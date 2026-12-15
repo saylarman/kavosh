@@ -165,6 +165,28 @@ export class NotificationController {
     );
   }
 
+  @Get("unread-count")
+  @Header("Cache-Control", "no-store")
+  async unreadCount(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        const where = await inbox(tx, organizationId, userId, { readAt: null });
+        const unread = await tx.notification.count({
+          where: { ...where, readAt: null },
+        });
+        return { unread };
+      },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: 15_000,
+      },
+    );
+  }
+
   @Post("read-all")
   async readAll(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,

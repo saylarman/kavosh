@@ -353,6 +353,7 @@ export function SourceDetails({
             <SourceRecommendations
               endpoint={endpoint}
               organizationId={organizationId}
+              sourceId={sourceId}
             />
           </section>
           <section

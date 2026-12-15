@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { notificationInboxChanged } from "./notification-shortcut";
 import { NotificationPreferences } from "./notification-preferences";
 
 type Inbox = {
@@ -102,6 +103,7 @@ export function NotificationInbox({
       if (!reply.ok) throw new Error();
       setAfter(undefined);
       setRevision((n) => n + 1);
+      window.dispatchEvent(new Event(notificationInboxChanged));
     } catch {
       setError(true);
     } finally {

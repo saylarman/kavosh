@@ -313,6 +313,77 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await expect(
       expressionEvidence.getByText("تاریخ انتشار ناموجود"),
     ).toBeVisible();
+    const drillDown = await expressionEvidence
+      .getByRole("link", { name: "نمایش مشاهده در بایگانی" })
+      .getAttribute("href");
+    const archivePage = await page.context().newPage();
+    try {
+      await archivePage.setViewportSize({ width: 390, height: 844 });
+      await archivePage.goto(drillDown!);
+      const analyticalArchive = archivePage.getByRole("region", {
+        name: "مشاهده‌های اخیر",
+      });
+      await expect(analyticalArchive).toHaveAttribute("dir", "rtl");
+      await expect(
+        analyticalArchive.getByText("کاوش آزمایشی", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        analyticalArchive.getByText("محدودهٔ شواهد تحلیلی اعمال شده است."),
+      ).toBeVisible();
+      const filters = analyticalArchive.getByRole("group", {
+        name: "فیلترهای بایگانی",
+      });
+      expect(await archivePage.evaluate(() => innerWidth)).toBe(390);
+      expect(
+        await filters.evaluate(
+          (element) => element.getBoundingClientRect().width,
+        ),
+      ).toBeLessThanOrEqual(390);
+      const filterPositions = () =>
+        filters.locator("label").evaluateAll((fields) =>
+          fields.slice(0, 2).map((field) => {
+            const { x, y } = field.getBoundingClientRect();
+            return { x, y };
+          }),
+        );
+      await expect
+        .poll(async () => {
+          const [sourceFilter, topicFilter] = await filterPositions();
+          return (
+            sourceFilter.x === topicFilter.x && sourceFilter.y < topicFilter.y
+          );
+        })
+        .toBe(true);
+      await archivePage.setViewportSize({ width: 1280, height: 720 });
+      await expect
+        .poll(async () => {
+          const [sourceFilter, topicFilter] = await filterPositions();
+          return (
+            sourceFilter.x !== topicFilter.x && sourceFilter.y === topicFilter.y
+          );
+        })
+        .toBe(true);
+      if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
+        await analyticalArchive.screenshot({
+          path: testInfo.outputPath("topic-evidence-archive-fa.png"),
+        });
+      const englishLink = new URL(drillDown!, page.url());
+      englishLink.searchParams.set("language", "en");
+      await archivePage.goto(englishLink.toString());
+      const englishArchive = archivePage.getByRole("region", {
+        name: "Recent observations",
+      });
+      await expect(englishArchive).toHaveAttribute("dir", "ltr");
+      await expect(
+        englishArchive.getByText("کاوش آزمایشی", { exact: true }),
+      ).toBeVisible();
+      if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
+        await englishArchive.screenshot({
+          path: testInfo.outputPath("topic-evidence-archive-en.png"),
+        });
+    } finally {
+      await archivePage.close();
+    }
 
     await expect(
       frequencyPanel.getByRole("columnheader", { name: "تکرار در دورهٔ قبلی" }),
@@ -524,6 +595,20 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     await expect(
       queuedReplay.getByRole("listitem").filter({ hasText: "در صف" }),
     ).toHaveCount(1);
+    await page.reload();
+    const jobs = page.getByRole("region", { name: "مرکز کارهای پایش" });
+    await jobs
+      .getByRole("combobox", { name: "نوع", exact: true })
+      .selectOption("HISTORICAL_MATCHING");
+    const queuedJob = jobs.getByRole("listitem").filter({ hasText: "در صف" });
+    await expect(queuedJob).toContainText("تطبیق تاریخی");
+    await expect(
+      queuedJob.getByRole("button", { name: "لغو کار" }),
+    ).toBeVisible();
+    if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
+      await jobs.screenshot({
+        path: testInfo.outputPath("job-center-fa.png"),
+      });
     const endpoint = (await reprocessed).url();
     await db.monitoringSource.update({
       where: { id: source.id },
@@ -532,6 +617,9 @@ test("an organization manager binds a Persian topic to a source rule", async ({
     expect((await page.request.get(endpoint)).status()).toBe(403);
     await page.reload();
     await expect(ruleButton).toHaveCount(0);
+    await expect(
+      jobs.getByRole("listitem").filter({ hasText: "تطبیق تاریخی" }),
+    ).toHaveCount(0);
     await db.monitoringSource.update({
       where: { id: source.id },
       data: { accessState: "AUTHORIZED" },
@@ -2551,12 +2639,18 @@ test("a reviewer receives and archives a case assignment notification", async ({
     expect((await assigned).ok()).toBe(true);
     await page.context().clearCookies();
     await signIn(reviewerEmail);
-    await page.goto("/notifications/" + organization.id);
+    await page.goto("/dashboard/" + organization.id);
+    const shortcut = page.getByRole("banner").getByRole("link", {
+      name: /صندوق اعلان/,
+    });
+    await expect(shortcut).toContainText("۱ خوانده‌نشده");
+    await shortcut.click();
     await expect(page.getByText("خوانده‌نشده: ۱")).toBeVisible();
     await page
       .getByRole("button", { name: "علامت خوانده‌شده", exact: true })
       .click();
     await expect(page.getByText("خوانده‌نشده: ۰")).toBeVisible();
+    await expect(shortcut).toContainText("۰ خوانده‌نشده");
     await page.getByRole("button", { name: "بایگانی", exact: true }).click();
     await expect(page.getByText("اعلانی وجود ندارد.")).toBeVisible();
   } finally {

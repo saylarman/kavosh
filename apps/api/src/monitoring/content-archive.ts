@@ -63,6 +63,19 @@ function archiveDate(value: unknown) {
   return date;
 }
 
+function archiveInstant(value: unknown) {
+  if (value === undefined) return null;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(value)
+  )
+    throw new BadRequestException("Invalid archive instant");
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime()) || date.toISOString() !== value)
+    throw new BadRequestException("Invalid archive instant");
+  return date;
+}
+
 const archiveFilterKeys = [
   "query",
   "source",
@@ -373,8 +386,17 @@ export class ContentArchiveController {
     @Query("publishedThrough") publishedThrough?: string,
     @Query("hashtag") hashtag?: string,
     @Query("sort") sort?: string,
+    @Query("observation", new ParseUUIDPipe({ optional: true }))
+    observation?: string,
+    @Query("ruleId", new ParseUUIDPipe({ optional: true })) ruleId?: string,
+    @Query("observedStart") observedStart?: string,
+    @Query("observedEnd") observedEnd?: string,
   ) {
     const { userId } = await this.access.authenticate(request);
+    const start = archiveInstant(observedStart);
+    const end = archiveInstant(observedEnd);
+    if ((start && end && start >= end) || (ruleId && !topicId))
+      throw new BadRequestException("Invalid analytical archive scope");
     const { normalized, tag, from, through, publishedStart, publishedEnd } =
       validateArchiveFilters({
         query,
@@ -389,9 +411,33 @@ export class ContentArchiveController {
         publishedFrom,
         publishedThrough,
       });
+    const analyticalTopic = Boolean(
+      topicId && (observation || ruleId || start || end),
+    );
+    const ruleAudience = analyticalTopic
+      ? Prisma.sql`((mr.visibility = 'PERSONAL' AND mr."ownerId" = m."userId")
+          OR (mr."sourceId" = s.id AND (mr.visibility = 'ORGANIZATION'
+            OR (mr.visibility = 'TEAM' AND EXISTS (
+              SELECT 1 FROM "TeamMembership" rm
+              WHERE rm."organizationId" = mr."organizationId"
+                AND rm."teamId" = mr."teamId" AND rm."userId" = m."userId"
+            )))))`
+      : Prisma.sql`(mr.visibility = 'ORGANIZATION' AND mr."sourceId" = s.id)`;
+    const topicAudience = analyticalTopic
+      ? Prisma.sql`(t.visibility = 'ORGANIZATION'
+          OR (t.visibility = 'PERSONAL' AND t."ownerId" = m."userId")
+          OR (t.visibility = 'TEAM' AND EXISTS (
+            SELECT 1 FROM "TeamMembership" tm
+            WHERE tm."organizationId" = t."organizationId"
+              AND tm."teamId" = t."teamId" AND tm."userId" = m."userId"
+          )))`
+      : Prisma.sql`t.visibility = 'ORGANIZATION'`;
     const filters = Prisma.join(
       [
         Prisma.sql`TRUE`,
+        ...(observation ? [Prisma.sql`o.id = ${observation}::uuid`] : []),
+        ...(start ? [Prisma.sql`o."observedAt" >= ${start}`] : []),
+        ...(end ? [Prisma.sql`o."observedAt" < ${end}`] : []),
         ...(source ? [Prisma.sql`s.id = ${source}::uuid`] : []),
         ...(topicId
           ? [
@@ -400,11 +446,12 @@ export class ContentArchiveController {
           JOIN "MatchingRule" mr ON mr."organizationId" = om."organizationId" AND mr.id = om."ruleId"
           JOIN "MatchingRuleVersion" rv ON rv."organizationId" = om."organizationId" AND rv."ruleId" = om."ruleId" AND rv.version = om.version
           WHERE om."organizationId" = o."organizationId" AND om."observationId" = o.id
-            AND mr.active AND mr.visibility = 'ORGANIZATION'
-            AND mr."sourceId" = s.id AND mr."topicId" = ${topicId}::uuid
+            AND mr.active AND ${ruleAudience} AND mr."topicId" = ${topicId}::uuid
+            ${ruleId ? Prisma.sql`AND mr.id = ${ruleId}::uuid` : Prisma.empty}
             AND rv."topicId" = mr."topicId"
             AND EXISTS (SELECT 1 FROM "MatchingTopic" t WHERE t.id = mr."topicId"
-              AND t."organizationId" = mr."organizationId" AND t.status = 'ACTIVE')
+              AND t."organizationId" = mr."organizationId" AND t.status = 'ACTIVE'
+              AND ${topicAudience})
         )`,
             ]
           : []),
@@ -452,6 +499,9 @@ export class ContentArchiveController {
           tag,
           sort ?? "relevance",
           ...(topicId ? [topicId] : []),
+          ...(observation || ruleId || start || end
+            ? [{ observation, ruleId, start, end }]
+            : []),
         ]),
       )
       .digest("base64url");

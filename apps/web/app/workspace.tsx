@@ -38,10 +38,14 @@ export function Workspace({
   management,
   initialOrganizationId = "",
   initialArchiveQuery = "",
+  initialArchiveFilters = "",
+  initialArchiveLanguage = "fa",
 }: {
   management: boolean;
   initialOrganizationId?: string;
   initialArchiveQuery?: string;
+  initialArchiveFilters?: string;
+  initialArchiveLanguage?: "fa" | "en";
 }) {
   const title = management ? "فضای مدیریت" : "فضای بررسی";
   const [view, setView] = useState<View>({ status: "loading" });
@@ -92,9 +96,13 @@ export function Workspace({
             scope.teams.some(({ role }) => canManage(role)),
         )
       : [];
+  const selectedScope = available.find(
+    ({ organization }) => organization.id === organizationId,
+  );
+  const unavailableArchiveScope =
+    view.status === "ready" && Boolean(initialArchiveFilters) && !selectedScope;
   const selected =
-    available.find(({ organization }) => organization.id === organizationId) ??
-    available[0];
+    selectedScope ?? (unavailableArchiveScope ? undefined : available[0]);
   const teams =
     selected?.teams.filter(
       ({ role }) => !management || canManage(selected.role) || canManage(role),
@@ -138,13 +146,32 @@ export function Workspace({
           <Link href="/operations">داشبورد عملیات سامانه</Link>
         </p>
       )}
-      {view.status === "ready" && !selected && !allowCreate && (
-        <p>
-          {management
-            ? "مجوز دسترسی به فضای مدیریت را ندارید."
-            : "عضویت سازمانی فعالی ندارید."}
+      {unavailableArchiveScope && (
+        <p
+          role="alert"
+          lang={initialArchiveLanguage}
+          dir={initialArchiveLanguage === "fa" ? "rtl" : "ltr"}
+        >
+          {initialArchiveLanguage === "fa"
+            ? "دسترسی به بایگانی این دامنه ممکن نیست."
+            : "This archive scope is unavailable."}{" "}
+          <Link href="/review">
+            {initialArchiveLanguage === "fa"
+              ? "فضای بررسی"
+              : "Review workspace"}
+          </Link>
         </p>
       )}
+      {view.status === "ready" &&
+        !selected &&
+        !allowCreate &&
+        !unavailableArchiveScope && (
+          <p>
+            {management
+              ? "مجوز دسترسی به فضای مدیریت را ندارید."
+              : "عضویت سازمانی فعالی ندارید."}
+          </p>
+        )}
       {(selected || showAdministration) && (
         <WorkspaceLinks
           label="بخش‌های فضای کار"
@@ -289,6 +316,12 @@ export function Workspace({
                   ? initialArchiveQuery
                   : ""
               }
+              initialFilters={
+                selected.organization.id === initialOrganizationId
+                  ? initialArchiveFilters
+                  : ""
+              }
+              initialLanguage={initialArchiveLanguage}
             />
           </WorkspaceSection>
           <WorkspaceSection id="workspace-matching">

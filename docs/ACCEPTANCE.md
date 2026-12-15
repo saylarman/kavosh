@@ -221,3 +221,10 @@ Read-only storage reconciliation must not create missing directories or delete f
 ## Revision 20 controlled verification scope
 
 Verify supported Telegram observation attachments through receipt, worker collection, buffer signature validation, scoped file listing and one-time grant redemption. Verify denied scope after connection changes and a transfer interrupted by revocation. Exercise provider path, redirect and address filtering through controlled transports. For Instagram, verify a pending publication watermark survives bounded page boundaries and becomes completed only at the end of traversal. For automatic Claude, verify selected-source isolation, deduplication and reservation settlement. Native PostgreSQL, actual Redis/BullMQ and authorized live providers remain separate acceptance gates.
+
+## Parallel product closure acceptance
+
+- Generate a recurring keyword or hashtag, reload its history, submit feedback at the current revision, and confirm a stale competing revision fails. Remove source access, connection access, the qualifying rule, and the qualifying topic independently. The stored recommendation and its feedback must be hidden whenever any counted supporting observation becomes inaccessible.
+- Open ranked expression evidence in the archive and confirm that exact observation and scope are preserved in both locales. Repeat after source, connection, rule and team revocation. Verify visible filter geometry and an interactive archive at representative mobile and desktop widths.
+- Filter for a queued historical job, reload, and confirm it persists. Confirm the job is removed from the current actor's result after independent source or connection revocation. The job center uses each owning service's authorization on cancel and retry, including report-recipient and storage generation boundaries.
+- With a synthetic notice, validate that the toolbar reads only the authorized inbox total, that reading the notice updates the badge, and that transferring its connection ownership immediately removes it from the former owner's total on the next authorized count request.

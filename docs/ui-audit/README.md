@@ -42,6 +42,8 @@ The inventory covers the 18 App Router pages. Six have route-specific screenshot
 
 ### Route access and browser evidence
 
+The public entry route `/` is functional for its tested navigation scope. The other 17 routes are partial at product-acceptance level. Their tables below record implemented workflows, route-level assertions and sampled screenshots. `/account-action` has isolated API evidence and still needs direct browser verification. No route is classified as a placeholder based on this inventory.
+
 Paths in the API column are relative to `/api/v1`. `{org}` abbreviates `organizations/:organizationId`. Access describes the protected operation, since the frontend route shell can often render before an API returns 401 or 403. The browser column lists assertions present in the authenticated Playwright source. It does not assert that a particular run passed. See the [identity scenarios](../../tests/e2e/identity.spec.ts), [report scenario](../../tests/e2e/report-execution.spec.ts) and [test evidence](../TEST-EVIDENCE.md).
 
 | Route | Audience and principal API families | Authenticated scenario scope in source |
@@ -117,3 +119,15 @@ These four new reviewed Edge images were produced from the integrated redesign b
 Reproduce the first three via the authenticated UI audit with `KAVOSH_CAPTURE_UI_AUDIT=1`. Reproduce the final image from the public entry suite with the same environment variable. Use separate output folders to retain both sets. See the [design inventory](../ui-design/MASTER-INDEX.md) for all 20 families and remaining coverage.
 
 KUI-16 [queued report workspace](evidence/reports-enterprise-queued-fa.png) shows grouped configuration and a persisted queued PDF in Persian RTL, light theme, at a 1280 × 720 Edge viewport. It uses a synthetic reviewer and the real isolated API. Reproduce in the authenticated PDF workflow with KAVOSH_CAPTURE_UI_AUDIT=1. The source is the report-section checkpoint based on 0dd6f5c.
+
+## Parallel product closure checkpoint
+
+The archive evidence workflow uses the optimized build based on `4dde08c`, an authenticated synthetic organization manager, and the isolated API and database. The archive is opened from ranked expression evidence and shows the permitted observation under the exact analytical scope. The authenticated Edge test also exercises a separate current authorization check when showing historical jobs and notification counts.
+
+| Screen | Route, role and state | Locale and viewport |
+|---|---|---|
+| [Analytical archive, Persian](evidence/topic-evidence-archive-fa.png) | KUI-09, `/review`, organization manager, scoped synthetic observation | Persian RTL, light, 1280 × 720 |
+| [Analytical archive, English](evidence/topic-evidence-archive-en.png) | KUI-09, `/review`, organization manager, same synthetic observation | English LTR, light, 1280 × 720 |
+| [Recent job center](evidence/job-center-fa.png) | KUI-15, `/management`, organization manager, persisted queued and cancelled synthetic historical jobs | Persian RTL, light, 1280 × 720 |
+
+Use the authenticated PGlite Edge harness with `KAVOSH_CAPTURE_UI_EVIDENCE=1` and `--grep 'binds a Persian topic'`. The archive, intelligence, job and notification families remain partial. Evidence for the eight viewport widths in the earlier dashboard audit applies to that dashboard. Cross-route assistive technology and contrast acceptance remain open.

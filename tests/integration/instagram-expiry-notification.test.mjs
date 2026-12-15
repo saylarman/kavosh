@@ -85,6 +85,13 @@ test(
       });
     const first = await (await request(owner)).json();
     assert.equal(first.unread, 1);
+    const ownerCount = await request(owner, "/unread-count");
+    assert.equal(ownerCount.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await ownerCount.json(), { unread: 1 });
+    assert.deepEqual(await (await request(teammate, "/unread-count")).json(), {
+      unread: 0,
+    });
+    assert.equal((await fetch(base + "/unread-count")).status, 401);
     assert.equal(first.items.length, 1);
     const notice = first.items[0];
     assert.equal(notice.kind, "INSTAGRAM_CREDENTIAL_EXPIRY");
@@ -101,6 +108,9 @@ test(
     await db.socialConnection.update({
       where: { id: connection.id },
       data: { ownerId: teammate.user.id },
+    });
+    assert.deepEqual(await (await request(owner, "/unread-count")).json(), {
+      unread: 0,
     });
     assert.deepEqual(await (await request(owner)).json(), {
       items: [],

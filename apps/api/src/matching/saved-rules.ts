@@ -701,6 +701,7 @@ export class SavedRulesController {
             actorId,
             ruleId: id,
             ruleVersion: { rule: scope },
+            source: eligibleMatchingSource(organizationId, actorId),
           },
           select: historicalMatchingJobView,
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],

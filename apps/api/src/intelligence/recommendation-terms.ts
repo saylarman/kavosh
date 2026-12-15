@@ -41,7 +41,7 @@ export function recommendTerms(observations: readonly Observation[]) {
         contentIds: new Set<string>(),
       };
       term.contentIds.add(contentId);
-      if (term.evidence.length < 3) term.evidence.push(id);
+      term.evidence.push(id);
       phrases.set(value, term);
     }
   }
@@ -56,7 +56,8 @@ export function recommendTerms(observations: readonly Observation[]) {
     .map(({ value, kind, evidence, contentIds }) => ({
       value,
       kind,
-      evidenceObservationIds: evidence,
+      evidenceObservationIds: evidence.slice(0, 3),
+      contributingObservationIds: evidence,
       distinctPosts: contentIds.size,
       explanation: "RECURRING_IN_MATCHED_POSTS",
     }));

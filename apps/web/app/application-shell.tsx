@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import styles from "./application-shell.module.css";
+import { NotificationShortcut } from "./notifications/notification-shortcut";
 
 type Scope = {
   organization: { id: string; name: string };
@@ -38,6 +39,7 @@ const words = {
     monitoring: "پایش و آرشیو",
     intelligence: "تحلیل",
     notifications: "صندوق اعلان",
+    unread: "خوانده‌نشده",
     reports: "مرکز گزارش",
     account: "حساب کاربری",
     security: "امنیت حساب",
@@ -62,6 +64,7 @@ const words = {
     monitoring: "Monitoring and archive",
     intelligence: "Intelligence",
     notifications: "Notification inbox",
+    unread: "unread",
     reports: "Report center",
     account: "Account",
     security: "Account security",
@@ -285,6 +288,14 @@ export function ApplicationShell({ children }: { children: ReactNode }) {
                 <option value="light">{t.light}</option>
                 <option value="dark">{t.dark}</option>
               </select>
+              <NotificationShortcut
+                key={id}
+                organizationId={id}
+                route={path}
+                label={t.notifications}
+                unreadLabel={t.unread}
+                locale={language === "fa" ? "fa-IR" : "en"}
+              />
               <details className={styles.account}>
                 <summary>{t.account}</summary>
                 <nav>

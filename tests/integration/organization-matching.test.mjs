@@ -517,6 +517,36 @@ test(
       [event.observationId],
     );
     assert.equal((await request(outsider, bucketEvidence)).status, 403);
+    const archivalFilters = new URLSearchParams({
+      paged: "true",
+      topicId: topic.id,
+      source: target.id,
+      ruleId: shared.id,
+      provider: "INSTAGRAM",
+      observedStart: trendResult.buckets[0].evidenceFrom,
+      observedEnd: trendResult.buckets[0].evidenceThrough,
+    });
+    const analyticalArchive = "/content?" + archivalFilters;
+    const analyticalObservation =
+      analyticalArchive + "&observation=" + event.observationId;
+    for (const path of [analyticalArchive, analyticalObservation]) {
+      const archive = await request(member, path);
+      assert.equal(archive.status, 200);
+      assert.deepEqual(
+        (await archive.json()).entries.map(({ id }) => id),
+        [event.observationId],
+      );
+      assert.equal((await request(outsider, path)).status, 403);
+    }
+    const changedRule = new URLSearchParams(archivalFilters);
+    changedRule.set("ruleId", randomUUID());
+    assert.deepEqual(
+      await (await request(member, "/content?" + changedRule)).json(),
+      { entries: [], next: null },
+    );
+    const badWindow = new URLSearchParams(archivalFilters);
+    badWindow.set("observedEnd", badWindow.get("observedStart"));
+    assert.equal((await request(member, "/content?" + badWindow)).status, 400);
     for (const interval of ["day", "week", "month"]) {
       const trend = await request(
         member,
@@ -929,6 +959,11 @@ test(
       assert.deepEqual(await (await request(member, "/matches")).json(), []);
       assert.deepEqual(await (await request(member, topicMatches)).json(), []);
       assert.deepEqual(await (await request(member, topicArchive)).json(), []);
+      for (const path of [analyticalArchive, analyticalObservation])
+        assert.deepEqual(await (await request(member, path)).json(), {
+          entries: [],
+          next: null,
+        });
       assert.deepEqual(
         (await (await request(member, bucketEvidence)).json()).entries,
         [],
@@ -964,6 +999,13 @@ test(
       active: false,
     });
     assert.equal(deactivated.status, 200);
+    assert.deepEqual(
+      await (await request(member, analyticalObservation)).json(),
+      {
+        entries: [],
+        next: null,
+      },
+    );
     assert.equal((await request(member, evaluationDetail)).status, 404);
     assert.deepEqual(await (await request(member, "/matches")).json(), []);
     assert.equal(
@@ -1128,6 +1170,20 @@ test(
         );
         const memberMatches = () =>
           request(member, "/matches").then((response) => response.json());
+        const teamArchivePath =
+          "/content?" +
+          new URLSearchParams({
+            topicId: teamTopic.id,
+            ruleId: teamRule.id,
+            observation: event.observationId,
+          });
+        const teamArchive = async (viewer) => {
+          const response = await request(viewer, teamArchivePath);
+          assert.equal(response.status, 200);
+          return (await response.json()).map(({ id }) => id);
+        };
+        assert.deepEqual(await teamArchive(member), [event.observationId]);
+        assert.deepEqual(await teamArchive(bystander), []);
         assert.ok(
           (await memberMatches()).some(({ ruleId }) => ruleId === teamRule.id),
         );
@@ -1145,6 +1201,7 @@ test(
           });
           assert.equal((await request(member, path + "/versions")).status, 403);
           assert.deepEqual(await memberMatches(), []);
+          assert.deepEqual(await teamArchive(member), []);
           await model.update({
             where: { id },
             data: { visibility: "ORGANIZATION" },
@@ -1158,6 +1215,7 @@ test(
           },
         });
         await db.teamMembership.delete({ where: membershipKey(member.id) });
+        assert.deepEqual(await teamArchive(member), []);
         assert.equal((await request(member, teamStats)).status, 404);
         assert.ok(
           !(await (await request(member, topicPath)).json()).some(
@@ -1408,6 +1466,24 @@ test(
         assert.equal(pending.status, 201);
         const job = await pending.json();
         assert.equal(job.status, "QUEUED");
+        const jobCenter = async (actor) =>
+          (await request(actor, "/monitoring-jobs")).json();
+        const listed = (await jobCenter(manager)).find(
+          ({ id }) => id === job.id,
+        );
+        assert.equal(listed.kind, "HISTORICAL_MATCHING");
+        assert.equal(listed.status, "QUEUED");
+        assert.equal(listed.ruleId, rule.id);
+        assert.equal(listed.sourceId, target.id);
+        assert.equal("observationIds" in listed, false);
+        assert.equal(
+          (await jobCenter(member)).some(({ id }) => id === job.id),
+          false,
+        );
+        assert.equal(
+          (await jobCenter(outsider)).some(({ id }) => id === job.id),
+          false,
+        );
         assert.equal(
           (await (await request(manager, path, "POST", input)).json()).id,
           job.id,
@@ -1689,6 +1765,21 @@ test(
               data: { state: "DISCONNECTED", encryptedCredential: null },
             });
           assert.equal((await request(manager, path)).status, 403);
+          assert.equal(
+            (await jobCenter(manager)).some(({ id }) => id === next.id),
+            false,
+          );
+          assert.equal(
+            (
+              await request(
+                manager,
+                path + "/" + next.id + "/cancel",
+                "POST",
+                {},
+              )
+            ).status,
+            403,
+          );
           await runHistoricalMatchingJob(db, next.id, beforeRevocation);
           const denied = await db.historicalMatchingJob.findUniqueOrThrow({
             where: { id: next.id },
