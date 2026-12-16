@@ -1852,6 +1852,40 @@ test(
         );
         const otherJobs = await (await request(1, "/monitoring-jobs")).json();
         assert.ok(otherJobs.every((job) => job.id !== run.id));
+        const byOwner = async (viewer, owner) =>
+          (
+            await request(
+              viewer,
+              "/monitoring-jobs?kind=COLLECT_METADATA&q=" +
+                run.id +
+                "&owner=" +
+                owner,
+            )
+          ).json();
+        assert.deepEqual(
+          (await byOwner(0, "mine")).items.map(({ id }) => id),
+          [run.id],
+        );
+        assert.deepEqual((await byOwner(0, "others")).items, []);
+        await db.collectionRun.update({
+          where: { id: run.id },
+          data: { actorId: users[1].id },
+        });
+        try {
+          assert.deepEqual((await byOwner(0, "mine")).items, []);
+          const visible = (await byOwner(0, "others")).items;
+          assert.deepEqual(
+            visible.map(({ id }) => id),
+            [run.id],
+          );
+          assert.equal(visible[0].actorId, undefined);
+          assert.deepEqual((await byOwner(1, "mine")).items, []);
+        } finally {
+          await db.collectionRun.update({
+            where: { id: run.id },
+            data: { actorId: users[0].id },
+          });
+        }
         const listing = await (await request(0, path)).json();
         assert.ok(
           listing.runs.some(

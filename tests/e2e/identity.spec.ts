@@ -928,6 +928,23 @@ test("an organization manager binds a Persian topic to a source rule", async ({
           .getByRole("navigation", { name: "مسیر صفحه" })
           .locator("[aria-current=page]"),
       ).toHaveText("مرکز کارها");
+      await jobPage
+        .getByRole("combobox", { name: "مسئول کار" })
+        .selectOption("others");
+      await jobPage.getByRole("button", { name: "اعمال فیلترها" }).click();
+      await expect(jobPage.getByRole("main").getByRole("listitem")).toHaveCount(
+        0,
+      );
+      await jobPage
+        .getByRole("combobox", { name: "مسئول کار" })
+        .selectOption("mine");
+      await jobPage.getByRole("button", { name: "اعمال فیلترها" }).click();
+      await expect(
+        jobPage
+          .getByRole("main")
+          .getByRole("listitem")
+          .filter({ hasText: "در صف" }),
+      ).toContainText("تطبیق تاریخی");
       if (process.env.KAVOSH_CAPTURE_UI_EVIDENCE === "1")
         await jobPage.screenshot({
           path: testInfo.outputPath("job-center-workspace-fa.png"),

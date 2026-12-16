@@ -317,3 +317,5 @@ Verification for this batch includes 81/81 isolated integration tests, 21/21 uni
 On the Release A candidate, authenticated Edge passed 25/25, public Edge passed 3/3, and the public visual audit passed 2/2. Prisma validation passed. A follow-up guarded remote backups with certificate verification and kept restore local. Negative command-line checks rejected a remote backup without full TLS verification and a remote restore before connecting.
 
 The authenticated visual audit passed 1/1 and full typecheck exited zero. Across the six isolated suites, 133 tests passed (81 integration, 21 unit, 25 authenticated Edge, 3 public Edge and 3 visual audit) with no failures or skips. This count excludes the separate startup and archive argument smoke checks.
+
+The Job Center ownership filter passed all 31 isolated registry cases and the targeted authenticated Edge journey. The registry fixture verifies that authorized collection results can be filtered by the originating actor without returning actor identifiers or widening source access. The optimized web build and typecheck exited zero.

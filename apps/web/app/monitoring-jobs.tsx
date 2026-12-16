@@ -295,6 +295,18 @@ export function MonitoringJobs({
           <input type="date" name="date" />
         </label>
         <label>
+          {t("مسئول کار", "Job owner")}
+          <select name="owner">
+            <option value="">
+              {t("همهٔ کارهای مجاز", "All authorized jobs")}
+            </option>
+            <option value="mine">{t("کارهای من", "My jobs")}</option>
+            <option value="others">
+              {t("کارهای مجاز دیگران", "Authorized jobs by others")}
+            </option>
+          </select>
+        </label>
+        <label>
           {t("نام منبع یا شناسهٔ کامل", "Source name or full ID")}
           <input type="search" name="q" maxLength={120} />
         </label>

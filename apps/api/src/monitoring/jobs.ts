@@ -61,6 +61,10 @@ class JobQuery {
   status?: (typeof jobStatuses)[number];
 
   @IsOptional()
+  @IsIn(["mine", "others"])
+  owner?: "mine" | "others";
+
+  @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/u)
   date?: string;
 
@@ -137,6 +141,7 @@ export class MonitoringJobsController {
           userId,
           query.kind,
           query.status,
+          query.owner,
           query.date,
           search || null,
         ]),
@@ -157,6 +162,7 @@ export class MonitoringJobsController {
       : undefined;
     const readKind = (kind: JobKind, searchableSource = false) =>
       (!query.kind || query.kind === kind) &&
+      (query.owner !== "others" || kind === "COLLECT_METADATA") &&
       (!search || searchableSource || Boolean(searchId));
     const searchBy = <T>(related: T[]) =>
       search
@@ -257,6 +263,12 @@ export class MonitoringJobsController {
                     ],
                     status: query.status,
                     organizationId,
+                    actorId:
+                      query.owner === "mine"
+                        ? userId
+                        : query.owner === "others"
+                          ? { not: userId }
+                          : undefined,
                     source: {
                       organizationId,
                       ownerId: userId,
