@@ -55,14 +55,20 @@ try {
   throw new Error("Invalid database URL.");
 }
 const name = restore ? "kavosh_restore" : "kavosh";
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 if (
   !["postgresql:", "postgres:"].includes(url.protocol) ||
   url.pathname !== "/" + name ||
-  !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
   !url.username ||
   [...url.searchParams.keys()].some((key) => key !== "sslmode")
 ) {
-  throw new Error("Expected a dedicated local " + name + " database.");
+  throw new Error("Expected a dedicated " + name + " database.");
+}
+if (restore && !local) {
+  throw new Error("The isolated restore database must be local.");
+}
+if (!local && url.searchParams.get("sslmode") !== "verify-full") {
+  throw new Error("Remote database backups require sslmode=verify-full.");
 }
 const client = new pg.Client({
   connectionString: raw,

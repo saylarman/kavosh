@@ -5,7 +5,7 @@ Keep the backup directory in a private Windows ACL-protected location. Provision
 ## Back up on native Windows
 
 1. Stop Kavosh with `pwsh -File scripts/windows/stop-dev.ps1` and stop any other writers to the database or protected storage. Keep them stopped until the command finishes.
-2. With the local `kavosh` database and filesystem storage configured, choose a new private destination and run the backup.
+2. With the dedicated `kavosh` database and filesystem storage configured, choose a new private destination and run the backup. For an authorized remote database, set `sslmode=verify-full` in the URL and configure certificate trust for Node.js and the PostgreSQL utilities on the Windows host. The restore destination is local.
 
    ```powershell
    pwsh -File scripts/windows/backup.ps1 -ConfirmQuiesced -Path .kavosh/backups/owner-checkpoint

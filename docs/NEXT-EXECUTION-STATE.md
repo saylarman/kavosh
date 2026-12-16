@@ -187,3 +187,5 @@ GitHub master verified product checkpoint `f078fb19f0c54aed4b2da318e09642af9f7d4
 ## Operational release priority
 
 Release A now has bilingual installation guides, a one-time initial administrator command, supervised Windows startup, and a consistent protected backup and isolated restore workflow. Reuse these entry points for the next native acceptance run. The current host has no configured .env, rejects the loopback database and Redis connections, and lacks PostgreSQL backup tools. Continue the controlled monitoring journey and remaining owner filtering, proposals, review and reporting work independently of external configuration.
+
+GitHub master verified operational candidate 15b67f0. The candidate passed 133 isolated regression cases. A follow-up permits verified-TLS remote backups and keeps the restore destination local. The next native checkpoint requires configured dedicated PostgreSQL and Redis and the authorized provider accounts from OPERATIONAL-SETUP-CHECKLIST.md. The next independent user-facing work is the authorized Job Center owner filter and the complete reviewer-to-report workflow.
