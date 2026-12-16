@@ -65,3 +65,7 @@ node tests/support/pglite.mjs browser
 This still runs the authenticated scenarios against an isolated PGlite database. It starts the optimized web build and the same API. The existing browser command continues to use the development server by default.
 
 Historical replay defaults to 12 active jobs and two concurrent leased jobs per organization. Optional KAVOSH_HISTORICAL_ACTIVE_LIMIT and KAVOSH_HISTORICAL_RUNNING_LIMIT environment values set defaults for both the API and worker. Use identical defaults in both processes. Workspace managers can set per-organization values in the reprocessing panel. Each job is also bounded by 90 UTC days, 5,000 observations, two million text characters, and the existing per-actor active limit of three.
+
+## Operational Release A
+
+Follow [the English quickstart](QUICKSTART-EN.md) or [the Persian quickstart](QUICKSTART-FA.md) for a native installation. The supported operational command is `pwsh -NoProfile -File scripts/windows/start-dev.ps1 -Operational`. Both listeners bind to loopback. An approved external HTTPS origin requires separate reverse proxy configuration. Use the [owner configuration checklist](OPERATIONAL-SETUP-CHECKLIST.md) and [operational acceptance evidence](OPERATIONAL-RELEASE-ACCEPTANCE.md) during a pilot.

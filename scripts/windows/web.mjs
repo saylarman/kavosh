@@ -3,7 +3,12 @@ import next from "next";
 
 const port = Number(process.argv[2]);
 const hostname = "127.0.0.1";
-const app = next({ dev: true, dir: "apps/web", hostname, port });
+const app = next({
+  dev: !process.argv.includes("--operational"),
+  dir: "apps/web",
+  hostname,
+  port,
+});
 await app.prepare();
 const handler = app.getRequestHandler();
 const server = createServer(

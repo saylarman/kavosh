@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import pg from "pg";
 
 const test = process.argv[2] === "test";
+const checkOnly = process.argv.includes("--check-only");
 const variable = test ? "KAVOSH_TEST_DATABASE_URL" : "DATABASE_URL";
 const value = process.env[variable];
 const name = test ? "kavosh_test" : "kavosh";
@@ -29,13 +30,14 @@ const client = new pg.Client({
 try {
   await client.connect();
   const result = await client.query(
-    "SELECT current_database() AS database, current_setting('server_version_num') AS version",
+    "SELECT current_database() AS database, current_setting('server_version_num') AS version, (rolsuper OR rolcreatedb OR rolcreaterole) AS elevated FROM pg_roles WHERE rolname = current_user",
   );
   const server = result.rows[0];
   if (
     server.database !== name ||
     Number(server.version) < 160000 ||
-    Number(server.version) >= 190000
+    Number(server.version) >= 190000 ||
+    (checkOnly && server.elevated)
   ) {
     throw new Error("Unsupported server or database");
   }
@@ -49,7 +51,7 @@ try {
 } finally {
   await client.end();
 }
-if (!process.exitCode) {
+if (!process.exitCode && !checkOnly) {
   for (const args of [
     ["generate"],
     ["migrate", "deploy"],

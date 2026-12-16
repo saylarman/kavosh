@@ -112,6 +112,7 @@ queue.on("error", () => log("dispatch.queue_error"));
 worker.on("ready", () => log("queue.ready"));
 
 let running: Promise<void> | undefined;
+let dispatchReady = false;
 let nextCredentialMaintenance = 0;
 async function pollInstagramCredentials() {
   const now = Date.now();
@@ -208,8 +209,8 @@ function poll() {
     ),
   ])
     .then((results) => {
-      if (results.some(({ status }) => status === "rejected"))
-        log("dispatch.error");
+      dispatchReady = results.every(({ status }) => status === "fulfilled");
+      if (!dispatchReady) log("dispatch.error");
     })
     .finally(() => {
       running = undefined;
@@ -219,6 +220,7 @@ const timer = setInterval(poll, 3000);
 poll();
 
 let closing = false;
+let probing = false;
 function shutdown() {
   if (closing) return;
   closing = true;
@@ -242,4 +244,24 @@ for (const signal of ["SIGINT", "SIGTERM"] as const)
   process.once(signal, shutdown);
 process.on("message", (message) => {
   if (message === "kavosh:shutdown") shutdown();
+  if (message === "kavosh:health" && !probing && !closing) {
+    probing = true;
+    void queue.client
+      .then((client) => client.get(queue.toKey("id")))
+      .then(() => {
+        if (process.connected)
+          process.send?.(
+            {
+              type: "kavosh:health",
+              queue: true,
+              worker: worker.isRunning() && dispatchReady,
+            },
+            () => undefined,
+          );
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        probing = false;
+      });
+  }
 });

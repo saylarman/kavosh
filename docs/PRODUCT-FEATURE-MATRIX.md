@@ -20,3 +20,14 @@ Release status is NOT READY. Controlled tests on Windows and PGlite do not satis
 See [requirement traceability](REQUIREMENTS-TRACEABILITY.md), [test evidence](TEST-EVIDENCE.md) and [the execution queue](EXECUTION-QUEUE.md) for precise obligations, tests and remaining work.
 
 Topic frequency supports rolling or explicit observation windows, publication date bounds, network/source/rule filters, exact expression filters and paginated evidence. The archive can open a specific authorized observation or the ranked term scope. Source term suggestions can be saved as private, evidence-bound snapshots, reviewed and explicitly applied as required conditions in eligible personal rules. The Job Center filters and paginates six job families using current access. Broader recommendation families, additional job ownership and attempt details, and native acceptance remain open.
+
+## Release A operational path
+
+| Capability | API, authorization and persistence | Interface | Verified evidence | Native or live blocker |
+|---|---|---|---|---|
+| Startup and initial administrator | Readiness gating and atomic one-time account plus audit record | Native PowerShell and bilingual quickstart | Controlled process and bootstrap checks | Dedicated actual PostgreSQL and Redis are unavailable |
+| Monitoring and media | Existing independently scoped sources, connections, collection jobs, observations and protected grants | Connection, source, timeline and archive views | Controlled transport and authenticated browser | Authorized live Telegram and Instagram environment |
+| Review and reporting | Scoped cases, tasks, decisions, exports and notifications | Review board, reports and Job Center | Controlled integration and Edge | SMTP delivery and native worker execution |
+| Backup and recovery | Local quiesced bundle stores database and protected files, with integrity checks | Native backup and restore commands | Controlled file integrity and restore-target safeguards | Actual pg_dump, pg_restore and isolated restore infrastructure |
+
+Release B retains advanced collaboration, provider breadth, organization administration and UI closure. Release C retains final production verification. See [the release roadmap](RELEASE-ROADMAP.md) and [operational acceptance](OPERATIONAL-RELEASE-ACCEPTANCE.md).
