@@ -4534,9 +4534,28 @@ test(
           ),
         );
         const outstanding = await api(file + "/grants/preview", "POST");
+        const report = await api(record + "/report");
+        assert.equal(report.status, "CLOSED");
+        assert.equal(report.observation.id, observationId);
+        assert.equal(report.evidence[0].observation.id, observationId);
+        assert.equal(report.tasks[0].title, "تأیید شاهد");
+        assert.equal(report.decisions[0].toStatus, "CLOSED");
+        assert.ok(report.activity.length > 0);
         const pending = await api(schedulePath);
         assert.ok(Date.parse(pending.nextAt) > Date.parse(next.nextAt));
         await api("/connections/" + bot.id, "DELETE");
+        assert.equal(
+          (
+            await request(
+              0,
+              record + "/report",
+              "GET",
+              undefined,
+              organizationId,
+            )
+          ).status,
+          404,
+        );
         await runDueProposals(db, new Date(pending.nextAt));
         const paused = await db.registrationProposalSchedule.findFirstOrThrow({
           where: { organizationId, sourceId: channel.id, actorId: users[0].id },

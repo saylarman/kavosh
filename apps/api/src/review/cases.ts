@@ -785,6 +785,121 @@ export class ReviewCasesController {
     return row.decisions;
   }
 
+  @Get(":id/report")
+  @Header("Cache-Control", "no-store")
+  async caseReport(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Req() request: Request,
+  ) {
+    const { userId } = await this.access.authenticate(request);
+    return this.db.$transaction(
+      async (tx) => {
+        const observation = {
+          id: true,
+          observedAt: true,
+          version: {
+            select: {
+              content: {
+                select: {
+                  publishedAt: true,
+                  source: {
+                    select: { id: true, identifier: true, provider: true },
+                  },
+                },
+              },
+            },
+          },
+        } as const;
+        const recent = [
+          { createdAt: "desc" as const },
+          { id: "desc" as const },
+        ];
+        const row = await tx.reviewCase.findFirst({
+          where: { id, ...caseScope(organizationId, userId) },
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            version: true,
+            createdAt: true,
+            assignedTeam: { select: { name: true } },
+            assigneeId: true,
+            observation: { select: observation },
+            tasks: {
+              select: { id: true, title: true, dueAt: true, completedAt: true },
+              orderBy: recent,
+              take: 100,
+            },
+            decisions: {
+              select: {
+                caseVersion: true,
+                toStatus: true,
+                reason: true,
+                createdAt: true,
+              },
+              orderBy: { caseVersion: "desc" },
+              take: 100,
+            },
+            evidence: {
+              where: {
+                observation: allowedObservation(organizationId, userId),
+              },
+              select: {
+                id: true,
+                createdAt: true,
+                observation: { select: observation },
+              },
+              orderBy: recent,
+              take: 100,
+            },
+          },
+        });
+        if (!row) throw new NotFoundException();
+        const { assigneeId, ...report } = row;
+        const reviewer =
+          assigneeId &&
+          (!row.observation ||
+            (await tx.contentObservation.findFirst({
+              where: {
+                id: row.observation.id,
+                ...allowedObservation(organizationId, assigneeId),
+              },
+              select: { id: true },
+            })))
+            ? await tx.membership.findFirst({
+                where: {
+                  organizationId,
+                  userId: assigneeId,
+                  user: { disabledAt: null, verifiedAt: { not: null } },
+                },
+                select: { user: { select: { email: true } } },
+              })
+            : null;
+        const activity = await tx.auditEvent.findMany({
+          where: {
+            organizationId,
+            objectId: id,
+            objectType: "reviewCase",
+            action: { startsWith: "review." },
+          },
+          select: { id: true, action: true, occurredAt: true },
+          orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+          take: 100,
+        });
+        await this.audit(
+          tx,
+          request,
+          organizationId,
+          userId,
+          id,
+          "report.case_viewed",
+        );
+        return { ...report, reviewer: reviewer?.user.email ?? null, activity };
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
   @Get(":id/activity")
   @Header("Cache-Control", "no-store")
   async activity(

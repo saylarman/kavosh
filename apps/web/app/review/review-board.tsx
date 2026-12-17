@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DragEvent, FormEvent } from "react";
 import { CaseResources } from "./case-resources";
+import { CaseReport } from "./case-report";
 import { ReviewTasks } from "./review-tasks";
 
 const columns = [
@@ -671,6 +672,15 @@ export function ReviewBoard({
                       >
                         وظایف
                       </button>
+                      {row.canManage && (
+                        <CaseReport
+                          key={row.id + "-" + row.version}
+                          path={path + "/" + row.id}
+                          organizationId={organizationId}
+                          statuses={Object.fromEntries(columns)}
+                          actions={activityLabels}
+                        />
+                      )}
                       {taskCaseId === row.id && (
                         <ReviewTasks
                           path={path + "/" + row.id + "/tasks"}

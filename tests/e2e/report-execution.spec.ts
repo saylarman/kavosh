@@ -121,6 +121,19 @@ test("queued Persian and English PDF reports survive reload and download through
     await expect(
       page.getByRole("region", { name: "بسته", exact: true }).getByText(title),
     ).toBeVisible();
+    await click("گزارش همین پرونده");
+    const detail = page.getByRole("region", { name: "گزارش اختصاصی پرونده" });
+    await expect(
+      detail.getByText("بررسی مستندات", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      detail.getByText("بررسی پایان یافت", { exact: true }),
+    ).toBeVisible();
+    if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1")
+      await detail.screenshot({
+        path: testInfo.outputPath("case-report-fa.png"),
+      });
+    await click("بستن گزارش پرونده");
     await page.getByLabel("بازهٔ ایجاد وظیفه").selectOption("90");
     await page
       .getByRole("link", { name: "گزارش وظایف همین محدوده و بازه" })
