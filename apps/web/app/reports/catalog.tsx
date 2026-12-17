@@ -45,7 +45,15 @@ const scopes: Record<string, string> = {
   all: "همهٔ پرونده‌های مجاز",
 };
 
-export function ReportCatalog({ organizationId }: { organizationId: string }) {
+export function ReportCatalog({
+  organizationId,
+  initialScope,
+  initialDays,
+}: {
+  organizationId: string;
+  initialScope?: string;
+  initialDays?: string;
+}) {
   const path =
     "/api/v1/organizations/" +
     encodeURIComponent(organizationId) +
@@ -328,7 +336,7 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
                     <legend>محدوده و پیش‌نمایش</legend>
                     <label>
                       محدودهٔ گزارش{" "}
-                      <select name="scope">
+                      <select name="scope" defaultValue={initialScope}>
                         {report.scopes.map((scope) => (
                           <option key={scope} value={scope}>
                             {scopes[scope]}
@@ -338,7 +346,7 @@ export function ReportCatalog({ organizationId }: { organizationId: string }) {
                     </label>
                     <label>
                       بازهٔ ایجاد وظیفه{" "}
-                      <select name="days">
+                      <select name="days" defaultValue={initialDays}>
                         {report.days.map((days) => (
                           <option key={days} value={days}>
                             {days.toLocaleString("fa-IR")} روز

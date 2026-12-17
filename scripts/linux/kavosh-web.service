@@ -1,0 +1,29 @@
+[Unit]
+Description=Kavosh web
+After=network-online.target postgresql.service redis-server.service kavosh-api.service
+Wants=network-online.target
+
+[Service]
+User=kavosh
+Group=kavosh
+WorkingDirectory=/opt/kavosh
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=3001
+ExecStart=/usr/bin/node --env-file=.env scripts/windows/web.mjs 3000 --operational
+ExecStartPost=/usr/bin/curl --retry 12 --retry-connrefused --retry-delay 2 --max-time 4 -fsS -o /dev/null http://127.0.0.1:3000/
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillSignal=SIGTERM
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/kavosh/apps/web/.next/cache
+UMask=0077
+LimitNOFILE=16384
+TasksMax=256
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

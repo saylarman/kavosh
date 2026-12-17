@@ -1,0 +1,28 @@
+[Unit]
+Description=Kavosh worker
+After=network-online.target postgresql.service redis-server.service kavosh-api.service
+Wants=network-online.target
+
+[Service]
+User=kavosh
+Group=kavosh
+WorkingDirectory=/opt/kavosh
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=3001
+ExecStart=/usr/bin/node --env-file=.env dist/apps/worker/src/main.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=45
+KillSignal=SIGTERM
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/kavosh
+UMask=0077
+LimitNOFILE=16384
+TasksMax=256
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

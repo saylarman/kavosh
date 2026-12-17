@@ -191,3 +191,9 @@ Release A now has bilingual installation guides, a one-time initial administrato
 GitHub master verified operational candidate 15b67f0. The candidate passed 133 isolated regression cases. A follow-up permits verified-TLS remote backups and keeps the restore destination local. The next native checkpoint requires configured dedicated PostgreSQL and Redis and the authorized provider accounts from OPERATIONAL-SETUP-CHECKLIST.md. The next independent user-facing work is the authorized Job Center owner filter and the complete reviewer-to-report workflow.
 
 The Job Center now separates the caller's jobs from other actors' collection jobs visible under the same authorization. The targeted registry and Edge checks passed. Continue with the authorized reviewer-to-report workflow and source-registration proposals in parallel with configured native acceptance.
+
+### 2026-12-17 • RC.4 work from 9e725c6
+
+W10-B1/D1 (KAV-12-004, KAV-12-005, KAV-12-009) now carries review scope and task creation window into the authorized workload catalog. tests/e2e/report-execution.spec.ts covers team/90, preview, controlled PDF execution in both languages and protected downloads. This is aggregate reporting, not a case-specific report. No permission, migration or PASS changes. Next exercise populated case closure through notification and implement source-registration proposals.
+
+Native Ubuntu templates and hybrid instructions are in UBUNTU.md. Node configuration bootstrap creates a new file exclusively. Ubuntu, systemd, live infrastructure, provider delivery and restore remain unverified. Release A NOT READY.

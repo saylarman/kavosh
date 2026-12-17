@@ -193,3 +193,9 @@ An em dash means evidence is pending. Implementation, verification, and integrat
 | KAV-17-030 | All | — | — | — | — | — | — | — | — | Pending | Pending | Pending | Cross-platform | See acceptance gate and implementation status | — | — | NOT_STARTED |
 | KAV-18-001 | All | — | Dependency-ordered development | — | — | — | — | docs/TEST-EVIDENCE.md | docs/IMPLEMENTATION-STATUS.md | Partial | Pending later batches | Pending | Cross-platform | Phases 00–12 remain open | See phase gates | See remediation backlog | PARTIAL |
 | KAV-19-001 | All | — | Continuation workflow | — | — | — | — | tests/unit/requirements.test.mjs | docs/NEXT-EXECUTION-STATE.md; AGENTS.md | Implemented | Verified repository references | N/A | Cross-platform | Ongoing per checkpoint | Git HEAD | — | PASS |
+
+### 2026-12-17 • RC.4 work from 9e725c6
+
+W10-B1/D1 (KAV-12-004, KAV-12-005, KAV-12-009) now carries review scope and task creation window into the authorized workload catalog. tests/e2e/report-execution.spec.ts covers team/90, preview, controlled PDF execution in both languages and protected downloads. This is aggregate reporting, not a case-specific report. No permission, migration or PASS changes. Next exercise populated case closure through notification and implement source-registration proposals.
+
+Native Ubuntu templates and hybrid instructions are in UBUNTU.md. Node configuration bootstrap creates a new file exclusively. Ubuntu, systemd, live infrastructure, provider delivery and restore remain unverified. Release A NOT READY.

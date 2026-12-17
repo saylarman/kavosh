@@ -319,3 +319,11 @@ On the Release A candidate, authenticated Edge passed 25/25, public Edge passed 
 The authenticated visual audit passed 1/1 and full typecheck exited zero. Across the six isolated suites, 133 tests passed (81 integration, 21 unit, 25 authenticated Edge, 3 public Edge and 3 visual audit) with no failures or skips. This count excludes the separate startup and archive argument smoke checks.
 
 The Job Center ownership filter passed all 31 isolated registry cases and the targeted authenticated Edge journey. The registry fixture verifies that authorized collection results can be filtered by the originating actor without returning actor identifiers or widening source access. The optimized web build and typecheck exited zero.
+
+### 2026-12-17 • RC.4 work from 9e725c6
+
+W10-B1/D1 (KAV-12-004, KAV-12-005, KAV-12-009) now carries review scope and task creation window into the authorized workload catalog. tests/e2e/report-execution.spec.ts covers team/90, preview, controlled PDF execution in both languages and protected downloads. This is aggregate reporting, not a case-specific report. No permission, migration or PASS changes. Next exercise populated case closure through notification and implement source-registration proposals.
+
+Native Ubuntu templates and hybrid instructions are in UBUNTU.md. Node configuration bootstrap creates a new file exclusively. Ubuntu, systemd, live infrastructure, provider delivery and restore remain unverified. Release A NOT READY.
+
+Windows controlled checks exited 0 for npm.cmd run build, test:unit (21), test:isolated (81), test:e2e:isolated (25 Edge), test:e2e (3 public Edge), lint, typecheck, format:check and Prisma validate with a non-live test URL. The new configuration bootstrap test separately passed with node --test tests/unit/config-bootstrap.test.mjs. Git Bash syntax passed for 11 scripts before common.sh extraction. Automatic approval review HTTP 404 prevented the subsequent combined final syntax, unit and visual audit run. No final integrated regression claim.

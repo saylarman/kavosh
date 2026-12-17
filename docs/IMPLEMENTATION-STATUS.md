@@ -205,3 +205,9 @@ Migration 073 adds explicit application of a saved keyword or hashtag to an exis
 Ranked analytical scopes can be saved and reopened through the existing private archive search store. Ranked saved scopes are hidden after their current evidence becomes unavailable. Ordinary saved searches remain supported. The shared shell links to a dedicated organization Job Center, which reuses the existing job API and controls.
 
 The Job Center owner filter partitions the existing authorized result set into the caller's jobs and collection jobs initiated by another actor on a source the caller owns and can still access through its connection. Matching outbox entries use source ownership because they have no initiating actor. The filter keeps actor identifiers outside the response. A named owner directory and broader organization-wide job visibility are outside this slice of Release A implementation.
+
+### 2026-12-17 • RC.4 work from 9e725c6
+
+W10-B1/D1 (KAV-12-004, KAV-12-005, KAV-12-009) now carries review scope and task creation window into the authorized workload catalog. tests/e2e/report-execution.spec.ts covers team/90, preview, controlled PDF execution in both languages and protected downloads. This is aggregate reporting, not a case-specific report. No permission, migration or PASS changes. Next exercise populated case closure through notification and implement source-registration proposals.
+
+Native Ubuntu templates and hybrid instructions are in UBUNTU.md. Node configuration bootstrap creates a new file exclusively. Ubuntu, systemd, live infrastructure, provider delivery and restore remain unverified. Release A NOT READY.

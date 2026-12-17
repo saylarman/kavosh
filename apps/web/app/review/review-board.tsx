@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DragEvent, FormEvent } from "react";
 import { CaseResources } from "./case-resources";
@@ -360,6 +361,19 @@ export function ReviewBoard({
             <option value="90">۹۰ روز</option>
           </select>
         </label>
+        {workload && (
+          <Link
+            href={
+              "/reports/" +
+              encodeURIComponent(organizationId) +
+              "?" +
+              new URLSearchParams({ scope, days }) +
+              "#report-config"
+            }
+          >
+            گزارش وظایف همین محدوده و بازه
+          </Link>
+        )}
         {workloadError && <p role="alert">دریافت وضعیت وظایف ممکن نشد.</p>}
         {workload && (
           <dl>

@@ -51,7 +51,18 @@ test("queued Persian and English PDF reports survive reload and download through
     await expect(
       page.getByRole("button", { name: "خروج", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
-    await page.goto("/reports/" + org.id);
+    await page.goto("/review/" + org.id);
+    await page.getByLabel("محدودهٔ بازبینی").selectOption("team");
+    await page.getByLabel("بازهٔ ایجاد وظیفه").selectOption("90");
+    await page
+      .getByRole("link", { name: "گزارش وظایف همین محدوده و بازه" })
+      .click();
+    await expect(page.locator("select[name=scope]")).toHaveValue("team");
+    await expect(page.locator("select[name=days]")).toHaveValue("90");
+    await page
+      .getByRole("button", { name: "نمایش گزارش", exact: true })
+      .click();
+    await expect(page.getByText("سررسید گذشته", { exact: true })).toBeVisible();
     const reportSections = page.getByRole("navigation", {
       name: "بخش‌های گزارش",
     });

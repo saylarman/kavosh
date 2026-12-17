@@ -130,3 +130,9 @@ Scheduled Instagram runs now queue the next page transactionally under the exist
 - CORE-07 / KUI-12 adds explicit adoption into an authorized personal topic through the established rule mutation in migration 073. Continue source proposals, more recommendation kinds and topic-specific analyses.
 - CORE-06 / KUI-12 adds an actor-private automatic analysis activity view for eligible managers. It distinguishes local deterministic and Claude jobs, has current source/connection filtering, and shows real counts and attempts without exposing results. Broader policy coverage and actual provider/worker acceptance remain.
 - KUI-09 / KAV-09-002 adds saved ranked analytical scopes through the existing private saved-search store. Creation, listing and opening recheck current evidence. KUI-15 adds a dedicated organization Job Center route that reuses the established projection, filters and actions. Broader recommendations, owner filters and native acceptance remain open.
+
+### 2026-12-17 • RC.4 work from 9e725c6
+
+W10-B1/D1 (KAV-12-004, KAV-12-005, KAV-12-009) now carries review scope and task creation window into the authorized workload catalog. tests/e2e/report-execution.spec.ts covers team/90, preview, controlled PDF execution in both languages and protected downloads. This is aggregate reporting, not a case-specific report. No permission, migration or PASS changes. Next exercise populated case closure through notification and implement source-registration proposals.
+
+Native Ubuntu templates and hybrid instructions are in UBUNTU.md. Node configuration bootstrap creates a new file exclusively. Ubuntu, systemd, live infrastructure, provider delivery and restore remain unverified. Release A NOT READY.
