@@ -5,7 +5,13 @@ import { useState } from "react";
 import { archiveLink } from "./archive-link";
 import { ProviderCapabilities, type Capability } from "./provider-capabilities";
 
-type Action = "ACCEPT" | "DISMISS" | "USEFUL";
+type Action = "ACCEPT" | "DISMISS" | "USEFUL" | "RENEW";
+type ProposalSchedule = {
+  enabled: boolean;
+  intervalHours: number;
+  revision: number;
+  nextAt: string | null;
+};
 type Proposal = {
   id: string;
   canonicalUrl: string;
@@ -46,6 +52,23 @@ const copy = {
     DISMISS: "رد ثبت منبع",
     USEFUL: "پیوند مفید بود",
     open: "نمایش منبع ثبت‌شده",
+    schedule: "زمان‌بندی پیشنهادها",
+    scheduleHelp:
+      "فقط پیوندهای مشاهدات مجاز موجود بررسی می‌شوند. این کار هیچ منبعی را ثبت نمی‌کند و پایش را آغاز نمی‌کند.",
+    loadSchedule: "دریافت زمان‌بندی پیشنهادها",
+    enabled: "یافتن خودکار پیشنهادها",
+    interval: "فاصلهٔ بررسی",
+    hours: "ساعت",
+    next: "بررسی بعدی",
+    paused: "بررسی خودکار غیرفعال است.",
+    save: "ذخیرهٔ زمان‌بندی پیشنهادها",
+    saved: "زمان‌بندی پیشنهادها ذخیره شد.",
+    scheduleConflict:
+      "زمان‌بندی تغییر کرده است. زمان‌بندی جاری را دوباره دریافت کنید.",
+    RENEW: "تمدید با شواهد تازه",
+    renewalHelp: "تمدید به مشاهدهٔ تازه و مجاز همین پیوند نیاز دارد.",
+    renewalConflict:
+      "تمدید انجام نشد. وضعیت پیشنهاد و وجود شواهد تازه را بررسی کنید.",
   },
   en: {
     title: "Source registration proposals",
@@ -73,6 +96,24 @@ const copy = {
     DISMISS: "Dismiss registration",
     USEFUL: "Useful link",
     open: "Open registered source",
+    schedule: "Proposal schedule",
+    scheduleHelp:
+      "Checks links in existing authorized observations only. This does not register sources or start monitoring.",
+    loadSchedule: "Load proposal schedule",
+    enabled: "Find proposals automatically",
+    interval: "Check interval",
+    hours: "hours",
+    next: "Next check",
+    paused: "Automatic checks are off.",
+    save: "Save proposal schedule",
+    saved: "Proposal schedule saved.",
+    scheduleConflict:
+      "The schedule changed. Reload the current proposal schedule.",
+    RENEW: "Renew with fresh evidence",
+    renewalHelp:
+      "Renewal requires a recent authorized observation of this link.",
+    renewalConflict:
+      "Renewal failed. Check the proposal status and whether fresh evidence is available.",
   },
 };
 
@@ -89,8 +130,15 @@ export function SourceProposals({
 }) {
   const labels = copy[language];
   const [rows, setRows] = useState<Proposal[]>();
+  const [schedule, setSchedule] = useState<ProposalSchedule>();
   const [state, setState] = useState<
-    "busy" | "denied" | "failed" | "conflict"
+    | "busy"
+    | "denied"
+    | "failed"
+    | "conflict"
+    | "scheduleConflict"
+    | "renewalConflict"
+    | "saved"
   >();
   const busy = state === "busy";
   const dates = new Intl.DateTimeFormat(language, {
@@ -101,6 +149,54 @@ export function SourceProposals({
   const timestamp = (at: string) => (
     <time dateTime={at}>{dates.format(new Date(at))} UTC</time>
   );
+
+  async function editSchedule(values?: FormData) {
+    if (busy || (values && !schedule)) return;
+    if (!values) setSchedule(undefined);
+    setState("busy");
+    try {
+      const response = await fetch(endpoint + "/schedule", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15_000),
+        ...(values && schedule
+          ? {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                enabled: values.has("enabled"),
+                intervalHours: Number(values.get("intervalHours")),
+                revision: schedule.revision,
+              }),
+            }
+          : {}),
+      });
+      if (!response.ok) {
+        setRows(undefined);
+        setSchedule(undefined);
+        setState(
+          [401, 403, 404].includes(response.status)
+            ? "denied"
+            : response.status === 409
+              ? "scheduleConflict"
+              : "failed",
+        );
+        return;
+      }
+      const current: ProposalSchedule = await response.json();
+      if (
+        typeof current.enabled !== "boolean" ||
+        ![1, 6, 24].includes(current.intervalHours) ||
+        !Number.isInteger(current.revision)
+      )
+        throw new Error();
+      setSchedule(current);
+      setState(values ? "saved" : undefined);
+    } catch {
+      setRows(undefined);
+      setSchedule(undefined);
+      setState("failed");
+    }
+  }
 
   async function request(operation: "GET" | "POST" | Action, row?: Proposal) {
     if (busy) return;
@@ -125,11 +221,14 @@ export function SourceProposals({
       );
       if (!response.ok) {
         setRows(undefined);
+        setSchedule(undefined);
         setState(
           [401, 403, 404].includes(response.status)
             ? "denied"
             : response.status === 409
-              ? "conflict"
+              ? operation === "RENEW"
+                ? "renewalConflict"
+                : "conflict"
               : "failed",
         );
         return;
@@ -148,6 +247,7 @@ export function SourceProposals({
       setState(undefined);
     } catch {
       setRows(undefined);
+      setSchedule(undefined);
       setState("failed");
     }
   }
@@ -167,7 +267,65 @@ export function SourceProposals({
       <button type="button" disabled={busy} onClick={() => void request("GET")}>
         {labels.list}
       </button>
-      {state && <p role={busy ? "status" : "alert"}>{labels[state]}</p>}
+      <section aria-label={labels.schedule}>
+        <h4>{labels.schedule}</h4>
+        <p>{labels.scheduleHelp}</p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void editSchedule()}
+        >
+          {labels.loadSchedule}
+        </button>
+        {schedule && (
+          <form
+            key={schedule.revision}
+            onSubmit={(event) => {
+              event.preventDefault();
+              void editSchedule(new FormData(event.currentTarget));
+            }}
+          >
+            <label>
+              <input
+                name="enabled"
+                type="checkbox"
+                defaultChecked={schedule.enabled}
+                disabled={busy}
+              />
+              {labels.enabled}
+            </label>
+            <label>
+              {labels.interval}
+              <select
+                name="intervalHours"
+                defaultValue={schedule.intervalHours}
+                disabled={busy}
+              >
+                {[1, 6, 24].map((hours) => (
+                  <option value={hours} key={hours}>
+                    {hours.toLocaleString(language)}{" "}
+                    {language === "en" && hours === 1 ? "hour" : labels.hours}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="submit" disabled={busy}>
+              {labels.save}
+            </button>
+            {!schedule.enabled && <p>{labels.paused}</p>}
+            {schedule.enabled && schedule.nextAt && (
+              <p>
+                {labels.next} {timestamp(schedule.nextAt)}
+              </p>
+            )}
+          </form>
+        )}
+      </section>
+      {state && (
+        <p role={busy || state === "saved" ? "status" : "alert"}>
+          {labels[state]}
+        </p>
+      )}
       {rows?.length === 0 && <p role="status">{labels.empty}</p>}
       {!!rows?.length && (
         <ol>
@@ -209,6 +367,7 @@ export function SourceProposals({
                   {row.history.map(({ action, at }, index) => (
                     <li key={index}>
                       {action === "USEFUL" ||
+                      action === "RENEW" ||
                       action === "DISMISS" ||
                       action === "ACCEPT"
                         ? labels[action]
@@ -218,6 +377,18 @@ export function SourceProposals({
                   ))}
                 </ol>
               </details>
+              {row.status === "PENDING" && row.expired && (
+                <>
+                  <p>{labels.renewalHelp}</p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void request("RENEW", row)}
+                  >
+                    {labels.RENEW}
+                  </button>
+                </>
+              )}
               {row.status === "PENDING" &&
                 !row.expired &&
                 (["USEFUL", "DISMISS", "ACCEPT"] as const).map((action) => (

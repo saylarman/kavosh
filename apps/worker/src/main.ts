@@ -1,3 +1,4 @@
+import { runDueProposals } from "../../api/src/monitoring/registry";
 import { dispatchAnalysis, runAnalysis } from "../../api/src/intelligence/runs";
 import {
   dispatchStorageScans,
@@ -124,6 +125,7 @@ function poll() {
   if (running) return;
   running = Promise.allSettled([
     pollInstagramCredentials(),
+    runDueProposals(db),
     dispatchHistoricalMatchingJobs(db, (id, generation) =>
       queue.add(
         "replay-historical-matching",

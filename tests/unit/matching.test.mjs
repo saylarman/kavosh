@@ -71,3 +71,24 @@ test("boolean groups explain positive terms and reject invalid complexity", () =
     RangeError,
   );
 });
+
+test("Arabic yeh and kaf, joining spaces and both digit sets share searchable spans", () => {
+  for (const original of ["مِي‌كند ۱۲٣", "مى‍کند ١٢۳", "می کند 123"]) {
+    assert.equal(normalizeContent(original), "می کند 123");
+    const result = matchContent(original, {
+      kind: "term",
+      value: "می کند 123",
+      exact: false,
+    });
+    assert.equal(result.matched, true);
+    assert.equal(
+      matchContent(original, { kind: "term", value: "می کند 123", exact: true })
+        .matched,
+      original === "می کند 123",
+    );
+    assert.deepEqual(
+      result.spans.map(({ start, end }) => original.slice(start, end)),
+      [original],
+    );
+  }
+});

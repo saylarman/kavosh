@@ -85,8 +85,22 @@ test("queued Persian and English PDF reports survive reload and download through
         .getByText(title),
     ).toBeVisible();
     await click("وظایف");
+    await expect(
+      page.getByText("وظیفه‌ای ثبت نشده است.", { exact: true }),
+    ).toBeVisible();
     await page.getByLabel("عنوان وظیفه").fill("بررسی مستندات");
-    await click("افزودن وظیفه");
+    const [createdTask] = await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname.endsWith("/tasks"),
+      ),
+      click("افزودن وظیفه"),
+    ]);
+    expect(createdTask.ok()).toBeTruthy();
+    await expect(
+      page.getByText("بررسی مستندات", { exact: true }),
+    ).toBeVisible();
     await click("انجام وظیفه");
     await expect(page.getByText("· انجام شد", { exact: true })).toBeVisible();
     for (const [status, reason] of [

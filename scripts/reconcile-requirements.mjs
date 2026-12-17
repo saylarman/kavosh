@@ -44,6 +44,10 @@ const review = {
   },
 };
 const integrationEvidence = {
+  "KAV-07-002":
+    "Controlled Telegram ingestion preserves original text while the matching pipeline consumes the observation. Native worker verification remains open",
+  "KAV-06-007":
+    "Controlled Telegram webhook through ObservationWriter, matching and archive in monitoring-registry.test.mjs. Native persistence and live provider acceptance remain open",
   "KAV-01-006":
     "Controlled six-kind Job Center projects authorized domain records, reuses cancel and retry, and verifies stable filtering, cursors and independent source and connection revocation",
   "KAV-03-007":
@@ -100,6 +104,10 @@ const integrationEvidence = {
     "Isolated regression covers workload exports and case evidence after access revocation",
 };
 const domainReview = {
+  "KAV-07-002":
+    "The shared matching engine normalizes Arabic yeh/kaf, Arabic and Persian digits, marks and joining spaces while preserving original offsets. tests/unit/matching.test.mjs verifies exact versus normalized behavior and original UTF-16 slices. ObservationWriter stores both strings.",
+  "KAV-06-007":
+    "ObservationWriter persists input.text and normalizeContent(input.text) in separate non-null ContentVersion columns. The version replay and authenticated Telegram webhook scenarios in monitoring-registry.test.mjs assert original diacritics and Persian digits alongside independently normalized text.",
   "KAV-10-005":
     "Ranking projects popularity separately from relevance. It uses only one latest authorized observation per distinct post and exposes metric coverage without substituting zero for missing data. The matching integration and Persian Edge topic workflow verify these properties.",
   "KAV-07-006":

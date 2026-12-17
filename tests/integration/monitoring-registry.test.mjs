@@ -1,5 +1,14 @@
+import { runWorkloadExecution } from "../../dist/apps/api/src/reports/workload-execution.js";
+import { runDueProposals } from "../../dist/apps/api/src/monitoring/registry.js";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readFile,
+  rm,
+  rmdir,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HttpException } from "@nestjs/common";
@@ -1272,6 +1281,7 @@ test(
           include: { version: true },
         });
         assert.equal(original.views, 0n);
+        assert.equal(original.version.text, data.text);
         assert.equal(original.version.normalizedText, "کتاب 12");
         const historyPath = "/content/" + first.contentId + "/versions";
         const historyResponse = await request(1, historyPath);
@@ -4203,6 +4213,369 @@ test(
         });
         assert.deepEqual(await (await request(1, "/sources")).json(), []);
         assert.deepEqual(await (await request(1, "/content")).json(), []);
+      },
+    );
+    await suite.test(
+      "authorized Telegram schedule and webhook lead through protected media, matching, analysis and evidence to a notified workload export",
+      async (t) => {
+        const { id: organizationId } = await db.organization.create({
+          data: { slug: randomUUID(), name: "Synthetic monitoring journey" },
+        });
+        const reviewer = await db.role.create({
+          data: { organizationId, name: "Journey reviewer" },
+        });
+        await db.membership.create({
+          data: { organizationId, userId: users[0].id, roleId: reviewer.id },
+        });
+        const api = async (path, method = "GET", body) => {
+          const response = await request(0, path, method, body, organizationId);
+          assert.ok(
+            response.ok,
+            method + " " + path + " returned " + response.status,
+          );
+          return response.json();
+        };
+        const bot = await api("/connections", "POST", {
+          provider: "TELEGRAM",
+          visibility: "PERSONAL",
+          credential,
+        });
+        const channel = await api("/sources", "POST", {
+          connectionId: bot.id,
+          url: "https://t.me/FixtureChannel/",
+        });
+        const anchor = "/sources/" + channel.id;
+        assert.equal(
+          (await api(anchor + "/check-access", "POST")).accessState,
+          "AUTHORIZED",
+        );
+        const rule = await api("/saved-rules", "POST", {
+          name: "Controlled journey",
+          rule: { kind: "term", value: "کتابخانه" },
+        });
+        const schedule = anchor + "/collection/schedule";
+        await api(schedule, "PUT", { intervalMinutes: 5, enabled: true });
+        // Bot schedules refresh metadata. New posts arrive through authenticated delivery.
+        t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 360000 });
+        try {
+          await scheduleDue(db);
+          const scheduled = await db.collectionRun.findFirstOrThrow({
+            where: {
+              organizationId,
+              sourceId: channel.id,
+              trigger: "SCHEDULED",
+            },
+          });
+          const queue = new Map();
+          await dispatchCollection(db, async (id, generation) =>
+            queue.set(id, generation),
+          );
+          assert.equal(queue.get(scheduled.id), 0);
+          await runCollection(
+            db,
+            {
+              refreshMetadata: async () => ({
+                remoteId: "-10012345",
+                title: "Journey channel",
+                description: null,
+                memberCount: 0,
+              }),
+            },
+            scheduled.id,
+            queue.get(scheduled.id),
+          );
+          assert.ok(
+            (await api("/monitoring-jobs")).some(
+              (job) => job.id === scheduled.id && job.status === "COMPLETED",
+            ),
+          );
+        } finally {
+          t.mock.timers.reset();
+        }
+        await api(schedule, "PUT", { intervalMinutes: 5, enabled: false });
+        await api("/connections/" + bot.id + "/delivery", "POST");
+        const response = await fetch(base + "/webhooks/telegram/" + bot.id, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-telegram-bot-api-secret-token": deliverySecret,
+          },
+          body: JSON.stringify({
+            update_id: 901,
+            channel_post: {
+              message_id: 901,
+              date: Math.floor(Date.now() / 1000) - 1,
+              chat: { id: -10012345, type: "channel" },
+              caption: "کتابخانه #کاوش كِتاب ۱۲ https://t.me/observed_channel",
+              photo: [
+                { file_id: "journey-photo", file_unique_id: "journey-unique" },
+              ],
+            },
+          }),
+        });
+        assert.deepEqual(await response.json(), { accepted: true });
+        const { id: observationId, version: storedVersion } =
+          await db.contentObservation.findFirstOrThrow({
+            include: { version: true },
+            where: {
+              organizationId,
+              observationKey: "telegram-901",
+              version: { content: { sourceId: channel.id } },
+            },
+          });
+        assert.equal(
+          storedVersion.text,
+          "کتابخانه #کاوش كِتاب ۱۲ https://t.me/observed_channel",
+        );
+        assert.ok(storedVersion.normalizedText.includes("کتاب 12"));
+        const media = await db.telegramMediaCollection.findFirstOrThrow({
+          where: { organizationId, observationId },
+        });
+        const root = await mkdtemp(join(tmpdir(), "kavosh-journey-"));
+        const previous = process.env.KAVOSH_STORAGE_ROOT;
+        process.env.KAVOSH_STORAGE_ROOT = root;
+        t.after(async () => {
+          if (previous === undefined) delete process.env.KAVOSH_STORAGE_ROOT;
+          else process.env.KAVOSH_STORAGE_ROOT = previous;
+          await rm(root, { recursive: true, force: true });
+        });
+        const bytes = Buffer.from("ffd8ff00", "hex");
+        const adapter = app.get(TelegramBotAdapter);
+        await runTelegramMedia(
+          db,
+          {
+            verifySource: adapter.verifySource.bind(adapter),
+            resolveMedia: async (_secret, reference) => {
+              assert.equal(reference, "journey-photo");
+              return {
+                file_path: "photos/journey.jpg",
+                file_size: bytes.length,
+              };
+            },
+          },
+          media.id,
+          0,
+          async () => bytes,
+        );
+        const files = await api("/observations/" + observationId + "/files");
+        assert.equal(files.length, 1);
+        const file = "/observations/" + observationId + "/files/" + files[0].id;
+        const redeem = (path, secret) =>
+          fetch(base + "/organizations/" + organizationId + path, {
+            method: "POST",
+            headers: {
+              origin: process.env.PUBLIC_ORIGIN,
+              cookie: users[0].cookie,
+              "x-file-grant": secret,
+            },
+          });
+        const preview = await api(file + "/grants/preview", "POST");
+        assert.deepEqual(
+          Buffer.from(
+            await (
+              await redeem(file + "/content/preview", preview.secret)
+            ).arrayBuffer(),
+          ),
+          bytes,
+        );
+        const event = await db.monitoringOutbox.findUniqueOrThrow({
+          where: {
+            organizationId_observationId: { organizationId, observationId },
+          },
+        });
+        await processObservation(db, event.id);
+        const matches = await api("/matches");
+        assert.ok(
+          matches.some(
+            (match) =>
+              match.ruleId === rule.id && match.observationId === observationId,
+          ),
+        );
+        const archive = await api(
+          "/content?provider=TELEGRAM&mediaType=IMAGE&query=" +
+            encodeURIComponent("کتابخانه"),
+        );
+        assert.deepEqual(
+          archive.map((row) => row.id),
+          [observationId],
+        );
+        const analysis = "/intelligence/observations/" + observationId + "/run";
+        const job = await api(analysis, "POST");
+        await runAnalysis(db, job.id, 0);
+        assert.equal((await api(analysis)).result.method, "DETERMINISTIC");
+        const proposalPath = anchor + "/proposals";
+        const schedulePath = proposalPath + "/schedule";
+        const defaults = await api(schedulePath);
+        assert.equal(defaults.enabled, false);
+        assert.equal(defaults.intervalHours, 24);
+        assert.equal(defaults.revision, 0);
+        await runDueProposals(db);
+        assert.deepEqual(await api(proposalPath), []);
+        const optIn = {
+          enabled: true,
+          intervalHours: 1,
+          revision: defaults.revision,
+        };
+        assert.equal(
+          (
+            await request(
+              0,
+              schedulePath,
+              "PATCH",
+              { ...optIn, intervalHours: 2 },
+              organizationId,
+            )
+          ).status,
+          400,
+        );
+        const enabled = await api(schedulePath, "PATCH", optIn);
+        assert.equal(enabled.enabled, true);
+        assert.equal(enabled.intervalHours, 1);
+        assert.equal(enabled.revision, 1);
+        assert.ok(Date.parse(enabled.nextAt) <= Date.now());
+        assert.equal(
+          (
+            await request(
+              0,
+              schedulePath,
+              "PATCH",
+              { ...optIn, enabled: false },
+              organizationId,
+            )
+          ).status,
+          409,
+        );
+        assert.deepEqual(await api(schedulePath), enabled);
+        const tick = new Date();
+        await runDueProposals(db, tick);
+        const proposals = await api(proposalPath);
+        assert.equal(proposals.length, 1);
+        assert.equal(proposals[0].observationId, observationId);
+        assert.equal(
+          proposals[0].canonicalUrl,
+          "https://t.me/observed_channel",
+        );
+        const next = await api(schedulePath);
+        assert.ok(Date.parse(next.nextAt) > tick.getTime());
+        await runDueProposals(db, tick);
+        assert.deepEqual(await api(schedulePath), next);
+        await runDueProposals(db, new Date(next.nextAt));
+        assert.deepEqual(await api(proposalPath), proposals);
+        assert.deepEqual(await api(proposalPath, "POST", {}), proposals);
+        assert.equal(
+          await db.auditEvent.count({
+            where: {
+              organizationId,
+              objectId: proposals[0].id,
+              action: "proposal.generated",
+            },
+          }),
+          1,
+        );
+        assert.equal((await api("/sources")).length, 1);
+        const review = await api("/review-cases", "POST", {
+          title: "بازبینی پیوند مشاهده‌شده",
+          observationId,
+        });
+        const record = "/review-cases/" + review.id;
+        const evidence = await api(record + "/evidence", "POST", {
+          observationId,
+        });
+        assert.equal(evidence.observationId, observationId);
+        const task = await api(record + "/tasks", "POST", {
+          title: "تأیید شاهد",
+        });
+        await api(record + "/tasks/" + task.id + "/complete", "PATCH");
+        for (const [index, status] of [
+          "TRIAGED",
+          "IN_REVIEW",
+          "COMPLETED",
+          "CLOSED",
+        ].entries()) {
+          await api(record + "/status", "PATCH", {
+            version: index + 1,
+            status,
+            ...(index >= 2 ? { reason: "شاهد بررسی شد" } : {}),
+          });
+        }
+        assert.equal((await api(record + "/decisions"))[0].toStatus, "CLOSED");
+        assert.equal(
+          (await api("/review-cases/workload?scope=mine&days=7")).completed,
+          1,
+        );
+        const reports = "/review-cases/reports";
+        const execution = await api(reports + "/executions", "POST", {
+          scope: "mine",
+          days: 7,
+          format: "xlsx",
+          locale: "fa",
+          requestKey: randomUUID(),
+        });
+        await runWorkloadExecution(db, execution.id, 0);
+        const finished = (await api(reports + "/executions")).find(
+          (row) => row.id === execution.id,
+        );
+        assert.equal(finished.status, "COMPLETED");
+        const artifact = reports + "/exports/" + finished.exportId;
+        const grant = await api(artifact + "/grant", "POST");
+        const download = await redeem(artifact + "/download", grant.secret);
+        assert.equal(download.status, 200);
+        assert.equal(
+          Buffer.from(await download.arrayBuffer())
+            .subarray(0, 2)
+            .toString(),
+          "PK",
+        );
+        assert.ok(
+          (await api("/notifications")).items.some(
+            (row) =>
+              row.kind === "WORKLOAD_REPORT_COMPLETED" &&
+              row.workloadExecutionId === execution.id,
+          ),
+        );
+        const outstanding = await api(file + "/grants/preview", "POST");
+        const pending = await api(schedulePath);
+        assert.ok(Date.parse(pending.nextAt) > Date.parse(next.nextAt));
+        await api("/connections/" + bot.id, "DELETE");
+        await runDueProposals(db, new Date(pending.nextAt));
+        const paused = await db.registrationProposalSchedule.findFirstOrThrow({
+          where: { organizationId, sourceId: channel.id, actorId: users[0].id },
+        });
+        assert.equal(paused.enabled, false);
+        assert.equal(
+          (await request(0, schedulePath, "GET", undefined, organizationId))
+            .status,
+          403,
+        );
+        assert.equal(
+          (
+            await request(
+              0,
+              schedulePath,
+              "PATCH",
+              { ...optIn, revision: paused.revision },
+              organizationId,
+            )
+          ).status,
+          403,
+        );
+        assert.equal(
+          (await redeem(file + "/content/preview", outstanding.secret)).status,
+          404,
+        );
+        assert.equal(
+          (
+            await request(
+              0,
+              anchor + "/proposals",
+              "GET",
+              undefined,
+              organizationId,
+            )
+          ).status,
+          403,
+        );
+        assert.deepEqual(await api("/content"), []);
       },
     );
   },

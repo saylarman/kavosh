@@ -3284,6 +3284,20 @@ test("source registration proposals preserve evidence, decisions and suspended e
     await page.goto("/sources/" + organizationId + "/" + source.id);
     const tab = page.getByRole("tab", { name: "پیشنهادها" });
     await tab.click();
+    await page
+      .getByRole("button", { name: "دریافت زمان‌بندی پیشنهادها" })
+      .click();
+    const automatic = page.getByRole("checkbox", {
+      name: "یافتن خودکار پیشنهادها",
+    });
+    await expect(automatic).not.toBeChecked();
+    await automatic.check();
+    await page.getByRole("combobox", { name: "فاصلهٔ بررسی" }).selectOption("6");
+    await page
+      .getByRole("button", { name: "ذخیرهٔ زمان‌بندی پیشنهادها" })
+      .click();
+    await expect(page.getByText("زمان‌بندی پیشنهادها ذخیره شد.")).toBeVisible();
+    await expect(page.getByText("بررسی بعدی", { exact: false })).toBeVisible();
     await page.getByRole("button", { name: "یافتن پیوندهای پیشنهادی" }).click();
     await expect(
       page.getByText("در انتظار بررسی", { exact: true }),
@@ -3314,7 +3328,47 @@ test("source registration proposals preserve evidence, decisions and suspended e
       "href",
       new RegExp("observation=" + observations[0] + "&source=" + source.id),
     );
+    const oldEvidence = await db.contentObservation.findUniqueOrThrow({
+      where: { id: observations[0] },
+    });
+    await db.registrationProposal.updateMany({
+      where: {
+        organizationId,
+        sourceId: source.id,
+        observationId: observations[0],
+      },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    const freshEvidence = await db.contentObservation.create({
+      data: {
+        organizationId,
+        contentId: oldEvidence.contentId,
+        versionId: oldEvidence.versionId,
+        observationKey: randomUUID(),
+        observedAt: new Date(),
+      },
+    });
+    await panel.getByRole("button", { name: "Load saved proposals" }).click();
+    await expect(first.getByRole("status")).toHaveText("Expired");
+    await expect(
+      first.getByRole("button", { name: "Register suspended source" }),
+    ).toHaveCount(0);
+    await first
+      .getByRole("button", { name: "Renew with fresh evidence" })
+      .click();
+    await expect(first.getByRole("status")).toHaveText("Pending review");
+    await expect(
+      first.getByRole("link", { name: "View link in archive" }),
+    ).toHaveAttribute(
+      "href",
+      new RegExp("observation=" + freshEvidence.id + "&source=" + source.id),
+    );
     await first.getByText("Details and review history").click();
+    await expect(
+      first
+        .getByRole("listitem")
+        .filter({ hasText: "Renew with fresh evidence" }),
+    ).toBeVisible();
     await first.getByText("Provider capabilities").click();
     await expect(
       first.getByText("Historical content", { exact: true }),
@@ -3348,6 +3402,20 @@ test("source registration proposals preserve evidence, decisions and suspended e
     await page.reload();
     await tab.click();
     await language.selectOption("en");
+    const loadSchedule = panel.getByRole("button", {
+      name: "Load proposal schedule",
+    });
+    await loadSchedule.click();
+    const enabled = panel.getByRole("checkbox", {
+      name: "Find proposals automatically",
+    });
+    await expect(enabled).toBeChecked();
+    await expect(
+      panel.getByRole("combobox", { name: "Check interval" }),
+    ).toHaveValue("6");
+    await enabled.uncheck();
+    await panel.getByRole("button", { name: "Save proposal schedule" }).click();
+    await expect(panel.getByText("Automatic checks are off.")).toBeVisible();
     const reload = panel.getByRole("button", { name: "Load saved proposals" });
     await reload.click();
     await expect(
@@ -3372,6 +3440,11 @@ test("source registration proposals preserve evidence, decisions and suspended e
     await expect(panel.getByRole("alert")).toBeVisible();
     await expect(panel.getByText(links[0], { exact: true })).toHaveCount(0);
     await expect(panel.getByText(links[1], { exact: true })).toHaveCount(0);
+    await loadSchedule.click();
+    await expect(panel.getByRole("alert")).toHaveText(
+      "You cannot access these proposals.",
+    );
+    await expect(enabled).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }

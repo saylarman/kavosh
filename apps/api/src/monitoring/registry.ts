@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { IsBoolean } from "class-validator";
 import {
   BadRequestException,
   Body,
@@ -37,9 +39,20 @@ import { canonicalSource } from "./source-url";
 import { providerCapabilities } from "./provider-capabilities";
 import type { RegistrationProposal } from "@prisma/client";
 
+class ProposalScheduleInput {
+  @IsBoolean() enabled!: boolean;
+  @IsIn([1, 6, 24]) intervalHours!: number;
+  @IsInt() @Min(0) revision!: number;
+}
+const scheduleView = {
+  enabled: true,
+  intervalHours: true,
+  revision: true,
+  nextAt: true,
+} as const;
 class ProposalAction {
-  @IsIn(["ACCEPT", "DISMISS", "USEFUL"]) action!:
-    "ACCEPT" | "DISMISS" | "USEFUL";
+  @IsIn(["ACCEPT", "DISMISS", "USEFUL", "RENEW"]) action!:
+    "ACCEPT" | "DISMISS" | "USEFUL" | "RENEW";
   @IsInt() @Min(0) revision!: number;
 }
 
@@ -557,55 +570,6 @@ export class MonitoringRegistryController {
     return record;
   }
 
-  private async proposalAnchor(
-    tx: Prisma.TransactionClient,
-    organizationId: string,
-    userId: string,
-    sourceId: string,
-  ) {
-    const anchor = await tx.monitoringSource.findFirst({
-      where: {
-        organizationId,
-        id: sourceId,
-        ...sourceVisibility(userId),
-        state: { not: "ARCHIVED" },
-        accessState: "AUTHORIZED",
-        connection: {
-          ...readableConnection(organizationId, userId),
-          ownerId: userId,
-          state: "CONNECTED",
-          AND: [
-            {
-              OR: [
-                { credentialExpiresAt: null },
-                { credentialExpiresAt: { gt: new Date() } },
-              ],
-            },
-          ],
-        },
-      },
-      select: {
-        identifier: true,
-        connectionId: true,
-        provider: true,
-        connection: { select: { teamId: true, provider: true } },
-      },
-    });
-    if (
-      !anchor ||
-      anchor.connection.provider !== anchor.provider ||
-      !["TELEGRAM", "INSTAGRAM"].includes(anchor.provider)
-    )
-      throw new ForbiddenException();
-    await this.requireMembership(
-      tx,
-      organizationId,
-      userId,
-      anchor.connection.teamId,
-    );
-    return anchor;
-  }
-
   @Get("sources/:sourceId/proposals")
   @Header("Cache-Control", "no-store")
   async proposals(
@@ -635,7 +599,7 @@ export class MonitoringRegistryController {
   ) {
     const { userId: actorId } = await this.access.authenticate(req);
     return this.transaction(async (tx) => {
-      const anchor = await this.proposalAnchor(
+      const anchor = await proposalAnchor(
         tx,
         organizationId,
         actorId,
@@ -645,59 +609,13 @@ export class MonitoringRegistryController {
       const evidence = { organizationId, version: { content: { sourceId } } };
       if (res) {
         const now = new Date();
-        const observations = await tx.contentObservation.findMany({
-          where: {
-            ...evidence,
-            observedAt: { gte: new Date(+now - 30 * 86400000), lte: now },
-          },
-          orderBy: [{ observedAt: "desc" }, { id: "desc" }],
-          take: 100,
-          select: { id: true, version: { select: { text: true } } },
-        });
-        const candidates = new Map<string, string>();
-        for (const o of observations) {
-          for (const token of o.version.text.slice(0, 16000).split(/\s+/u)) {
-            if (!/^https:\/\//iu.test(token) || token.length > 300) continue;
-            try {
-              const c = canonicalSource(anchor.provider as ProviderName, token);
-              if (
-                c.identifier !== anchor.identifier &&
-                !candidates.has(c.canonicalUrl)
-              )
-                candidates.set(c.canonicalUrl, o.id);
-            } catch (error) {
-              if (!(error instanceof BadRequestException)) throw error;
-            }
-            if (candidates.size >= 25) break;
-          }
-          if (candidates.size >= 25) break;
-        }
-        for (const [canonicalUrl, observationId] of candidates) {
-          if (
-            await tx.registrationProposal.findFirst({
-              where: { ...scope, canonicalUrl },
-            })
-          )
-            continue;
-          const row = await tx.registrationProposal.create({
-            data: {
-              ...scope,
-              canonicalUrl,
-              observationId,
-              expiresAt: new Date(+now + 30 * 86400000),
-              history: [{ action: "GENERATED", at: now.toISOString() }],
-            },
-          });
-          await this.audit(
-            tx,
-            res,
-            organizationId,
-            actorId,
-            "proposal.generated",
-            "registrationProposal",
-            row.id,
-          );
-        }
+        await generateObservedLinks(
+          tx,
+          scope,
+          anchor,
+          now,
+          String(res.getHeader("x-correlation-id")),
+        );
       }
       const rows = await tx.registrationProposal.findMany({
         where: { ...scope, observation: evidence },
@@ -708,6 +626,85 @@ export class MonitoringRegistryController {
     });
   }
 
+  @Get("sources/:sourceId/proposals/schedule")
+  @Header("Cache-Control", "no-store")
+  async proposalSchedule(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Req() req: Request,
+  ) {
+    const { userId: actorId } = await this.access.authenticate(req);
+    return this.transaction(async (tx) => {
+      await proposalAnchor(tx, organizationId, actorId, sourceId);
+      return (
+        (await tx.registrationProposalSchedule.findFirst({
+          where: { organizationId, actorId, sourceId },
+          select: scheduleView,
+        })) ?? { enabled: false, intervalHours: 24, revision: 0, nextAt: null }
+      );
+    });
+  }
+
+  @Patch("sources/:sourceId/proposals/schedule")
+  async saveProposalSchedule(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Body() input: ProposalScheduleInput,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId: actorId } = await this.access.authenticate(req);
+    return this.transaction(async (tx) => {
+      await proposalAnchor(tx, organizationId, actorId, sourceId);
+      const scope = { organizationId, sourceId, actorId };
+      const where = { organizationId_sourceId_actorId: scope };
+      const current = await tx.registrationProposalSchedule.findUnique({
+        where,
+      });
+      if ((current?.revision ?? 0) !== input.revision)
+        throw new ConflictException();
+      if (
+        current &&
+        current.enabled === input.enabled &&
+        current.intervalHours === input.intervalHours
+      )
+        return {
+          enabled: current.enabled,
+          intervalHours: current.intervalHours,
+          revision: current.revision,
+          nextAt: current.nextAt,
+        };
+      const data = {
+        enabled: input.enabled,
+        intervalHours: input.intervalHours,
+        nextAt: input.enabled ? new Date() : null,
+        revision: input.revision + 1,
+      };
+      const saved = current
+        ? await tx.registrationProposalSchedule.update({
+            where,
+            data,
+            select: scheduleView,
+          })
+        : await tx.registrationProposalSchedule.create({
+            data: { ...scope, ...data },
+            select: scheduleView,
+          });
+      await this.audit(
+        tx,
+        res,
+        organizationId,
+        actorId,
+        input.enabled
+          ? "proposal.schedule.enabled"
+          : "proposal.schedule.disabled",
+        "source",
+        sourceId,
+      );
+      return saved;
+    });
+  }
   @Patch("sources/:sourceId/proposals/:id")
   async decideProposal(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,
@@ -720,7 +717,7 @@ export class MonitoringRegistryController {
     this.access.requireOrigin(req);
     const { userId: actorId } = await this.access.authenticate(req);
     return this.transaction(async (tx) => {
-      const anchor = await this.proposalAnchor(
+      const anchor = await proposalAnchor(
         tx,
         organizationId,
         actorId,
@@ -742,6 +739,61 @@ export class MonitoringRegistryController {
         history.at(-1)?.action === input.action
       )
         return presentProposal(row, anchor.provider);
+
+      if (input.action === "RENEW") {
+        const now = new Date();
+        if (
+          row.status !== "PENDING" ||
+          row.revision !== input.revision ||
+          row.expiresAt > now
+        )
+          throw new ConflictException();
+        const fresh = (
+          await observedLinks(tx, organizationId, sourceId, anchor, now)
+        ).get(row.canonicalUrl);
+        if (!fresh || fresh === row.observationId)
+          throw new ConflictException();
+        const old = await tx.contentObservation.findUniqueOrThrow({
+          where: { id: row.observationId },
+          select: { observedAt: true },
+        });
+        if (
+          !(await tx.contentObservation.findFirst({
+            where: {
+              organizationId,
+              id: fresh,
+              observedAt: { gt: old.observedAt },
+            },
+          }))
+        )
+          throw new ConflictException();
+        const updated = await tx.registrationProposal.update({
+          where: { id },
+          data: {
+            revision: { increment: 1 },
+            observationId: fresh,
+            expiresAt: new Date(+now + 30 * 86400000),
+            history: [
+              ...history,
+              {
+                action: "RENEW",
+                at: now.toISOString(),
+                previousObservationId: row.observationId,
+              },
+            ],
+          },
+        });
+        await this.audit(
+          tx,
+          res,
+          organizationId,
+          actorId,
+          "proposal.renew",
+          "registrationProposal",
+          id,
+        );
+        return presentProposal(updated, anchor.provider);
+      }
       if (
         row.status !== "PENDING" ||
         row.revision !== input.revision ||
@@ -1018,4 +1070,212 @@ export class MonitoringRegistryController {
       throw error;
     }
   }
+}
+async function proposalAnchor(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  userId: string,
+  sourceId: string,
+) {
+  const anchor = await tx.monitoringSource.findFirst({
+    where: {
+      organizationId,
+      id: sourceId,
+      ...sourceVisibility(userId),
+      state: { not: "ARCHIVED" },
+      accessState: "AUTHORIZED",
+      connection: {
+        ...readableConnection(organizationId, userId),
+        ownerId: userId,
+        state: "CONNECTED",
+        AND: [
+          {
+            OR: [
+              { credentialExpiresAt: null },
+              { credentialExpiresAt: { gt: new Date() } },
+            ],
+          },
+        ],
+      },
+    },
+    select: {
+      identifier: true,
+      connectionId: true,
+      provider: true,
+      connection: { select: { teamId: true, provider: true } },
+    },
+  });
+  if (
+    !anchor ||
+    anchor.connection.provider !== anchor.provider ||
+    !["TELEGRAM", "INSTAGRAM"].includes(anchor.provider)
+  )
+    throw new ForbiddenException();
+
+  if (
+    anchor.connection.teamId &&
+    !(await tx.membership.findFirst({
+      where: {
+        organizationId,
+        ...membership(userId),
+        teams: { some: { teamId: anchor.connection.teamId } },
+      },
+      select: { userId: true },
+    }))
+  )
+    throw new ForbiddenException();
+  return anchor;
+}
+
+type Anchor = Awaited<ReturnType<typeof proposalAnchor>>;
+async function observedLinks(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  sourceId: string,
+  anchor: Anchor,
+  now: Date,
+) {
+  const evidence = { organizationId, version: { content: { sourceId } } };
+  const observations = await tx.contentObservation.findMany({
+    where: {
+      ...evidence,
+      observedAt: { gte: new Date(+now - 30 * 86400000), lte: now },
+    },
+    orderBy: [{ observedAt: "desc" }, { id: "desc" }],
+    take: 100,
+    select: { id: true, version: { select: { text: true } } },
+  });
+  const candidates = new Map<string, string>();
+  for (const o of observations) {
+    for (const token of o.version.text.slice(0, 16000).split(/\s+/u)) {
+      if (!/^https:\/\//iu.test(token) || token.length > 300) continue;
+      try {
+        const c = canonicalSource(anchor.provider as ProviderName, token);
+        if (
+          c.identifier !== anchor.identifier &&
+          !candidates.has(c.canonicalUrl)
+        )
+          candidates.set(c.canonicalUrl, o.id);
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+      }
+      if (candidates.size >= 25) break;
+    }
+    if (candidates.size >= 25) break;
+  }
+
+  return candidates;
+}
+async function generateObservedLinks(
+  tx: Prisma.TransactionClient,
+  scope: { organizationId: string; sourceId: string; actorId: string },
+  anchor: Anchor,
+  now: Date,
+  correlationId: string,
+) {
+  const candidates = await observedLinks(
+    tx,
+    scope.organizationId,
+    scope.sourceId,
+    anchor,
+    now,
+  );
+  for (const [canonicalUrl, observationId] of candidates) {
+    if (
+      await tx.registrationProposal.findFirst({
+        where: { ...scope, canonicalUrl },
+      })
+    )
+      continue;
+    const row = await tx.registrationProposal.create({
+      data: {
+        ...scope,
+        canonicalUrl,
+        observationId,
+        expiresAt: new Date(+now + 30 * 86400000),
+        history: [{ action: "GENERATED", at: now.toISOString() }],
+      },
+    });
+    await tx.auditEvent.create({
+      data: {
+        organizationId: scope.organizationId,
+        actorId: scope.actorId,
+        action: "proposal.generated",
+        objectType: "registrationProposal",
+        objectId: row.id,
+        correlationId,
+      },
+    });
+  }
+}
+
+export async function runDueProposals(db: Database, now = new Date()) {
+  const due = await db.registrationProposalSchedule.findMany({
+    where: { enabled: true, nextAt: { lte: now } },
+    orderBy: [{ nextAt: "asc" }, { sourceId: "asc" }, { actorId: "asc" }],
+    take: 10,
+  });
+  const errors: unknown[] = [];
+  for (const {
+    organizationId,
+    sourceId,
+    actorId,
+    revision,
+    intervalHours,
+    nextAt,
+  } of due) {
+    try {
+      await db.$transaction(
+        async (tx) => {
+          const scope = { organizationId, sourceId, actorId };
+          const claimed = await tx.registrationProposalSchedule.updateMany({
+            where: { ...scope, revision, enabled: true, nextAt },
+            data: { nextAt: new Date(+now + intervalHours * 3600000) },
+          });
+          if (!claimed.count) return;
+          const correlationId = randomUUID();
+          let anchor: Anchor;
+          try {
+            anchor = await proposalAnchor(
+              tx,
+              organizationId,
+              actorId,
+              sourceId,
+            );
+          } catch (error) {
+            if (!(error instanceof ForbiddenException)) throw error;
+            await tx.registrationProposalSchedule.updateMany({
+              where: scope,
+              data: {
+                enabled: false,
+                nextAt: null,
+                revision: { increment: 1 },
+              },
+            });
+            await tx.auditEvent.create({
+              data: {
+                organizationId,
+                actorId,
+                action: "proposal.schedule.paused",
+                objectType: "source",
+                objectId: sourceId,
+                correlationId,
+              },
+            });
+            return;
+          }
+          await generateObservedLinks(tx, scope, anchor, now, correlationId);
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (!(
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === "P2034"
+      ))
+        errors.push(error);
+    }
+  }
+  if (errors.length)
+    throw new AggregateError(errors, "Proposal scheduling failed");
 }
