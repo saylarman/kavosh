@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { archiveLink } from "./archive-link";
 import { SourceCollection } from "./source-collection";
 import { SourceProfile } from "./source-profile";
 import { SourceRecommendations } from "./source-recommendations";
@@ -330,6 +331,7 @@ export function SourceDetails({
               key={endpoint}
               endpoint={endpoint}
               organizationId={organizationId}
+              sourceId={sourceId}
             />
           </section>
           <section
@@ -351,6 +353,7 @@ export function SourceDetails({
             tabIndex={0}
           >
             <SourceRecommendations
+              active={tab === "recommendations"}
               endpoint={endpoint}
               organizationId={organizationId}
               sourceId={sourceId}
@@ -375,6 +378,14 @@ export function SourceDetails({
                       {time.format(new Date(item.observedAt))} UTC
                     </time>
                     <p dir="auto">{item.version.text}</p>
+                    <Link
+                      href={archiveLink(organizationId, "fa", {
+                        source: sourceId,
+                        observation: item.id,
+                      })}
+                    >
+                      مشاهدهٔ شواهد در بایگانی
+                    </Link>
                     <p>
                       بازدید:{" "}
                       {item.views === null

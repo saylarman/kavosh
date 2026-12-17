@@ -44,6 +44,17 @@ test("queued Persian and English PDF reports survive reload and download through
     await prisma.membership.create({
       data: { organizationId: org.id, userId: user.id, roleId: role.id },
     });
+    const team = await prisma.team.create({
+      data: { organizationId: org.id, name: "تیم گزارش" },
+    });
+    await prisma.teamMembership.create({
+      data: {
+        organizationId: org.id,
+        teamId: team.id,
+        roleId: role.id,
+        userId: user.id,
+      },
+    });
     await page.goto("/sessions");
     await page.getByLabel("ایمیل").fill(email);
     await page.getByLabel("گذرواژه").fill(password);
@@ -52,7 +63,50 @@ test("queued Persian and English PDF reports survive reload and download through
       page.getByRole("button", { name: "خروج", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
     await page.goto("/review/" + org.id);
+    const click = (name: string) =>
+      page.getByRole("button", { name, exact: true }).click();
+    const title = "پروندهٔ بررسی گزارش";
+    await page.getByLabel("عنوان پرونده", { exact: true }).fill(title);
+    await click("ایجاد پرونده");
+    await click("تیم و شواهد");
+    await page
+      .getByRole("combobox", { name: "تیم پرونده", exact: true })
+      .selectOption(team.id);
+    await page.getByLabel("دلیل تخصیص").fill("بازبینی برای گزارش تیمی");
+    await click("ثبت تیم پرونده");
+    await expect(
+      page.getByText("بازبینی برای گزارش تیمی", { exact: true }),
+    ).toBeVisible();
+    await click("اولویت‌بندی‌شده");
+    await click("در حال بررسی");
+    await expect(
+      page
+        .getByRole("region", { name: "در حال بررسی", exact: true })
+        .getByText(title),
+    ).toBeVisible();
+    await click("وظایف");
+    await page.getByLabel("عنوان وظیفه").fill("بررسی مستندات");
+    await click("افزودن وظیفه");
+    await click("انجام وظیفه");
+    await expect(page.getByText("· انجام شد", { exact: true })).toBeVisible();
+    for (const [status, reason] of [
+      ["تکمیل‌شده", "مستندات بررسی شد"],
+      ["بسته", "بررسی پایان یافت"],
+    ]) {
+      await click(status);
+      await page.getByLabel("دلیل تصمیم").fill(reason);
+      await click("ثبت تصمیم");
+      await expect(
+        page
+          .getByRole("region", { name: status, exact: true })
+          .getByText(title),
+      ).toBeVisible();
+    }
+    await page.reload();
     await page.getByLabel("محدودهٔ بازبینی").selectOption("team");
+    await expect(
+      page.getByRole("region", { name: "بسته", exact: true }).getByText(title),
+    ).toBeVisible();
     await page.getByLabel("بازهٔ ایجاد وظیفه").selectOption("90");
     await page
       .getByRole("link", { name: "گزارش وظایف همین محدوده و بازه" })
@@ -63,6 +117,11 @@ test("queued Persian and English PDF reports survive reload and download through
       .getByRole("button", { name: "نمایش گزارش", exact: true })
       .click();
     await expect(page.getByText("سررسید گذشته", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("نتیجهٔ گزارش").locator("dd")).toHaveText([
+      "۰",
+      "۱",
+      "۰",
+    ]);
     const reportSections = page.getByRole("navigation", {
       name: "بخش‌های گزارش",
     });

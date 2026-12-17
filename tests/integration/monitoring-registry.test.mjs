@@ -1404,6 +1404,107 @@ test(
     );
 
     await suite.test(
+      "observed links require current grants and explicit idempotent suspended registration",
+      async () => {
+        const organizationId = organization.id;
+        const path = "/sources/" + source.id + "/proposals";
+        const anchor = await db.monitoringSource.findUniqueOrThrow({
+          where: { id: source.id },
+        });
+        const evidence = await app.get(ObservationWriter).write({
+          organizationId,
+          sourceId: source.id,
+          actorId: users[0].id,
+          verifiedRemoteId: "-10012345",
+          externalId: "proposalfixture",
+          observationKey: "proposalfixture",
+          observedAt: new Date(),
+          text: "https://t.me/Trial_Channel https://t.me/trial_channel https://t.me/expired_channel https://t.me/login https://example.invalid/x",
+        });
+        try {
+          const generated = await request(0, path, "POST", {});
+          assert.equal(generated.status, 201);
+          const rows = await generated.json();
+          assert.equal(rows.length, 2);
+          const row = rows.find((r) =>
+            r.canonicalUrl.endsWith("/trial_channel"),
+          );
+          assert.equal(row.observationId, evidence.observationId);
+          assert.deepEqual(
+            await (await request(0, path, "POST", {})).json(),
+            rows,
+          );
+          assert.equal((await request(1, path)).status, 403);
+          assert.equal(
+            (await request(0, path, "GET", undefined, unrelated.id)).status,
+            403,
+          );
+          const decide = (action, revision, id = row.id) =>
+            request(0, path + "/" + id, "PATCH", { action, revision });
+          const expired = rows.find((r) => r.id !== row.id);
+          await db.registrationProposal.update({
+            where: { id: expired.id },
+            data: { expiresAt: new Date(0) },
+          });
+          assert.equal((await decide("ACCEPT", 0, expired.id)).status, 409);
+          assert.equal((await decide("USEFUL", 0)).status, 200);
+          assert.equal((await decide("DISMISS", 0)).status, 409);
+          await db.monitoringSource.update({
+            where: { id: source.id },
+            data: { accessState: "UNVERIFIED" },
+          });
+          assert.equal((await request(0, path)).status, 403);
+          assert.equal((await decide("ACCEPT", 1)).status, 403);
+          await db.monitoringSource.update({
+            where: { id: source.id },
+            data: { accessState: anchor.accessState },
+          });
+          await db.socialConnection.update({
+            where: { id: anchor.connectionId },
+            data: { credentialExpiresAt: new Date(0) },
+          });
+          assert.equal((await decide("ACCEPT", 1)).status, 403);
+          await db.socialConnection.update({
+            where: { id: anchor.connectionId },
+            data: { credentialExpiresAt: null },
+          });
+          const result = await decide("ACCEPT", 1);
+          assert.equal(result.status, 200);
+          const accepted = await result.json();
+          assert.equal(accepted.status, "ACCEPTED");
+          assert.deepEqual(await (await decide("ACCEPT", 1)).json(), accepted);
+          assert.equal(
+            await db.auditEvent.count({
+              where: { objectId: row.id, action: "proposal.accept" },
+            }),
+            1,
+          );
+          const registered = await db.monitoringSource.findUniqueOrThrow({
+            where: { id: accepted.registeredId },
+            include: { collectionSchedule: true },
+          });
+          assert.equal(registered.state, "SUSPENDED");
+          assert.equal(registered.collectionSchedule, null);
+          assert.equal(registered.visibility, "PERSONAL");
+        } finally {
+          await db.monitoringSource.update({
+            where: { id: source.id },
+            data: { accessState: anchor.accessState },
+          });
+          await db.socialConnection.update({
+            where: { id: anchor.connectionId },
+            data: { credentialExpiresAt: null },
+          });
+          await db.collectedContent.delete({
+            where: { id: evidence.contentId },
+          });
+          await db.monitoringSource.deleteMany({
+            where: { organizationId, identifier: "trial_channel" },
+          });
+        }
+      },
+    );
+    await suite.test(
       "rule preview is tenant guarded and returns original text offsets",
       async () => {
         const body = {

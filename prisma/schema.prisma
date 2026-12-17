@@ -56,6 +56,7 @@ model Team {
 }
 
 model User {
+  registrationProposals RegistrationProposal[]
   termRecommendations TermRecommendation[]
   matchingTopics MatchingTopic[]
   historicalMatchingJobs HistoricalMatchingJob[]
@@ -425,6 +426,7 @@ model ContentVersion {
 }
 
 model ContentObservation {
+  registrationProposals RegistrationProposal[]
   telegramMedia TelegramMediaCollection[]
   protectedFiles ProtectedFile[]
   reviewEvidence ReviewObservationEvidence[]
@@ -1195,4 +1197,21 @@ model RankingEvaluation {
 
   @@index([organizationId, actorId, topicId, calculatedAt, id], map: "RankingEvaluation_topic_idx")
   @@index([organizationId, actorId, calculatedAt, id])
+}
+model RegistrationProposal {
+  id String @id @default(uuid()) @db.Uuid
+  organizationId String @db.Uuid
+  actorId String @db.Uuid
+  sourceId String @db.Uuid
+  observationId String @db.Uuid
+  registeredId String? @db.Uuid
+  canonicalUrl String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  revision Int @default(0)
+  status String @default("PENDING")
+  history Json
+  observation ContentObservation @relation(fields:[organizationId, observationId], references:[organizationId,id], onDelete:Cascade,onUpdate:NoAction)
+  actor User @relation(fields:[actorId], references:[id], onDelete:Cascade,onUpdate:NoAction)
+  @@unique([organizationId,actorId,sourceId,canonicalUrl],map:"RegistrationProposal_candidate")
 }

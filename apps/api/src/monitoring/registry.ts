@@ -16,7 +16,15 @@ import {
   Res,
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+import {
+  IsInt,
+  Min,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from "class-validator";
 import type { Request, Response } from "express";
 import { accountRateLimit } from "../identity/account-rate-limit";
 import { Database } from "../identity/database";
@@ -25,6 +33,44 @@ import { openSecret, sealSecret } from "../security/secrets";
 import { deliveryOrigin, ProviderRegistry } from "./providers";
 import type { ProviderName } from "./providers";
 import { canonicalSource } from "./source-url";
+
+import { providerCapabilities } from "./provider-capabilities";
+import type { RegistrationProposal } from "@prisma/client";
+
+class ProposalAction {
+  @IsIn(["ACCEPT", "DISMISS", "USEFUL"]) action!:
+    "ACCEPT" | "DISMISS" | "USEFUL";
+  @IsInt() @Min(0) revision!: number;
+}
+
+function presentProposal(row: RegistrationProposal, provider: string) {
+  const {
+    id,
+    canonicalUrl,
+    observationId,
+    status,
+    createdAt,
+    expiresAt,
+    revision,
+    history,
+    registeredId,
+  } = row;
+  return {
+    id,
+    canonicalUrl,
+    observationId,
+    status,
+    createdAt,
+    expiresAt,
+    revision,
+    history,
+    registeredId,
+    visibility: "PERSONAL",
+    basis: "OBSERVED_LINK",
+    expired: status === "PENDING" && expiresAt.getTime() <= Date.now(),
+    capabilities: providerCapabilities(provider),
+  };
+}
 
 class Credential {
   @IsString()
@@ -446,56 +492,302 @@ export class MonitoringRegistryController {
   ) {
     this.access.requireOrigin(request);
     const { userId } = await this.access.authenticate(request);
+
+    return this.transaction((tx) =>
+      this.registerInTransaction(
+        tx,
+        organizationId,
+        userId,
+        input,
+        response,
+        "ACTIVE",
+      ),
+    );
+  }
+  private async registerInTransaction(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+    input: SourceInput,
+    response: Response,
+    state: "ACTIVE" | "SUSPENDED",
+  ) {
     const visibility = input.visibility ?? "PERSONAL";
     if ((visibility === "TEAM") !== !!input.teamId)
       throw new BadRequestException("Team visibility requires a team");
-    return this.transaction(async (tx) => {
-      await this.requireMembership(tx, organizationId, userId, input.teamId);
-      const connection = await tx.socialConnection.findFirst({
-        where: {
+
+    await this.requireMembership(tx, organizationId, userId, input.teamId);
+    const connection = await tx.socialConnection.findFirst({
+      where: {
+        ...readableConnection(organizationId, userId),
+        id: input.connectionId,
+        ownerId: userId,
+        state: "CONNECTED",
+      },
+      select: { id: true, provider: true, teamId: true },
+    });
+    if (!connection) throw new ForbiddenException();
+    await this.requireMembership(tx, organizationId, userId, connection.teamId);
+    const canonical = canonicalSource(
+      connection.provider as ProviderName,
+      input.url,
+    );
+    const record = await tx.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId: userId,
+        connectionId: connection.id,
+        visibility,
+        teamId: input.teamId,
+        provider: connection.provider,
+        ...canonical,
+        state,
+      },
+      select: sourceView,
+    });
+    await this.audit(
+      tx,
+      response,
+      organizationId,
+      userId,
+      "source.registered",
+      "source",
+      record.id,
+    );
+    return record;
+  }
+
+  private async proposalAnchor(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    userId: string,
+    sourceId: string,
+  ) {
+    const anchor = await tx.monitoringSource.findFirst({
+      where: {
+        organizationId,
+        id: sourceId,
+        ...sourceVisibility(userId),
+        state: { not: "ARCHIVED" },
+        accessState: "AUTHORIZED",
+        connection: {
           ...readableConnection(organizationId, userId),
-          id: input.connectionId,
           ownerId: userId,
           state: "CONNECTED",
+          AND: [
+            {
+              OR: [
+                { credentialExpiresAt: null },
+                { credentialExpiresAt: { gt: new Date() } },
+              ],
+            },
+          ],
         },
-        select: { id: true, provider: true, teamId: true },
-      });
-      if (!connection) throw new ForbiddenException();
-      await this.requireMembership(
+      },
+      select: {
+        identifier: true,
+        connectionId: true,
+        provider: true,
+        connection: { select: { teamId: true, provider: true } },
+      },
+    });
+    if (
+      !anchor ||
+      anchor.connection.provider !== anchor.provider ||
+      !["TELEGRAM", "INSTAGRAM"].includes(anchor.provider)
+    )
+      throw new ForbiddenException();
+    await this.requireMembership(
+      tx,
+      organizationId,
+      userId,
+      anchor.connection.teamId,
+    );
+    return anchor;
+  }
+
+  @Get("sources/:sourceId/proposals")
+  @Header("Cache-Control", "no-store")
+  async proposals(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("sourceId", ParseUUIDPipe) source: string,
+    @Req() req: Request,
+  ) {
+    return this.readProposals(org, source, req);
+  }
+
+  @Post("sources/:sourceId/proposals")
+  async generateProposals(
+    @Param("organizationId", ParseUUIDPipe) org: string,
+    @Param("sourceId", ParseUUIDPipe) source: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.access.requireOrigin(req);
+    return this.readProposals(org, source, req, res);
+  }
+
+  private async readProposals(
+    organizationId: string,
+    sourceId: string,
+    req: Request,
+    res?: Response,
+  ) {
+    const { userId: actorId } = await this.access.authenticate(req);
+    return this.transaction(async (tx) => {
+      const anchor = await this.proposalAnchor(
         tx,
         organizationId,
-        userId,
-        connection.teamId,
+        actorId,
+        sourceId,
       );
-      const canonical = canonicalSource(
-        connection.provider as ProviderName,
-        input.url,
-      );
-      const record = await tx.monitoringSource.create({
-        data: {
-          organizationId,
-          ownerId: userId,
-          connectionId: connection.id,
-          visibility,
-          teamId: input.teamId,
-          provider: connection.provider,
-          ...canonical,
-        },
-        select: sourceView,
+      const scope = { organizationId, actorId, sourceId };
+      const evidence = { organizationId, version: { content: { sourceId } } };
+      if (res) {
+        const now = new Date();
+        const observations = await tx.contentObservation.findMany({
+          where: {
+            ...evidence,
+            observedAt: { gte: new Date(+now - 30 * 86400000), lte: now },
+          },
+          orderBy: [{ observedAt: "desc" }, { id: "desc" }],
+          take: 100,
+          select: { id: true, version: { select: { text: true } } },
+        });
+        const candidates = new Map<string, string>();
+        for (const o of observations) {
+          for (const token of o.version.text.slice(0, 16000).split(/\s+/u)) {
+            if (!/^https:\/\//iu.test(token) || token.length > 300) continue;
+            try {
+              const c = canonicalSource(anchor.provider as ProviderName, token);
+              if (
+                c.identifier !== anchor.identifier &&
+                !candidates.has(c.canonicalUrl)
+              )
+                candidates.set(c.canonicalUrl, o.id);
+            } catch (error) {
+              if (!(error instanceof BadRequestException)) throw error;
+            }
+            if (candidates.size >= 25) break;
+          }
+          if (candidates.size >= 25) break;
+        }
+        for (const [canonicalUrl, observationId] of candidates) {
+          if (
+            await tx.registrationProposal.findFirst({
+              where: { ...scope, canonicalUrl },
+            })
+          )
+            continue;
+          const row = await tx.registrationProposal.create({
+            data: {
+              ...scope,
+              canonicalUrl,
+              observationId,
+              expiresAt: new Date(+now + 30 * 86400000),
+              history: [{ action: "GENERATED", at: now.toISOString() }],
+            },
+          });
+          await this.audit(
+            tx,
+            res,
+            organizationId,
+            actorId,
+            "proposal.generated",
+            "registrationProposal",
+            row.id,
+          );
+        }
+      }
+      const rows = await tx.registrationProposal.findMany({
+        where: { ...scope, observation: evidence },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 100,
       });
-      await this.audit(
-        tx,
-        response,
-        organizationId,
-        userId,
-        "source.registered",
-        "source",
-        record.id,
-      );
-      return record;
+      return rows.map((row) => presentProposal(row, anchor.provider));
     });
   }
 
+  @Patch("sources/:sourceId/proposals/:id")
+  async decideProposal(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("sourceId", ParseUUIDPipe) sourceId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() input: ProposalAction,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId: actorId } = await this.access.authenticate(req);
+    return this.transaction(async (tx) => {
+      const anchor = await this.proposalAnchor(
+        tx,
+        organizationId,
+        actorId,
+        sourceId,
+      );
+      const row = await tx.registrationProposal.findFirst({
+        where: {
+          organizationId,
+          sourceId,
+          actorId,
+          id,
+          observation: { version: { content: { sourceId } } },
+        },
+      });
+      if (!row) throw new ForbiddenException();
+      const history = row.history as { action: string; at: string }[];
+      if (
+        row.revision === input.revision + 1 &&
+        history.at(-1)?.action === input.action
+      )
+        return presentProposal(row, anchor.provider);
+      if (
+        row.status !== "PENDING" ||
+        row.revision !== input.revision ||
+        row.expiresAt.getTime() <= Date.now() ||
+        history.some((h) => h.action === input.action)
+      )
+        throw new ConflictException();
+      const registered =
+        input.action === "ACCEPT"
+          ? await this.registerInTransaction(
+              tx,
+              organizationId,
+              actorId,
+              { connectionId: anchor.connectionId, url: row.canonicalUrl },
+              res,
+              "SUSPENDED",
+            )
+          : null;
+      const updated = await tx.registrationProposal.update({
+        where: { id },
+        data: {
+          revision: { increment: 1 },
+          status: registered
+            ? "ACCEPTED"
+            : input.action === "DISMISS"
+              ? "DISMISSED"
+              : "PENDING",
+          registeredId: registered?.id,
+          history: [
+            ...history,
+            { action: input.action, at: new Date().toISOString() },
+          ],
+        },
+      });
+      await this.audit(
+        tx,
+        res,
+        organizationId,
+        actorId,
+        "proposal." + input.action.toLowerCase(),
+        "registrationProposal",
+        id,
+      );
+      return presentProposal(updated, anchor.provider);
+    });
+  }
   @Post("sources/:id/check-access")
   async checkAccess(
     @Param("organizationId", ParseUUIDPipe) organizationId: string,

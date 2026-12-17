@@ -1221,6 +1221,9 @@ test("the source profile explains provider limits in Persian and English and fen
     await expect(
       english.getByText("Historical content", { exact: true }),
     ).toHaveCount(0);
+    await expect(
+      english.getByRole("link", { name: "Open source archive" }),
+    ).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }
@@ -1584,6 +1587,44 @@ test("the archive filters recorded media and removes version access after revoca
         failure: "PROVIDER_CHILDREN_INCOMPLETE",
       },
     });
+    const sourcePath = "/sources/" + organizationId + "/" + source.id;
+    await page.goto(sourcePath);
+    await expect(
+      page.getByRole("link", { name: "مشاهدهٔ بایگانی این منبع" }),
+    ).toBeVisible();
+    await page.getByLabel("زبان نمایه / Profile language").selectOption("en");
+    await page.getByRole("link", { name: "Open source archive" }).click();
+    const sourceArchive = page.getByRole("region", {
+      name: "Recent observations",
+    });
+    await expect(sourceArchive.locator('select[name="source"]')).toHaveValue(
+      source.id,
+    );
+    await expect(
+      sourceArchive.getByText(texts[0], { exact: true }),
+    ).toBeVisible();
+    await expect(
+      sourceArchive.getByText("آلبوم آزمایشی", { exact: true }),
+    ).toBeVisible();
+    await page.goto(sourcePath);
+    await page.getByRole("tab", { name: "تاریخچهٔ مشاهده‌ها" }).click();
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: "آلبوم آزمایشی" })
+      .getByRole("link", { name: "مشاهدهٔ شواهد در بایگانی" })
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp("observation=" + albumObservation.id),
+    );
+    const evidenceUrl = page.url();
+    const evidence = page.locator("#workspace-archive");
+    await expect(evidence.locator('select[name="source"]')).toHaveValue(
+      source.id,
+    );
+    await expect(
+      evidence.getByText("آلبوم آزمایشی", { exact: true }),
+    ).toBeVisible();
+    await expect(evidence.getByText(texts[0], { exact: true })).toHaveCount(0);
     await page.goto("/review");
     await page
       .getByRole("searchbox", { name: "جست‌وجو در آرشیو مجاز" })
@@ -1639,10 +1680,18 @@ test("the archive filters recorded media and removes version access after revoca
     await open.click();
     await expect(history.getByRole("alert")).toContainText("دسترسی به تاریخچه");
     await expect(history.getByText(texts[0], { exact: true })).toHaveCount(0);
+    await page.goto(evidenceUrl);
+    await expect(
+      evidence.getByText("مشاهدهٔ قابل نمایش وجود ندارد.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      evidence.getByText("آلبوم آزمایشی", { exact: true }),
+    ).toHaveCount(0);
     await db.monitoringSource.update({
       where: { id: source.id },
       data: { accessState: "AUTHORIZED" },
     });
+    await page.goto("/review");
     await archive
       .getByRole("combobox", { name: "نوع رسانه", exact: true })
       .selectOption("CAROUSEL_ALBUM");
@@ -1656,6 +1705,17 @@ test("the archive filters recorded media and removes version access after revoca
     await expect(
       albumEntry.getByText("فهرست رسانه‌های آلبوم کامل نیست."),
     ).toBeVisible();
+    await db.socialConnection.update({
+      where: { id: connection.id },
+      data: { state: "DISCONNECTED", encryptedCredential: null },
+    });
+    await page.goto(evidenceUrl);
+    await expect(
+      evidence.getByText("مشاهدهٔ قابل نمایش وجود ندارد.", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      evidence.getByText("آلبوم آزمایشی", { exact: true }),
+    ).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }
@@ -3149,6 +3209,169 @@ test("an owner assigns a team from the Persian review board and sees the assignm
     await expect(
       page.getByText("پروندهٔ مشترک تیم", { exact: true }),
     ).toBeVisible();
+  } finally {
+    await db.$disconnect();
+  }
+});
+
+test("source registration proposals preserve evidence, decisions and suspended enrollment without starting monitoring", async ({
+  page,
+}, testInfo) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        externalId: randomUUID(),
+        label: "Controlled proposal bot",
+        provider: "TELEGRAM",
+        visibility: "PERSONAL",
+        state: "CONNECTED",
+        encryptedCredential: "synthetic-envelope-for-proposals",
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "TELEGRAM",
+        identifier: "proposal_anchor",
+        canonicalUrl: "https://t.me/proposal_anchor",
+        accessState: "AUTHORIZED",
+      },
+    });
+    const links = [
+      "https://t.me/first_proposal",
+      "https://t.me/second_proposal",
+    ];
+    const observations: string[] = [];
+    for (const text of links) {
+      const content = await db.collectedContent.create({
+        data: {
+          organizationId,
+          sourceId: source.id,
+          externalId: randomUUID(),
+          firstObservedAt: new Date(),
+        },
+      });
+      const version = await db.contentVersion.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          digest: randomUUID(),
+          text,
+          normalizedText: text,
+        },
+      });
+      const observation = await db.contentObservation.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          versionId: version.id,
+          observationKey: randomUUID(),
+          observedAt: new Date(),
+        },
+      });
+      observations.push(observation.id);
+    }
+    await page.goto("/sources/" + organizationId + "/" + source.id);
+    const tab = page.getByRole("tab", { name: "پیشنهادها" });
+    await tab.click();
+    await page.getByRole("button", { name: "یافتن پیوندهای پیشنهادی" }).click();
+    await expect(
+      page.getByText("در انتظار بررسی", { exact: true }),
+    ).toHaveCount(2);
+    if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1")
+      await page
+        .getByRole("region", { name: "پیشنهادهای ثبت منبع" })
+        .screenshot({
+          path: testInfo.outputPath("registration-proposals-fa.png"),
+        });
+    expect(await db.monitoringSource.count({ where: { organizationId } })).toBe(
+      1,
+    );
+    const language = page.getByLabel("زبان پیشنهادها / Suggestions language");
+    await language.selectOption("en");
+    const panel = page.getByRole("region", {
+      name: "Source registration proposals",
+    });
+    const proposal = (index: number) =>
+      panel.getByRole("listitem").filter({
+        has: page.getByRole("heading", { name: links[index], exact: true }),
+      });
+    const first = proposal(0);
+    const second = proposal(1);
+    await expect(
+      first.getByRole("link", { name: "View link in archive" }),
+    ).toHaveAttribute(
+      "href",
+      new RegExp("observation=" + observations[0] + "&source=" + source.id),
+    );
+    await first.getByText("Details and review history").click();
+    await first.getByText("Provider capabilities").click();
+    await expect(
+      first.getByText("Historical content", { exact: true }),
+    ).toBeVisible();
+    await first.getByRole("button", { name: "Useful link" }).click();
+    await expect(
+      first.getByRole("listitem").filter({ hasText: "Useful link" }),
+    ).toBeVisible();
+    await second.getByRole("button", { name: "Dismiss registration" }).click();
+    await expect(second.getByRole("status")).toHaveText("Dismissed");
+    await first
+      .getByRole("button", { name: "Register suspended source" })
+      .click();
+    await expect(first.getByRole("status")).toHaveText("Accepted");
+    const registered = await db.monitoringSource.findFirstOrThrow({
+      where: { organizationId, identifier: "first_proposal" },
+      include: { collectionSchedule: true, collectionRuns: true },
+    });
+    expect(registered).toMatchObject({
+      ownerId,
+      connectionId: connection.id,
+      state: "SUSPENDED",
+      accessState: "UNVERIFIED",
+      visibility: "PERSONAL",
+      collectionSchedule: null,
+      collectionRuns: [],
+    });
+    expect(await db.monitoringSource.count({ where: { organizationId } })).toBe(
+      2,
+    );
+    await page.reload();
+    await tab.click();
+    await language.selectOption("en");
+    const reload = panel.getByRole("button", { name: "Load saved proposals" });
+    await reload.click();
+    await expect(
+      first.getByRole("link", { name: "Open registered source" }),
+    ).toHaveAttribute(
+      "href",
+      "/sources/" + organizationId + "/" + registered.id,
+    );
+    await expect(second.getByRole("status")).toHaveText("Dismissed");
+    if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1")
+      await panel.screenshot({
+        path: testInfo.outputPath("registration-decisions-en.png"),
+      });
+    await page.getByRole("tab", { name: "نمای کلی" }).click();
+    await tab.click();
+    await expect(panel.getByText(links[0], { exact: true })).toHaveCount(0);
+    await db.socialConnection.update({
+      where: { id: connection.id },
+      data: { state: "DISCONNECTED", encryptedCredential: null },
+    });
+    await reload.click();
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(panel.getByText(links[0], { exact: true })).toHaveCount(0);
+    await expect(panel.getByText(links[1], { exact: true })).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }

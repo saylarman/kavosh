@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { archiveLink } from "./archive-link";
+import { SourceProposals } from "./source-proposals";
 
 type Decision = "ACCEPTED" | "DISMISSED";
 
@@ -148,10 +149,12 @@ const copy = {
 };
 
 export function SourceRecommendations({
+  active,
   endpoint,
   organizationId,
   sourceId,
 }: {
+  active: boolean;
   endpoint: string;
   organizationId: string;
   sourceId: string;
@@ -437,6 +440,15 @@ export function SourceRecommendations({
         <option value="fa">فارسی</option>
         <option value="en">English</option>
       </select>
+      {active && (
+        <SourceProposals
+          key={endpoint}
+          endpoint={endpoint + "/proposals"}
+          organizationId={organizationId}
+          sourceId={sourceId}
+          language={language}
+        />
+      )}
       <p>{words.basis}</p>
       <button
         type="button"

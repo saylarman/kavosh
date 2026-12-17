@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { archiveLink } from "./archive-link";
 import { useEffect, useRef, useState } from "react";
 import { ProviderCapabilities, type Capability } from "./provider-capabilities";
 import { EvidenceFiles, type FileRecord } from "./review/evidence-files";
@@ -25,6 +26,7 @@ type Profile = {
 const copy = {
   fa: {
     profile: "نمایه و تاریخچهٔ منبع",
+    archive: "مشاهدهٔ بایگانی این منبع",
     reload: "به‌روزرسانی نمایه",
     forbidden: "دسترسی به نمایهٔ این منبع مجاز نیست.",
     failed: "دریافت نمایه ممکن نشد.",
@@ -48,6 +50,7 @@ const copy = {
   },
   en: {
     profile: "Source profile and history",
+    archive: "Open source archive",
     reload: "Refresh profile",
     forbidden: "You do not have access to this source profile.",
     failed: "The profile could not be loaded.",
@@ -74,9 +77,11 @@ const copy = {
 export function SourceProfile({
   endpoint,
   organizationId,
+  sourceId,
 }: {
   endpoint: string;
   organizationId: string;
+  sourceId: string;
 }) {
   const [language, setLanguage] = useState<"fa" | "en">("fa");
   const [version, setVersion] = useState(0);
@@ -215,6 +220,13 @@ export function SourceProfile({
       {!profile && !error && <p role="status">{labels.loading}</p>}
       {profile && (
         <>
+          <p>
+            <Link
+              href={archiveLink(organizationId, language, { source: sourceId })}
+            >
+              {labels.archive}
+            </Link>
+          </p>
           <ProviderCapabilities
             capabilities={profile.capabilities ?? []}
             language={language}

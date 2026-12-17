@@ -1,0 +1,7 @@
+
+### RC.4 • 2026-12-17 • migration 074
+
+KAV-05-001/002/003, KAV-09-003, KAV-12-004/005/006. Personal registration proposals derive from same-provider HTTPS tokens in the latest 100 authorized observations within 30 days (first 16,000 characters, up to 25 candidates, latest 100 proposals shown). Generation does not register or collect. Only the current connection owner with source access can review. Expiry, feedback, dismissal and suspended registration use serializable transactions, revision checks and audit. Registration still requires separate provider access verification and activation. No live discovery or inferred identities. Source profile and timeline link to authorized archive evidence. The team case browser journey now completes a task, records decisions, closes, reloads, previews aggregate workload, downloads protected PDFs and checks notices. The test drives the execution handler directly.
+
+Remaining work includes automatic recommendation scheduling, proposal pagination and renewal, case-specific evidence reporting, real queue recovery and live acceptance. Next test an authorized collection through matching, archived evidence and case creation in one journey. No change to requirement counts. Release A NOT READY.
+See QUICKSTART-FA.md, QUICKSTART-EN.md, UBUNTU.md and OPERATIONAL-SETUP-CHECKLIST.md. Upgrade only after verified offline backup. Apply migrations through 074 before service startup. Native Ubuntu execution and Windows operational services are unverified.
