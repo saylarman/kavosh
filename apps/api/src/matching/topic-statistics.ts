@@ -1,3 +1,7 @@
+import { Body, Post, Patch, ConflictException } from "@nestjs/common";
+import { IsIn, IsInt, Min } from "class-validator";
+import { clusterPosts, clusterAlgorithm } from "./topic-clusters";
+import type { TopicClusterSnapshot } from "@prisma/client";
 import {
   BadRequestException,
   Controller,
@@ -89,6 +93,101 @@ function frequencyDay(value: string | undefined, exclusive = false) {
   return exclusive ? new Date(+time + 86_400_000) : time;
 }
 
+class ClusterInput {
+  @IsIn([7, 30, 90]) days!: number;
+}
+class ClusterReview {
+  @IsIn(["CONFIRMED", "DISMISSED"]) review!: string;
+  @IsInt() @Min(0) revision!: number;
+}
+type ClusterScope = {
+  organizationId: string;
+  actorId: string;
+  topicId: string;
+};
+function clusterView(row: TopicClusterSnapshot) {
+  const { id, createdAt, algorithm, days, revision, review } = row;
+  return {
+    id,
+    createdAt,
+    algorithm,
+    days,
+    revision,
+    review,
+    ...(row.result as Prisma.JsonObject),
+  };
+}
+async function clusterEvidence(
+  tx: Prisma.TransactionClient,
+  scope: ClusterScope,
+  matched: Prisma.ContentObservationWhereInput,
+  window: { days: number; now: Date } | { ids: string[] },
+) {
+  const rows = await tx.contentObservation.findMany({
+    where: {
+      ...matched,
+      version: {
+        content: {
+          source: eligibleMatchingSource(scope.organizationId, scope.actorId),
+        },
+      },
+      ...("ids" in window
+        ? { id: { in: window.ids } }
+        : {
+            observedAt: {
+              gte: new Date(+window.now - window.days * 86400000),
+              lte: window.now,
+            },
+          }),
+    },
+    orderBy: [{ observedAt: "desc" }, { id: "desc" }],
+    take: 251,
+    select: {
+      id: true,
+      contentId: true,
+      versionId: true,
+      version: {
+        select: {
+          normalizedText: true,
+          content: { select: { sourceId: true } },
+        },
+      },
+      matches: {
+        where: matched.matches?.some,
+        select: { ruleId: true, version: true },
+        orderBy: [{ ruleId: "asc" }, { version: "asc" }],
+      },
+    },
+  });
+  if (rows.length > 250)
+    throw new PayloadTooLargeException("Use a shorter window");
+  const seen = new Set<string>();
+  const latest = rows.filter((row) => {
+    if (seen.has(row.contentId)) return false;
+    seen.add(row.contentId);
+    return true;
+  });
+  const digest = createHash("sha256")
+    .update(
+      JSON.stringify(
+        latest.map((r) => [
+          r.id,
+          r.versionId,
+          r.version.content.sourceId,
+          r.matches,
+        ]),
+      ),
+    )
+    .digest("hex");
+  return {
+    digest,
+    posts: latest.map((r) => ({
+      id: r.id,
+      text: r.version.normalizedText,
+      sourceId: r.version.content.sourceId,
+    })),
+  };
+}
 @Controller("organizations/:organizationId/saved-rules/topics")
 export class TopicStatisticsController {
   constructor(
@@ -96,6 +195,151 @@ export class TopicStatisticsController {
     @Inject(SessionAccess) private readonly access: SessionAccess,
   ) {}
 
+  @Get(":topicId/clusters")
+  @Header("Cache-Control", "no-store")
+  async clusters(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("topicId", ParseUUIDPipe) topicId: string,
+    @Req() req: Request,
+  ) {
+    const { userId: actorId } = await this.access.authenticate(req);
+    return this.db.$transaction(
+      async (tx) => {
+        const scope = { organizationId, actorId, topicId };
+        const matched = await authorizedTopicMatches(
+          tx,
+          organizationId,
+          actorId,
+          topicId,
+        );
+        const rows = await tx.topicClusterSnapshot.findMany({
+          where: scope,
+          take: 10,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        });
+        const visible = [];
+        for (const row of rows) {
+          if (
+            (await clusterEvidence(tx, scope, matched, { ids: row.evidence }))
+              .digest === row.digest
+          )
+            visible.push(clusterView(row));
+        }
+        return visible;
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  @Post(":topicId/clusters")
+  @Header("Cache-Control", "no-store")
+  async calculateClusters(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("topicId", ParseUUIDPipe) topicId: string,
+    @Body() input: ClusterInput,
+    @Req() req: Request,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId: actorId } = await this.access.authenticate(req);
+    return this.db.$transaction(
+      async (tx) => {
+        const scope = { organizationId, actorId, topicId };
+        const matched = await authorizedTopicMatches(
+          tx,
+          organizationId,
+          actorId,
+          topicId,
+        );
+        const createdAt = new Date();
+        const { digest, posts } = await clusterEvidence(tx, scope, matched, {
+          days: input.days,
+          now: createdAt,
+        });
+        const row = await tx.topicClusterSnapshot.create({
+          data: {
+            ...scope,
+            days: input.days,
+            createdAt,
+            algorithm: clusterAlgorithm,
+            digest,
+            evidence: posts.map((p) => p.id),
+            result: clusterPosts(posts),
+          },
+        });
+        await tx.auditEvent.create({
+          data: {
+            organizationId,
+            actorId,
+            action: "topic.cluster_calculated",
+            objectType: "topicCluster",
+            objectId: row.id,
+            correlationId: String(req.res?.getHeader("x-correlation-id")),
+          },
+        });
+        return clusterView(row);
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  }
+
+  @Patch(":topicId/clusters/:id")
+  @Header("Cache-Control", "no-store")
+  async reviewCluster(
+    @Param("organizationId", ParseUUIDPipe) organizationId: string,
+    @Param("topicId", ParseUUIDPipe) topicId: string,
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() input: ClusterReview,
+    @Req() req: Request,
+  ) {
+    this.access.requireOrigin(req);
+    const { userId: actorId } = await this.access.authenticate(req);
+    return this.db
+      .$transaction(
+        async (tx) => {
+          const scope = { organizationId, actorId, topicId };
+          const matched = await authorizedTopicMatches(
+            tx,
+            organizationId,
+            actorId,
+            topicId,
+          );
+          const row = await tx.topicClusterSnapshot.findFirst({
+            where: { ...scope, id },
+          });
+          if (
+            !row ||
+            (await clusterEvidence(tx, scope, matched, { ids: row.evidence }))
+              .digest !== row.digest
+          )
+            throw new NotFoundException();
+          const changed = await tx.topicClusterSnapshot.updateMany({
+            where: { ...scope, id, revision: input.revision },
+            data: { revision: { increment: 1 }, review: input.review },
+          });
+          if (!changed.count) throw new ConflictException();
+          await tx.auditEvent.create({
+            data: {
+              organizationId,
+              actorId,
+              action: "topic.cluster_" + input.review.toLowerCase(),
+              objectType: "topicCluster",
+              objectId: id,
+              correlationId: String(req.res?.getHeader("x-correlation-id")),
+            },
+          });
+          return clusterView({
+            ...row,
+            review: input.review,
+            revision: row.revision + 1,
+          });
+        },
+        { isolationLevel: "RepeatableRead" },
+      )
+      .catch((error) => {
+        if (error?.code === "P2034") throw new ConflictException();
+        throw error;
+      });
+  }
   @Get(":topicId/ranking")
   @Header("Cache-Control", "no-store")
   async ranking(

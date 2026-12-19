@@ -62,6 +62,53 @@ export async function renderWorkloadPdf(
   const numbers = new Intl.NumberFormat(language);
   const from = new Date(input.createdAt.getTime() - input.days * 86_400_000);
   const counts = [input.active, input.completed, input.overdue];
+  return renderReportPdf(
+    locale,
+    words.title,
+    `
+      <dl>
+        <dt>${words.organization}</dt><dd><bdi>${escapeHtml(input.organization)}</bdi></dd>
+        <dt>${words.scope}</dt><dd>${words.scopes[input.scope]}</dd>
+        <dt>${words.from}</dt><dd><bdi>${dates.format(from)} UTC</bdi></dd>
+        <dt>${words.to}</dt><dd><bdi>${dates.format(input.createdAt)} UTC</bdi></dd>
+        <dt>${words.generated}</dt><dd><bdi>${dates.format(input.createdAt)} UTC</bdi></dd>
+      </dl>
+      <table><thead><tr><th scope="col">${words.metric}</th><th scope="col">${words.count}</th></tr></thead>
+      <tbody>${counts.map((count, index) => `<tr><th scope="row">${words.metrics[index]}</th><td>${numbers.format(count)}</td></tr>`).join("")}</tbody></table>
+      ${counts.every((count) => count === 0) ? `<p>${words.empty}</p>` : ""}`,
+  );
+}
+
+export async function casePdf(
+  rows: string[][],
+  locale: "fa" | "en",
+): Promise<Buffer> {
+  const title = locale === "fa" ? "گزارش پرونده" : "Case report";
+  return renderReportPdf(locale, title, casePdfBody(rows));
+}
+
+export function casePdfBody(rows: string[][]): string {
+  return `
+    <table><tbody>${rows
+      .map(
+        (row) =>
+          `<tr>${row
+            .map((value, index) =>
+              index === 0
+                ? `<th scope="row"><bdi>${escapeHtml(value)}</bdi></th>`
+                : `<td><bdi>${escapeHtml(value)}</bdi></td>`,
+            )
+            .join("")}</tr>`,
+      )
+      .join("")}</tbody></table>
+  `;
+}
+
+async function renderReportPdf(
+  locale: "fa" | "en",
+  title: string,
+  body: string,
+): Promise<Buffer> {
   const [arabic, latin] = await Promise.all(
     ["arabic", "latin"].map(async (subset) =>
       (
@@ -89,7 +136,7 @@ export async function renderWorkloadPdf(
     await page.setContent(
       `<!doctype html>
       <html lang="${locale}" dir="${locale === "fa" ? "rtl" : "ltr"}">
-      <meta charset="utf-8"><title>${words.title}</title>
+      <meta charset="utf-8"><title>${escapeHtml(title)}</title>
       <style>
         @font-face { font-family: Vazirmatn; src: url(data:font/woff2;base64,${latin}); }
         @font-face { font-family: Vazirmatn; src: url(data:font/woff2;base64,${arabic}); unicode-range: U+0600-06FF,U+0750-077F,U+08A0-08FF,U+200C-200F,U+FB50-FDFF,U+FE70-FEFF; }
@@ -99,19 +146,10 @@ export async function renderWorkloadPdf(
         dt { color: #425477; } dd { margin: 0; overflow-wrap: anywhere; }
         table { border-collapse: collapse; width: 100%; }
         thead { display: table-header-group; background: #e9eff8; }
-        tr { break-inside: avoid; } th, td { text-align: start; padding: 10px 12px; border-block-end: 1px solid #b7c5d9; }
+        tr { break-inside: avoid; } th, td { text-align: start; padding: 10px 12px; border-block-end: 1px solid #b7c5d9; overflow-wrap: anywhere; white-space: pre-wrap; }
       </style>
-      <body><h1>${words.title}</h1>
-      <dl>
-        <dt>${words.organization}</dt><dd><bdi>${escapeHtml(input.organization)}</bdi></dd>
-        <dt>${words.scope}</dt><dd>${words.scopes[input.scope]}</dd>
-        <dt>${words.from}</dt><dd><bdi>${dates.format(from)} UTC</bdi></dd>
-        <dt>${words.to}</dt><dd><bdi>${dates.format(input.createdAt)} UTC</bdi></dd>
-        <dt>${words.generated}</dt><dd><bdi>${dates.format(input.createdAt)} UTC</bdi></dd>
-      </dl>
-      <table><thead><tr><th scope="col">${words.metric}</th><th scope="col">${words.count}</th></tr></thead>
-      <tbody>${counts.map((count, index) => `<tr><th scope="row">${words.metrics[index]}</th><td>${numbers.format(count)}</td></tr>`).join("")}</tbody></table>
-      ${counts.every((count) => count === 0) ? `<p>${words.empty}</p>` : ""}
+      <body><h1>${escapeHtml(title)}</h1>
+      ${body}
       </body></html>`,
       { waitUntil: "load", timeout: 10_000 },
     );

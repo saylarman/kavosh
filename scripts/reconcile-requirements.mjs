@@ -44,6 +44,8 @@ const review = {
   },
 };
 const integrationEvidence = {
+  "KAV-10-003":
+    "Controlled Telegram and Instagram topic snapshots use current rule matches. Edge verifies duplicate evidence, private decisions and independent source and connection revocation. Narrative summaries and automatic recalculation remain open",
   "KAV-07-002":
     "Controlled Telegram ingestion preserves original text while the matching pipeline consumes the observation. Native worker verification remains open",
   "KAV-06-007":
@@ -104,6 +106,8 @@ const integrationEvidence = {
     "Isolated regression covers workload exports and case evidence after access revocation",
 };
 const domainReview = {
+  "KAV-06-001":
+    "ProviderRegistry implements Telegram Bot and Instagram OAuth source adapters. provider-capabilities.ts explicitly distinguishes supported, permission-gated, unavailable, unknown and unsupported features. The two controlled monitoring journeys, provider-capabilities.test.mjs and bilingual source profile Edge scenario verify this contract. MTProto remains unavailable pending separate authorization under KAV-04-003.",
   "KAV-07-002":
     "The shared matching engine normalizes Arabic yeh/kaf, Arabic and Persian digits, marks and joining spaces while preserving original offsets. tests/unit/matching.test.mjs verifies exact versus normalized behavior and original UTF-16 slices. ObservationWriter stores both strings.",
   "KAV-06-007":

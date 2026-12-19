@@ -111,6 +111,19 @@ export function renderWorkloadXlsx(input: WorkloadXlsxInput): Buffer {
     [persian ? "تکمیل‌شده" : "Completed", input.completed],
     [persian ? "معوق" : "Overdue", input.overdue],
   ];
+  return renderSheet(title, rows, persian);
+}
+
+export function caseXlsx(rows: string[][], locale: "fa" | "en"): Buffer {
+  const persian = locale === "fa";
+  return renderSheet(persian ? "گزارش پرونده" : "Case report", rows, persian);
+}
+
+function renderSheet(
+  title: string,
+  rows: (string | number)[][],
+  persian: boolean,
+): Buffer {
   const sheetData = rows
     .map((row, index) => {
       const rowNumber = index + 1;

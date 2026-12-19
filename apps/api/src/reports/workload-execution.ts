@@ -1,8 +1,13 @@
+import { caseProjection, caseScope } from "../review/cases";
+import { caseDigest, caseRows } from "./case-projection";
+import { casePdf } from "./workload-pdf";
+import { caseXlsx } from "./workload-xlsx";
 import {
   Body,
   ConflictException,
   Controller,
   ForbiddenException,
+  NotFoundException,
   Get,
   Header,
   Inject,
@@ -11,7 +16,7 @@ import {
   Post,
   Req,
 } from "@nestjs/common";
-import { IsIn, IsUUID } from "class-validator";
+import { IsIn, IsUUID, IsOptional } from "class-validator";
 import { createHash, randomUUID } from "node:crypto";
 import { publishWorkloadCompletionNotice } from "../notifications/events";
 import type { Request } from "express";
@@ -27,6 +32,7 @@ import {
 } from "./workload-delegation";
 
 class ExecutionInput {
+  @IsOptional() @IsUUID() caseId?: string;
   @IsUUID()
   requestKey!: string;
 
@@ -44,6 +50,7 @@ class ExecutionInput {
 }
 
 const publicFields = {
+  caseId: true,
   id: true,
   scope: true,
   days: true,
@@ -115,7 +122,7 @@ export class WorkloadExecutionController {
   ) {
     const { userId: ownerId } = await this.access.authenticate(req);
     await workloadMemberName(this.db, organizationId, ownerId);
-    return this.db.workloadExecution.findMany({
+    const entries = await this.db.workloadExecution.findMany({
       where: {
         organizationId,
         ownerId,
@@ -125,8 +132,16 @@ export class WorkloadExecutionController {
       take: 30,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
-  }
 
+    const ids = entries.flatMap((row) => (row.caseId ? [row.caseId] : []));
+    if (!ids.length) return entries;
+    const visible = await this.db.reviewCase.findMany({
+      where: { ...caseScope(organizationId, ownerId), id: { in: ids } },
+      select: { id: true },
+    });
+    const allowed = new Set(visible.map((c) => c.id));
+    return entries.filter((row) => !row.caseId || allowed.has(row.caseId));
+  }
   @Post()
   @Header("Cache-Control", "no-store")
   async submit(
@@ -139,6 +154,12 @@ export class WorkloadExecutionController {
     return this.db.$transaction(async (tx) => {
       await workloadMemberName(tx, organizationId, ownerId);
       const { requestKey, scope, days, locale, format } = input;
+      if (input.caseId && scope !== "mine") throw new ForbiddenException();
+      const fingerprint = input.caseId
+        ? caseDigest(
+            await caseProjection(tx, organizationId, ownerId, input.caseId),
+          )
+        : null;
       const ownerRequest = { organizationId, ownerId, requestKey };
       const id = randomUUID();
       const correlationId = String(req.res?.getHeader("x-correlation-id"));
@@ -146,6 +167,8 @@ export class WorkloadExecutionController {
         data: {
           id,
           ...ownerRequest,
+          caseId: input.caseId,
+          caseDigest: fingerprint,
           correlationId,
           scope,
           days,
@@ -159,6 +182,7 @@ export class WorkloadExecutionController {
         select: publicFields,
       });
       if (
+        row.caseId !== (input.caseId ?? null) ||
         row.scope !== scope ||
         row.days !== days ||
         row.locale !== locale ||
@@ -322,23 +346,58 @@ export async function runWorkloadExecution(
     const organization = await workloadMemberName(db, organizationId, ownerId);
     await assertWorkloadDelegation(db, row);
     const time = new Date();
-    const projection = (db: Prisma.TransactionClient) =>
-      queryWorkload(db, organizationId, ownerId, row.scope, String(row.days), {
-        now: time,
-        includeProvenance: true,
-      });
-    const data = await projection(db);
-    const input = {
-      ...data,
-      organization,
-      createdAt: time,
-      scope: row.scope as ExecutionInput["scope"],
-      locale: row.locale as ExecutionInput["locale"],
+
+    const locale = row.locale as ExecutionInput["locale"];
+    const projection = async (client: Prisma.TransactionClient) => {
+      if (row.caseId) {
+        const detail = await caseProjection(
+          client,
+          organizationId,
+          ownerId,
+          row.caseId,
+        );
+        const provenance = caseDigest(detail);
+        if (provenance !== row.caseDigest) throw new ForbiddenException();
+        return {
+          kind: "case" as const,
+          detail,
+          snapshot: { caseId: row.caseId, provenance },
+        };
+      }
+      const totals = await queryWorkload(
+        client,
+        organizationId,
+        ownerId,
+        row.scope,
+        String(row.days),
+        { now: time, includeProvenance: true },
+      );
+      return { kind: "workload" as const, snapshot: totals };
     };
-    const artifact =
-      row.format === "pdf"
-        ? await renderWorkloadPdf(input)
-        : renderWorkloadXlsx(input);
+    const projected = await db.$transaction((tx) => projection(tx), {
+      isolationLevel: "RepeatableRead",
+    });
+    const data = projected.snapshot;
+    let artifact: Buffer;
+    if (projected.kind === "case") {
+      const rows = caseRows(projected.detail, locale);
+      artifact =
+        row.format === "pdf"
+          ? await casePdf(rows, locale)
+          : caseXlsx(rows, locale);
+    } else {
+      const input = {
+        ...projected.snapshot,
+        organization,
+        createdAt: time,
+        scope: row.scope as ExecutionInput["scope"],
+        locale,
+      };
+      artifact =
+        row.format === "pdf"
+          ? await renderWorkloadPdf(input)
+          : renderWorkloadXlsx(input);
+    }
     await db.$transaction(
       async (tx) => {
         await assertWorkloadDelegation(tx, row);
@@ -350,10 +409,7 @@ export async function runWorkloadExecution(
         const current = await projection(tx);
         if (
           currentName !== organization ||
-          current.provenance !== data.provenance ||
-          current.active !== data.active ||
-          current.completed !== data.completed ||
-          current.overdue !== data.overdue
+          JSON.stringify(current.snapshot) !== JSON.stringify(data)
         )
           throw new ForbiddenException();
         const record = await tx.workloadExport.create({
@@ -393,7 +449,9 @@ export async function runWorkloadExecution(
   } catch (error) {
     if (error instanceof LostWorkloadLease) return;
     await db.$transaction(async (tx) => {
-      const denied = error instanceof ForbiddenException;
+      const denied =
+        error instanceof NotFoundException ||
+        error instanceof ForbiddenException;
       const terminal = denied || row.attempts >= maxAttempts;
       const updated = await tx.workloadExecution.updateMany({
         where: { ...lease, leaseUntil: { gt: new Date() } },

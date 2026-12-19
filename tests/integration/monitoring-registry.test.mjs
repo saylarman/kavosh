@@ -4249,8 +4249,13 @@ test(
           (await api(anchor + "/check-access", "POST")).accessState,
           "AUTHORIZED",
         );
+        const journeyTopic = await api("/saved-rules/topics", "POST", {
+          visibility: "PERSONAL",
+          name: "Journey topic",
+        });
         const rule = await api("/saved-rules", "POST", {
           name: "Controlled journey",
+          topicId: journeyTopic.id,
           rule: { kind: "term", value: "کتابخانه" },
         });
         const schedule = anchor + "/collection/schedule";
@@ -4385,6 +4390,18 @@ test(
         });
         await processObservation(db, event.id);
         const matches = await api("/matches");
+        const clusters = "/saved-rules/topics/" + journeyTopic.id + "/clusters";
+        const snapshot = await api(clusters, "POST", { days: 30 });
+        assert.equal(snapshot.postCount, 1);
+        assert.equal(snapshot.sourceCount, 1);
+        assert.deepEqual(snapshot.groups, []);
+        assert.equal((await api(clusters))[0].id, snapshot.id);
+        const confirmed = await api(clusters + "/" + snapshot.id, "PATCH", {
+          review: "CONFIRMED",
+          revision: 0,
+        });
+        assert.equal(confirmed.revision, 1);
+
         assert.ok(
           matches.some(
             (match) =>
@@ -4541,6 +4558,22 @@ test(
         assert.equal(report.tasks[0].title, "تأیید شاهد");
         assert.equal(report.decisions[0].toStatus, "CLOSED");
         assert.ok(report.activity.length > 0);
+
+        const caseRun = await api(reports + "/executions", "POST", {
+          scope: "mine",
+          days: 7,
+          format: "xlsx",
+          locale: "en",
+          requestKey: randomUUID(),
+          caseId: review.id,
+        });
+        await runWorkloadExecution(db, caseRun.id, 0);
+        const completedCase = (await api(reports + "/executions")).find(
+          (item) => item.id === caseRun.id,
+        );
+        assert.equal(completedCase.status, "COMPLETED");
+        const caseFile = reports + "/exports/" + completedCase.exportId;
+        const caseGrant = await api(caseFile + "/grant", "POST");
         const pending = await api(schedulePath);
         assert.ok(Date.parse(pending.nextAt) > Date.parse(next.nextAt));
         await api("/connections/" + bot.id, "DELETE");
@@ -4554,6 +4587,11 @@ test(
               organizationId,
             )
           ).status,
+          404,
+        );
+        assert.deepEqual(await api(clusters), []);
+        assert.equal(
+          (await redeem(caseFile + "/download", caseGrant.secret)).status,
           404,
         );
         await runDueProposals(db, new Date(pending.nextAt));

@@ -136,3 +136,12 @@ The archive evidence workflow uses the optimized build based on `4dde08c`, an au
 | [Dedicated Job Center](evidence/job-center-workspace-fa.png) | KUI-15, `/jobs/[organizationId]`, follow-up to `8b4d93b`, organization manager with persisted queued and cancelled synthetic jobs | Persian RTL, light, 1280 × 720 |
 
 Use the authenticated PGlite Edge harness with `KAVOSH_CAPTURE_UI_EVIDENCE=1` and `--grep 'binds a Persian topic'`. The archive, intelligence, job and notification families remain partial. Evidence for the eight viewport widths in the earlier dashboard audit applies to that dashboard. Cross-route assistive technology and contrast acceptance remain open.
+
+### Post-RC.4 route evidence • migration 076
+
+| Existing workspace | API and authorization | Browser evidence |
+|---|---|---|
+| Topic trend panel | saved-rules/topics/:topicId/clusters, actor-private evidence-checked history and versioned review | identity.spec.ts, topic content groups, Persian and English, disconnect and source revocation |
+| /review/[organizationId] | review-cases/:id/report and reports/executions with caseId, owner-only projection checked at request, worker, publication, grant and redemption | report-execution.spec.ts, both locales and file formats |
+
+The review package manifest distinguishes historical captures from the new controlled Edge screenshots. Full responsive and accessibility acceptance remains open.

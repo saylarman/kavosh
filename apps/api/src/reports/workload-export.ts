@@ -218,7 +218,12 @@ export class WorkloadExportController {
     await this.permitted(this.db, org, id, userId);
     const item = await this.db.workloadExport.findFirstOrThrow({
       where: { id, organizationId: org, ownerId: userId },
-      select: { artifact: true, checksum: true, format: true },
+      select: {
+        artifact: true,
+        checksum: true,
+        format: true,
+        execution: { select: { caseId: true } },
+      },
     });
     const recorded = Buffer.from(item.checksum, "hex");
     if (
@@ -268,9 +273,13 @@ export class WorkloadExportController {
       "Content-Type": pdf
         ? "application/pdf"
         : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": pdf
-        ? 'attachment; filename="workload.pdf"'
-        : 'attachment; filename="workload.xlsx"',
+      "Content-Disposition": item.execution?.caseId
+        ? pdf
+          ? 'attachment; filename="case.pdf"'
+          : 'attachment; filename="case.xlsx"'
+        : pdf
+          ? 'attachment; filename="workload.pdf"'
+          : 'attachment; filename="workload.xlsx"',
     });
     res.status(200).send(Buffer.from(item.artifact));
   }

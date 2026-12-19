@@ -31,3 +31,11 @@ Topic frequency supports rolling or explicit observation windows, publication da
 | Backup and recovery | Local quiesced bundle stores database and protected files, with integrity checks | Native backup and restore commands | Controlled file integrity and restore-target safeguards | Actual pg_dump, pg_restore and isolated restore infrastructure |
 
 Release B retains advanced collaboration, provider breadth, organization administration and UI closure. Release C retains final production verification. See [the release roadmap](RELEASE-ROADMAP.md) and [operational acceptance](OPERATIONAL-RELEASE-ACCEPTANCE.md).
+
+### Post-RC.4 • 2026-12-19 • migration 076
+
+KAV-06-001 now passes implementation and verification for explicit provider adapters and capabilities. The controlled Telegram Bot and authorized-account Instagram journeys exercise collection, protected media, matching, archive, analysis, topic grouping, source proposals, case evidence, decisions, exports and revocation. Live runtime remains blocked. MTProto is not enabled. The fixtures invoke handlers without proving Redis dispatch or worker recovery.
+
+KAV-10-003 remains partial. Actor-private topic snapshots use the latest authorized observation per post in 7/30/90 days. The maximum is 250 observations. Exact normalized duplicates and representative-based near matches use normalized-jaccard-v1 (at least three common tokens, Jaccard >= 0.75, first 4096 characters and 256 eligible tokens). Statistical highlights count distinct posts and sources. The newest ten snapshots are checked against current topic, rule, connection, source and observation evidence before display or review. No external inference. Next add human membership corrections and scheduled recalculation with the same evidence checks.
+
+KAV-11-005 and KAV-12-005/006 reuse the owner case projection and existing queue, artifact, grant and notice services. Migration 076 binds the execution to the case and projection digest. Changed or revoked evidence invalidates download. Formats are Persian/English PDF and XLSX. The preview and files show up to 100 recent entries per section and observation references. Binary evidence is not embedded. Case-specific notification wording, broader collaboration and native delivery remain open. No new release archive. Release A NOT READY pending OPERATIONAL-SETUP-CHECKLIST.md.

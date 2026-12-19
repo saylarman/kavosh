@@ -5,10 +5,10 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "../../apps/api/src/identity/credentials";
 
-test("queued Persian and English PDF reports survive reload and download through the protected route", async ({
+test("queued Persian and English aggregate and case reports download through the protected route", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(120000);
+  test.setTimeout(180000);
   const connectionString = process.env.KAVOSH_TEST_DATABASE_URL;
   expect(connectionString).toBeTruthy();
   const prisma = new PrismaClient({
@@ -225,6 +225,65 @@ test("queued Persian and English PDF reports survive reload and download through
     await expect(
       page.getByText("اعلانی وجود ندارد.", { exact: true }),
     ).toBeVisible();
+    await page.goto("/review/" + org.id);
+    await page.getByLabel("محدودهٔ بازبینی").selectOption("team");
+    await expect(
+      page.getByRole("region", { name: "بسته", exact: true }).getByText(title),
+    ).toBeVisible();
+    await click("گزارش همین پرونده");
+    const caseRecord = await prisma.reviewCase.findFirstOrThrow({
+      where: { organizationId: org.id, title },
+    });
+    for (const locale of ["fa", "en"]) {
+      for (const format of ["pdf", "xlsx"]) {
+        await detail
+          .getByLabel("زبان خروجی پرونده / Case export language")
+          .selectOption(locale);
+        await detail
+          .getByLabel("قالب خروجی پرونده / Case export format")
+          .selectOption(format);
+        const [created] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              response.request().method() === "POST" &&
+              new URL(response.url()).pathname.endsWith("/reports/executions"),
+          ),
+          detail
+            .getByRole("button", { name: "درخواست خروجی پرونده", exact: true })
+            .click(),
+        ]);
+        expect(created.ok()).toBeTruthy();
+        const { id } = await created.json();
+        const job = await prisma.workloadExecution.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(job).toMatchObject({
+          caseId: caseRecord.id,
+          organizationId: org.id,
+          ownerId: user.id,
+          format,
+          locale,
+        });
+        await runWorkloadExecution(prisma, job.id, job.generation);
+        const ready = detail.getByRole("button", {
+          name: "دریافت خروجی پرونده",
+          exact: true,
+        });
+        await expect(ready).toBeVisible({ timeout: 15_000 });
+        const [download] = await Promise.all([
+          page.waitForEvent("download"),
+          ready.click(),
+        ]);
+        expect(download.suggestedFilename()).toBe("case." + format);
+        const bytes = await readFile((await download.path())!);
+        if (format === "pdf")
+          expect(bytes.subarray(0, 5).toString()).toBe("%PDF-");
+        else
+          expect(bytes.subarray(0, 4)).toEqual(
+            Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+          );
+      }
+    }
     expect(browserErrors).toEqual([]);
   } finally {
     await prisma.$disconnect();

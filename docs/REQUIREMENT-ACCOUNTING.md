@@ -10,17 +10,17 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | 01 | 12 | 1 / 9 / 2 / 0 / 0 (8.33%) | 1 / 9 / 2 / 0 / 0 (8.33%) | 0 / 2 / 10 / 0 / 0 (0.00%) | 0 / 0 / 5 / 7 / 0 (0.00%) |
 | 02 | 10 | 1 / 6 / 3 / 0 / 0 (10.00%) | 1 / 6 / 3 / 0 / 0 (10.00%) | 0 / 1 / 7 / 1 / 1 (0.00%) | 0 / 0 / 2 / 7 / 1 (0.00%) |
 | 03 | 10 | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 1 / 9 / 0 / 0 (0.00%) | 0 / 0 / 3 / 7 / 0 (0.00%) |
-| 04 | 17 | 1 / 13 / 3 / 0 / 0 (5.88%) | 1 / 12 / 4 / 0 / 0 (5.88%) | 0 / 3 / 14 / 0 / 0 (0.00%) | 0 / 0 / 7 / 10 / 0 (0.00%) |
+| 04 | 17 | 2 / 12 / 3 / 0 / 0 (11.76%) | 2 / 11 / 4 / 0 / 0 (11.76%) | 0 / 3 / 14 / 0 / 0 (0.00%) | 0 / 0 / 7 / 10 / 0 (0.00%) |
 | 05 | 8 | 2 / 5 / 1 / 0 / 0 (25.00%) | 2 / 5 / 1 / 0 / 0 (25.00%) | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 0 / 2 / 6 / 0 (0.00%) |
 | 06 | 8 | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 2 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 4 / 0 (0.00%) |
 | 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 1 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
-| 08 | 12 | 1 / 8 / 3 / 0 / 0 (8.33%) | 1 / 8 / 3 / 0 / 0 (8.33%) | 0 / 4 / 8 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
+| 08 | 12 | 1 / 8 / 3 / 0 / 0 (8.33%) | 1 / 8 / 3 / 0 / 0 (8.33%) | 0 / 5 / 7 / 0 / 0 (0.00%) | 0 / 0 / 3 / 9 / 0 (0.00%) |
 | 09 | 9 | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 8 / 1 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 1 / 8 / 0 (0.00%) |
 | 10 | 10 | 1 / 8 / 1 / 0 / 0 (10.00%) | 1 / 8 / 1 / 0 / 0 (10.00%) | 0 / 5 / 5 / 0 / 0 (0.00%) | 0 / 0 / 4 / 6 / 0 (0.00%) |
 | 11 | 9 | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
 | 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
 | All | 58 | 1 / 5 / 52 / 0 / 0 (1.72%) | 1 / 4 / 53 / 0 / 0 (1.72%) | 0 / 1 / 56 / 0 / 1 (0.00%) | 0 / 0 / 56 / 1 / 1 (0.00%) |
-| Overall | 189 | 11 / 87 / 91 / 0 / 0 (5.82%) | 10 / 84 / 95 / 0 / 0 (5.29%) | 0 / 29 / 154 / 1 / 5 (0.00%) | 0 / 0 / 113 / 71 / 5 (0.00%) |
+| Overall | 189 | 12 / 86 / 91 / 0 / 0 (6.35%) | 11 / 83 / 95 / 0 / 0 (5.82%) | 0 / 30 / 153 / 1 / 5 (0.00%) | 0 / 0 / 113 / 71 / 5 (0.00%) |
 
 ## Explicit PASS evidence
 
@@ -29,6 +29,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-02-004 — ARCHITECTURE.md records assumptions and unresolved infrastructure.
 - KAV-02-005 — Git ancestry from baseline 0da1fde to application checkpoints.
 - KAV-04-007 — PROVIDER-CAPABILITIES.md and ACCEPTANCE.md distinguish official Telegram and Instagram prerequisites, adapter limits and unavailable live evidence.
+- KAV-06-001 — Implementation and verification only. ProviderRegistry implements Telegram Bot and Instagram OAuth source adapters. provider-capabilities.ts explicitly distinguishes supported, permission-gated, unavailable, unknown and unsupported features. The two controlled monitoring journeys, provider-capabilities.test.mjs and bilingual source profile Edge scenario verify this contract. MTProto remains unavailable pending separate authorization under KAV-04-003.
 - KAV-07-002 — Implementation and verification only. The shared matching engine normalizes Arabic yeh/kaf, Arabic and Persian digits, marks and joining spaces while preserving original offsets. tests/unit/matching.test.mjs verifies exact versus normalized behavior and original UTF-16 slices. ObservationWriter stores both strings.
 - KAV-06-007 — Implementation and verification only. ObservationWriter persists input.text and normalizeContent(input.text) in separate non-null ContentVersion columns. The version replay and authenticated Telegram webhook scenarios in monitoring-registry.test.mjs assert original diacritics and Persian digits alongside independently normalized text.
 - KAV-10-005 — Implementation and verification only. Ranking projects popularity separately from relevance. It uses only one latest authorized observation per distinct post and exposes metric coverage without substituting zero for missing data. The matching integration and Persian Edge topic workflow verify these properties.
@@ -38,6 +39,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 
 ## Explicit PARTIAL integration evidence
 
+- KAV-10-003 — Controlled Telegram and Instagram topic snapshots use current rule matches. Edge verifies duplicate evidence, private decisions and independent source and connection revocation. Narrative summaries and automatic recalculation remain open.
 - KAV-07-002 — Controlled Telegram ingestion preserves original text while the matching pipeline consumes the observation. Native worker verification remains open.
 - KAV-06-007 — Controlled Telegram webhook through ObservationWriter, matching and archive in monitoring-registry.test.mjs. Native persistence and live provider acceptance remain open.
 - KAV-01-006 — Controlled six-kind Job Center projects authorized domain records, reuses cancel and retry, and verifies stable filtering, cursors and independent source and connection revocation.

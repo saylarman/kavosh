@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rmdir, unlink } from "node:fs/promises";
+import { mkdtemp, rm, rmdir, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -15,6 +15,7 @@ import {
   collectInstagramPage,
   planInstagramPage,
 } from "../../dist/apps/api/src/monitoring/instagram-collection.js";
+import { runWorkloadExecution } from "../../dist/apps/api/src/reports/workload-execution.js";
 import { runProviderMedia } from "../../dist/apps/api/src/monitoring/telegram-media.js";
 
 test("Instagram checkpoint promotes the pending watermark only at the end of traversal", () => {
@@ -1227,6 +1228,326 @@ test(
               }),
               1,
             );
+          },
+        );
+        await workspace.test(
+          "a scheduled Instagram image reaches protected evidence, matching, automatic analysis, a private case export and revocable completion notice",
+          async (journey) => {
+            const prefix = base + "/organizations/" + org.id;
+            const call = (
+              path,
+              method = "GET",
+              data,
+              cookie = actor.cookie,
+              grant,
+            ) =>
+              fetch(prefix + path, {
+                method,
+                headers: {
+                  origin,
+                  cookie,
+                  ...(data && { "content-type": "application/json" }),
+                  ...(grant && { "x-file-grant": grant }),
+                },
+                body: data && JSON.stringify(data),
+              });
+            const api = async (path, method, data) => {
+              const reply = await call(path, method, data);
+              assert.ok(
+                reply.ok,
+                (method ?? "GET") + " " + path + " returned " + reply.status,
+              );
+              return reply.json();
+            };
+            const source = "/sources/" + authorized.id;
+            const schedule = source + "/collection/schedule";
+            const policy = await api("/intelligence/automatic", "PUT", {
+              enabled: true,
+              matchedOnly: true,
+              claudeSourceId: null,
+            });
+            const journeyTopic = await api("/saved-rules/topics", "POST", {
+              visibility: "PERSONAL",
+              name: "Journey topic",
+            });
+            const rule = await api("/saved-rules", "POST", {
+              name: "Instagram journey",
+              topicId: journeyTopic.id,
+              rule: { kind: "term", value: "نمایشگاه" },
+            });
+            // Configure an already-due slot with a controlled clock, using the real owner endpoint.
+            journey.mock.timers.enable({
+              apis: ["Date"],
+              now: Date.now() - 360000,
+            });
+            let configured;
+            try {
+              configured = await api(schedule, "PUT", {
+                enabled: true,
+                intervalMinutes: 5,
+              });
+            } finally {
+              journey.mock.timers.reset();
+            }
+            await scheduleDue(db);
+            const scheduled = await db.collectionRun.findFirstOrThrow({
+              where: {
+                organizationId: org.id,
+                sourceId: authorized.id,
+                trigger: "SCHEDULED",
+                key: "slot-" + Date.parse(configured.nextAt),
+              },
+            });
+            const item = {
+              ...postRecord,
+              id: "5678901",
+              text: "نمایشگاه #کتاب https://www.instagram.com/journey_link/",
+              publishedAt: new Date(Date.now() - 10000),
+            };
+            let calls = 0;
+            const fixture = {
+              collectInstagram: async (token, account, cursor) => {
+                assert.equal(token, "synthetic-long-token");
+                assert.equal(account, connection.externalId);
+                assert.equal(cursor, null);
+                calls++;
+                return { posts: [item], nextCursor: null };
+              },
+            };
+            await runCollection(db, fixture, scheduled.id, 0);
+            await runCollection(db, fixture, scheduled.id, 0);
+            assert.equal(calls, 1);
+            assert.ok(
+              (await api("/monitoring-jobs")).some(
+                (row) => row.id === scheduled.id && row.status === "COMPLETED",
+              ),
+            );
+            await api(schedule, "PUT", { enabled: false, intervalMinutes: 5 });
+            const observation = await db.contentObservation.findFirstOrThrow({
+              where: {
+                organizationId: org.id,
+                version: {
+                  content: { sourceId: authorized.id, externalId: item.id },
+                },
+              },
+              include: { outbox: true, telegramMedia: true },
+            });
+            const observationId = observation.id;
+            assert.equal(observation.engagement, 0n);
+            assert.equal(observation.telegramMedia.length, 1);
+            const [media] = observation.telegramMedia;
+            const previous = process.env.KAVOSH_STORAGE_ROOT;
+            const root = await mkdtemp(
+              join(tmpdir(), "kavosh-instagram-journey-"),
+            );
+            process.env.KAVOSH_STORAGE_ROOT = root;
+            journey.after(async () => {
+              if (previous === undefined)
+                delete process.env.KAVOSH_STORAGE_ROOT;
+              else process.env.KAVOSH_STORAGE_ROOT = previous;
+              await rm(root, { recursive: true, force: true });
+            });
+            const bytes = Buffer.from("ffd8ff00", "hex");
+            await runProviderMedia(db, {}, media.id, 0, undefined, {
+              async resolve(token, account, id, mime) {
+                assert.equal(token, "synthetic-long-token");
+                assert.equal(account, connection.externalId);
+                assert.equal(id, item.id);
+                assert.equal(mime, "image/jpeg");
+                return {
+                  state: "AVAILABLE",
+                  mediaUrl:
+                    "https://scontent-fixture.cdninstagram.com/journey.jpg",
+                };
+              },
+              async download() {
+                return bytes;
+              },
+            });
+            const gallery = "/observations/" + observationId + "/files";
+            const files = await api(gallery);
+            assert.equal(files.length, 1);
+            const file = gallery + "/" + files[0].id;
+            const preview = async () =>
+              (await api(file + "/grants/preview", "POST")).secret;
+            const redeem = (secret) =>
+              call(
+                file + "/content/preview",
+                "POST",
+                undefined,
+                actor.cookie,
+                secret,
+              );
+            const image = await redeem(await preview());
+            assert.equal(image.status, 200);
+            assert.deepEqual(Buffer.from(await image.arrayBuffer()), bytes);
+            await processObservation(db, observation.outbox.id);
+            const clusters =
+              "/saved-rules/topics/" + journeyTopic.id + "/clusters";
+            const snapshot = await api(clusters, "POST", { days: 30 });
+            assert.equal(snapshot.postCount, 1);
+            assert.equal(snapshot.sourceCount, 1);
+            assert.deepEqual(snapshot.groups, []);
+            assert.equal((await api(clusters))[0].id, snapshot.id);
+            const confirmed = await api(clusters + "/" + snapshot.id, "PATCH", {
+              review: "CONFIRMED",
+              revision: 0,
+            });
+            assert.equal(confirmed.revision, 1);
+
+            assert.ok(
+              (await api("/matches")).some(
+                (row) =>
+                  row.observationId === observationId && row.ruleId === rule.id,
+              ),
+            );
+            const archive =
+              "/content?provider=INSTAGRAM&mediaType=IMAGE&query=" +
+              encodeURIComponent("نمایشگاه");
+            assert.deepEqual(
+              (await api(archive)).map((row) => row.id),
+              [observationId],
+            );
+            const analysis = await db.analysisRun.findFirstOrThrow({
+              where: {
+                observationId,
+                mode: "DETERMINISTIC",
+                automaticPolicyVersion: policy.version,
+              },
+            });
+            await runAnalysis(db, analysis.id, 0);
+            const analysisPath =
+              "/intelligence/observations/" + observationId + "/run";
+            assert.equal(
+              (await api(analysisPath)).result.method,
+              "DETERMINISTIC",
+            );
+            const proposals = await api(source + "/proposals", "POST", {});
+            assert.ok(
+              proposals.some(
+                (row) =>
+                  row.observationId === observationId &&
+                  row.canonicalUrl ===
+                    "https://www.instagram.com/journey_link/",
+              ),
+            );
+            const review = await api("/review-cases", "POST", {
+              title: "بازبینی تصویر نمایشگاه",
+              observationId,
+            });
+            const record = "/review-cases/" + review.id;
+            await api(record + "/evidence", "POST", { observationId });
+            const task = await api(record + "/tasks", "POST", {
+              title: "تأیید تصویر",
+            });
+            await api(record + "/tasks/" + task.id + "/complete", "PATCH");
+            for (const [i, status] of [
+              "TRIAGED",
+              "IN_REVIEW",
+              "COMPLETED",
+              "CLOSED",
+            ].entries()) {
+              await api(record + "/status", "PATCH", {
+                version: i + 1,
+                status,
+                ...(i >= 2 ? { reason: "تصویر بررسی شد" } : {}),
+              });
+            }
+            const reportPath = record + "/report";
+            const report = await api(reportPath);
+            assert.equal(report.status, "CLOSED");
+            assert.equal(report.observation.id, observationId);
+            assert.equal(report.evidence[0].observation.id, observationId);
+            assert.equal(report.decisions[0].toStatus, "CLOSED");
+            assert.equal(
+              (await call(reportPath, "GET", undefined, other.cookie)).status,
+              404,
+            );
+            const reports = "/review-cases/reports";
+            const execution = await api(reports + "/executions", "POST", {
+              scope: "mine",
+              days: 7,
+              caseId: review.id,
+              format: "xlsx",
+              locale: "fa",
+              requestKey: randomUUID(),
+            });
+            await runWorkloadExecution(db, execution.id, 0);
+            const finished = (await api(reports + "/executions")).find(
+              (row) => row.id === execution.id,
+            );
+            assert.equal(finished.status, "COMPLETED");
+            assert.equal(finished.caseId, review.id);
+            const artifact = reports + "/exports/" + finished.exportId;
+            const issue = async () =>
+              (await api(artifact + "/grant", "POST")).secret;
+            const download = (secret) =>
+              call(
+                artifact + "/download",
+                "POST",
+                undefined,
+                actor.cookie,
+                secret,
+              );
+            const workbook = await download(await issue());
+            assert.equal(workbook.status, 200);
+            assert.equal(
+              Buffer.from(await workbook.arrayBuffer())
+                .subarray(0, 2)
+                .toString(),
+              "PK",
+            );
+            assert.equal(
+              (await call(artifact + "/grant", "POST", undefined, other.cookie))
+                .status,
+              404,
+            );
+            const notified = async () =>
+              (await api("/notifications")).items.some(
+                (row) => row.workloadExecutionId === execution.id,
+              );
+            assert.ok(await notified());
+            for (const [model, id, revoked, restored] of [
+              [
+                db.monitoringSource,
+                authorized.id,
+                { accessState: "ACCESS_DENIED" },
+                { accessState: "AUTHORIZED" },
+              ],
+              [
+                db.socialConnection,
+                connection.id,
+                { state: "DISCONNECTED", encryptedCredential: null },
+                {
+                  state: connection.state,
+                  encryptedCredential: connection.encryptedCredential,
+                },
+              ],
+            ]) {
+              const mediaGrant = await preview();
+              const reportGrant = await issue();
+              try {
+                await model.update({ where: { id }, data: revoked });
+                assert.equal((await redeem(mediaGrant)).status, 404);
+                assert.deepEqual(await api(archive), []);
+                assert.equal((await call(source + "/proposals")).status, 403);
+                assert.equal((await call(reportPath)).status, 404);
+                assert.deepEqual(await api(clusters), []);
+                assert.ok(
+                  !(await api(reports + "/executions")).some(
+                    (item) => item.caseId === review.id,
+                  ),
+                );
+                assert.equal((await download(reportGrant)).status, 404);
+                assert.equal(
+                  (await call(artifact + "/grant", "POST")).status,
+                  404,
+                );
+                assert.equal(await notified(), false);
+              } finally {
+                await model.update({ where: { id }, data: restored });
+              }
+            }
           },
         );
       },

@@ -3449,3 +3449,182 @@ test("source registration proposals preserve evidence, decisions and suspended e
     await db.$disconnect();
   }
 });
+
+test("topic content groups preserve evidence and human review until source or connection revocation", async ({
+  page,
+}, testInfo) => {
+  const db = new PrismaClient({
+    adapter: new PrismaPg({
+      connectionString: process.env.KAVOSH_TEST_DATABASE_URL,
+    }),
+  });
+  try {
+    const { organizationId, ownerId } = await signInStorageManager(db, page);
+    const connection = await db.socialConnection.create({
+      data: {
+        organizationId,
+        ownerId,
+        provider: "TELEGRAM",
+        label: "Controlled cluster fixture",
+        visibility: "PERSONAL",
+        externalId: randomUUID(),
+        encryptedCredential: "synthetic-envelope",
+      },
+    });
+    const source = await db.monitoringSource.create({
+      data: {
+        organizationId,
+        ownerId,
+        connectionId: connection.id,
+        provider: "TELEGRAM",
+        identifier: "group_fixture",
+        externalSourceId: "-10012345",
+        canonicalUrl: "https://t.me/group_fixture",
+        accessState: "AUTHORIZED",
+      },
+    });
+    const topic = await db.matchingTopic.create({
+      data: {
+        organizationId,
+        name: "موضوع گروه‌بندی",
+        visibility: "PERSONAL",
+        ownerId,
+      },
+    });
+    const rule = await db.matchingRule.create({
+      data: {
+        organizationId,
+        ownerId,
+        name: "قاعدهٔ گروه‌بندی",
+        topicId: topic.id,
+      },
+    });
+    await db.matchingRuleVersion.create({
+      data: {
+        organizationId,
+        ruleId: rule.id,
+        version: 1,
+        topicId: topic.id,
+        definition: {},
+      },
+    });
+    const evidence: string[] = [];
+    const text = "کاوش آزمایشی گزارش پایش روزانه";
+    for (let i = 0; i < 2; i++) {
+      const observedAt = new Date(Date.now() - 60000 * (i + 1));
+      const content = await db.collectedContent.create({
+        data: {
+          organizationId,
+          sourceId: source.id,
+          externalId: randomUUID(),
+          firstObservedAt: observedAt,
+        },
+      });
+      const version = await db.contentVersion.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          digest: randomUUID(),
+          text,
+          normalizedText: text,
+        },
+      });
+      const observation = await db.contentObservation.create({
+        data: {
+          organizationId,
+          contentId: content.id,
+          versionId: version.id,
+          observedAt,
+          observationKey: randomUUID(),
+        },
+      });
+      await db.observationMatch.create({
+        data: {
+          organizationId,
+          ruleId: rule.id,
+          version: 1,
+          observationId: observation.id,
+          spans: [],
+        },
+      });
+      evidence.push(observation.id);
+    }
+    const open = async () => {
+      await page.goto("/management");
+      const editor = page.getByRole("region", { name: "آزمون قاعدهٔ تطبیق" });
+      await editor.getByText("موضوع‌ها", { exact: true }).click();
+      await editor
+        .getByRole("button", { name: "آمار موضوع", exact: true })
+        .click();
+      return editor;
+    };
+    await open();
+    const panel = page.getByRole("region", { name: "گروه‌های محتوای موضوع" });
+    await panel.getByLabel("بازهٔ گروه‌بندی (روز)").selectOption("7");
+    await panel.getByRole("button", { name: "گروه‌بندی و ذخیره" }).click();
+    const group = panel.getByRole("region", { name: /محتوای تکراری/u });
+    await expect(group.getByRole("link")).toHaveCount(2);
+    const targets = await group
+      .getByRole("link")
+      .evaluateAll((nodes) =>
+        nodes.map((node) =>
+          new URL((node as HTMLAnchorElement).href).searchParams.toString(),
+        ),
+      );
+    expect(
+      targets
+        .map((query) => new URLSearchParams(query).get("observation"))
+        .sort(),
+    ).toEqual(evidence.sort());
+    for (const query of targets)
+      expect(new URLSearchParams(query).get("topicId")).toBe(topic.id);
+    await panel.getByRole("button", { name: "تأیید این تحلیل" }).click();
+    await panel.getByText("خلاصهٔ آماری موضوع و شواهد").click();
+    await expect(
+      panel.getByRole("link", { name: "نمونه", exact: true }).first(),
+    ).toBeVisible();
+    await expect(panel.getByRole("status")).toHaveText("تأییدشده");
+    if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1")
+      await panel.screenshot({
+        path: testInfo.outputPath("topic-groups-fa.png"),
+      });
+    const editor = await open();
+    await editor.getByLabel("زبان / Language").selectOption("en");
+    const english = page.getByRole("region", { name: "Topic content groups" });
+    const load = english.getByRole("button", { name: "Load grouping history" });
+    await load.click();
+    await expect(english.getByRole("status")).toHaveText("Confirmed");
+    await english.getByRole("button", { name: "Dismiss analysis" }).click();
+    await expect(english.getByRole("status")).toHaveText("Dismissed");
+    if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1")
+      await english.screenshot({
+        path: testInfo.outputPath("topic-groups-en.png"),
+      });
+    await db.monitoringSource.update({
+      where: { id: source.id },
+      data: { accessState: "UNVERIFIED" },
+    });
+    await load.click();
+    await expect(english.getByRole("status")).toHaveText(
+      "No saved analyses are available.",
+    );
+    await expect(english.getByRole("link")).toHaveCount(0);
+    await db.monitoringSource.update({
+      where: { id: source.id },
+      data: { accessState: "AUTHORIZED" },
+    });
+    await load.click();
+    await expect(english.getByRole("status")).toHaveText("Dismissed");
+    await db.socialConnection.update({
+      where: { id: connection.id },
+      data: { state: "DISCONNECTED", encryptedCredential: null },
+    });
+    await load.click();
+    await expect(english.getByRole("status")).toHaveText(
+      "No saved analyses are available.",
+    );
+    await expect(english.getByRole("link")).toHaveCount(0);
+  } finally {
+    await db.$disconnect();
+  }
+});

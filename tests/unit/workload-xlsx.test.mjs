@@ -1,7 +1,10 @@
 import { crc32 } from "node:zlib";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderWorkloadXlsx } from "../../apps/api/src/reports/workload-xlsx.ts";
+import {
+  caseXlsx,
+  renderWorkloadXlsx,
+} from "../../apps/api/src/reports/workload-xlsx.ts";
 
 function readZip(buffer) {
   const end = buffer.length - 22;
@@ -81,6 +84,24 @@ test("renders a Persian-first Open XML workbook with the actual authorized workl
   assert.match(sheet, /r="B8" t="n"><v>12<\/v>/);
   assert.match(sheet, /r="B9" t="n"><v>0<\/v>/);
   assert.match(sheet, /r="B10" t="n"><v>3<\/v>/);
+});
+
+test("case report workbook preserves localized key/value rows as literal cells", () => {
+  const rows = [
+    ["عنوان", "پروندهٔ آزمایشی"],
+    ["متن", "=SUM(1,2)<script>"],
+  ];
+  for (const locale of ["fa", "en"]) {
+    const parts = readZip(caseXlsx(rows, locale));
+    const sheet = parts.get("xl/worksheets/sheet1.xml");
+    assert.match(sheet, new RegExp(`rightToLeft="${locale === "fa" ? 1 : 0}"`));
+    assert.match(sheet, /پروندهٔ آزمایشی/u);
+    assert.match(
+      sheet,
+      /B2" t="inlineStr"><is><t xml:space="preserve">=SUM\(1,2\)&lt;script&gt;/,
+    );
+    assert.doesNotMatch(sheet, /<f\b|<script>/);
+  }
 });
 
 test("stores formula-like and XML-breaking names as literal English worksheet text", () => {

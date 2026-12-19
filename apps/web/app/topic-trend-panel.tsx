@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { archiveLink } from "./archive-link";
 import { SourceRanking } from "./intelligence/source-ranking";
+import { TopicClusters } from "./intelligence/topic-clusters";
 
 type Bucket = {
   evidenceFrom: string;
@@ -391,6 +392,12 @@ function TrendPanel({
           )}
         </>
       )}
+      <TopicClusters
+        organizationId={organizationId}
+        topicId={topicId}
+        endpoint={endpoint.replace(/\/trend$/u, "/clusters")}
+        language={language}
+      />
       {data && (
         <SourceRanking
           key={topicId + days}

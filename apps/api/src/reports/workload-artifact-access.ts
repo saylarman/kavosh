@@ -4,7 +4,8 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type { Prisma } from "@prisma/client";
-import { queryWorkload } from "../review/cases";
+import { caseDigest } from "./case-projection";
+import { caseProjection, queryWorkload } from "../review/cases";
 import { assertWorkloadDelegation } from "./workload-delegation";
 
 export const workloadArtifactLifetime = 24 * 60 * 60_000;
@@ -76,6 +77,17 @@ export async function assertWorkloadArtifactScope(
     typeof snapshot.provenance !== "string"
   )
     throw new NotFoundException();
+  if (typeof snapshot.caseId === "string") {
+    if (
+      !row.execution ||
+      row.execution.recipientGrantId ||
+      caseDigest(
+        await caseProjection(db, organizationId, userId, snapshot.caseId),
+      ) !== snapshot.provenance
+    )
+      throw new NotFoundException();
+    return;
+  }
   const current = await queryWorkload(
     db,
     organizationId,
