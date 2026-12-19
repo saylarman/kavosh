@@ -145,3 +145,7 @@ Use the authenticated PGlite Edge harness with `KAVOSH_CAPTURE_UI_EVIDENCE=1` an
 | /review/[organizationId] | review-cases/:id/report and reports/executions with caseId, owner-only projection checked at request, worker, publication, grant and redemption | report-execution.spec.ts, both locales and file formats |
 
 The review package manifest distinguishes historical captures from the new controlled Edge screenshots. Full responsive and accessibility acceptance remains open.
+
+## Release A RC.5 Ubuntu pilot
+
+The topic trend and grouping panel uses the existing clusters endpoint. [English narrative](evidence/pilot-narrative-en.png) captured in Edge by identity.spec.ts with controlled posts. Reload and independent revocation are checked in that scenario.

@@ -1,1 +1,4 @@
 scripts/linux/** text eol=lf
+scripts/ubuntu/** text eol=lf
+RELEASE-MANIFEST.json export-subst
+docs/ui-audit/evidence export-ignore

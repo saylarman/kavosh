@@ -3580,6 +3580,9 @@ test("topic content groups preserve evidence and human review until source or co
       expect(new URLSearchParams(query).get("topicId")).toBe(topic.id);
     await panel.getByRole("button", { name: "تأیید این تحلیل" }).click();
     await panel.getByText("خلاصهٔ آماری موضوع و شواهد").click();
+    await expect(panel.getByTestId("topic-narrative")).toContainText(
+      "در بازهٔ ۷ روزه",
+    );
     await expect(
       panel.getByRole("link", { name: "نمونه", exact: true }).first(),
     ).toBeVisible();
@@ -3594,6 +3597,9 @@ test("topic content groups preserve evidence and human review until source or co
     const load = english.getByRole("button", { name: "Load grouping history" });
     await load.click();
     await expect(english.getByRole("status")).toHaveText("Confirmed");
+    await expect(english.getByTestId("topic-narrative")).toContainText(
+      "The 7-day analysis",
+    );
     await english.getByRole("button", { name: "Dismiss analysis" }).click();
     await expect(english.getByRole("status")).toHaveText("Dismissed");
     if (process.env.KAVOSH_CAPTURE_UI_AUDIT === "1")
@@ -3609,6 +3615,7 @@ test("topic content groups preserve evidence and human review until source or co
       "No saved analyses are available.",
     );
     await expect(english.getByRole("link")).toHaveCount(0);
+    await expect(english.getByTestId("topic-narrative")).toHaveCount(0);
     await db.monitoringSource.update({
       where: { id: source.id },
       data: { accessState: "AUTHORIZED" },
@@ -3624,6 +3631,7 @@ test("topic content groups preserve evidence and human review until source or co
       "No saved analyses are available.",
     );
     await expect(english.getByRole("link")).toHaveCount(0);
+    await expect(english.getByTestId("topic-narrative")).toHaveCount(0);
   } finally {
     await db.$disconnect();
   }

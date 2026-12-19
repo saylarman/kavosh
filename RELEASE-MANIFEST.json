@@ -1,0 +1,7 @@
+{
+  "release": "A-rc.5",
+  "commit": "$Format:%H$",
+  "target": "Ubuntu 24.04 amd64",
+  "migration": "076",
+  "runtimeVerified": false
+}

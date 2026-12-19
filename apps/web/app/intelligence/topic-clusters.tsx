@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { archiveLink } from "../archive-link";
+import { topicNarrative } from "./topic-narrative";
 
 type Review = "CONFIRMED" | "DISMISSED";
 type Snapshot = {
@@ -113,6 +114,7 @@ export function TopicClusters({
     "busy" | "error" | "denied" | "conflict" | "limit"
   >();
   const current = records?.find((item) => item.id === selected);
+  const narrative = current && topicNarrative(current, language);
   const busy = state === "busy";
   const num = (n: number) => n.toLocaleString(language);
   const date = new Intl.DateTimeFormat(language, {
@@ -229,6 +231,7 @@ export function TopicClusters({
               </>
             )}
           </dl>
+          {narrative && <p data-testid="topic-narrative">{narrative}</p>}
           {!!current.highlights?.length && (
             <details>
               <summary>

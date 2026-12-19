@@ -393,6 +393,7 @@ function TrendPanel({
         </>
       )}
       <TopicClusters
+        key={endpoint}
         organizationId={organizationId}
         topicId={topicId}
         endpoint={endpoint.replace(/\/trend$/u, "/clusters")}

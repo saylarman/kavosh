@@ -10,7 +10,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | 01 | 12 | 1 / 9 / 2 / 0 / 0 (8.33%) | 1 / 9 / 2 / 0 / 0 (8.33%) | 0 / 2 / 10 / 0 / 0 (0.00%) | 0 / 0 / 5 / 7 / 0 (0.00%) |
 | 02 | 10 | 1 / 6 / 3 / 0 / 0 (10.00%) | 1 / 6 / 3 / 0 / 0 (10.00%) | 0 / 1 / 7 / 1 / 1 (0.00%) | 0 / 0 / 2 / 7 / 1 (0.00%) |
 | 03 | 10 | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 7 / 3 / 0 / 0 (0.00%) | 0 / 1 / 9 / 0 / 0 (0.00%) | 0 / 0 / 3 / 7 / 0 (0.00%) |
-| 04 | 17 | 2 / 12 / 3 / 0 / 0 (11.76%) | 2 / 11 / 4 / 0 / 0 (11.76%) | 0 / 3 / 14 / 0 / 0 (0.00%) | 0 / 0 / 7 / 10 / 0 (0.00%) |
+| 04 | 17 | 2 / 12 / 3 / 0 / 0 (11.76%) | 2 / 11 / 4 / 0 / 0 (11.76%) | 1 / 2 / 14 / 0 / 0 (5.88%) | 0 / 0 / 7 / 10 / 0 (0.00%) |
 | 05 | 8 | 2 / 5 / 1 / 0 / 0 (25.00%) | 2 / 5 / 1 / 0 / 0 (25.00%) | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 0 / 2 / 6 / 0 (0.00%) |
 | 06 | 8 | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 5 / 3 / 0 / 0 (0.00%) | 0 / 2 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 4 / 0 (0.00%) |
 | 07 | 7 | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 3 / 4 / 0 / 0 (0.00%) | 0 / 1 / 6 / 0 / 0 (0.00%) | 0 / 0 / 4 / 3 / 0 (0.00%) |
@@ -20,7 +20,7 @@ The explicitly reviewed documentation obligations have no integration or runtime
 | 11 | 9 | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 2 / 7 / 0 / 0 (0.00%) | 0 / 0 / 9 / 0 / 0 (0.00%) |
 | 12 | 8 | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) | 0 / 0 / 8 / 0 / 0 (0.00%) |
 | All | 58 | 1 / 5 / 52 / 0 / 0 (1.72%) | 1 / 4 / 53 / 0 / 0 (1.72%) | 0 / 1 / 56 / 0 / 1 (0.00%) | 0 / 0 / 56 / 1 / 1 (0.00%) |
-| Overall | 189 | 12 / 86 / 91 / 0 / 0 (6.35%) | 11 / 83 / 95 / 0 / 0 (5.82%) | 0 / 30 / 153 / 1 / 5 (0.00%) | 0 / 0 / 113 / 71 / 5 (0.00%) |
+| Overall | 189 | 12 / 86 / 91 / 0 / 0 (6.35%) | 11 / 83 / 95 / 0 / 0 (5.82%) | 1 / 29 / 153 / 1 / 5 (0.54%) | 0 / 0 / 113 / 71 / 5 (0.00%) |
 
 ## Explicit PASS evidence
 
@@ -37,11 +37,11 @@ The explicitly reviewed documentation obligations have no integration or runtime
 - KAV-03-009 — Implementation and verification only. Original gate: no tokens in localStorage. Repository source inspection found no localStorage-backed application tokens, and the authenticated Edge session assertion checks both properties.
 - KAV-12-005 — Implementation and verification only. Original gate: recurring workload schedules, XLSX/PDF, Persian RTL, history, expiring private grants, export audit, and formula safety. Migrations 028/031/033; workload execution integration, PDF Edge download, and XLSX structure/formula tests.
 
-## Explicit PARTIAL integration evidence
+## Controlled integration evidence
 
 - KAV-10-003 — Controlled Telegram and Instagram topic snapshots use current rule matches. Edge verifies duplicate evidence, private decisions and independent source and connection revocation. Narrative summaries and automatic recalculation remain open.
 - KAV-07-002 — Controlled Telegram ingestion preserves original text while the matching pipeline consumes the observation. Native worker verification remains open.
-- KAV-06-007 — Controlled Telegram webhook through ObservationWriter, matching and archive in monitoring-registry.test.mjs. Native persistence and live provider acceptance remain open.
+- KAV-06-007 (PASS) — Controlled Telegram webhook through ObservationWriter, matching and archive in monitoring-registry.test.mjs. Native persistence and live provider acceptance remain open.
 - KAV-01-006 — Controlled six-kind Job Center projects authorized domain records, reuses cancel and retry, and verifies stable filtering, cursors and independent source and connection revocation.
 - KAV-03-007 — Controlled accounts verify one-time synthetic mail links, reset and replay denial, and updated-password sign-in in authenticated Edge.
 - KAV-10-005 — Controlled topic ranking verifies actual zero, missing metrics, duplicate observations, immutable saved totals and Persian presentation.

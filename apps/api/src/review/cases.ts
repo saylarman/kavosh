@@ -1280,11 +1280,24 @@ export async function caseProjection(
       assignedTeam: { select: { name: true } },
       assigneeId: true,
       observation: { select: observation },
+    },
+  });
+  if (!row) throw new NotFoundException();
+  // Prisma fans sibling relations out concurrently on a single transaction client.
+  const where = { id, ...caseScope(organizationId, userId) };
+  const { tasks } = await tx.reviewCase.findFirstOrThrow({
+    where,
+    select: {
       tasks: {
         select: { id: true, title: true, dueAt: true, completedAt: true },
         orderBy: recent,
         take: 100,
       },
+    },
+  });
+  const { decisions } = await tx.reviewCase.findFirstOrThrow({
+    where,
+    select: {
       decisions: {
         select: {
           caseVersion: true,
@@ -1295,6 +1308,11 @@ export async function caseProjection(
         orderBy: { caseVersion: "desc" },
         take: 100,
       },
+    },
+  });
+  const { evidence } = await tx.reviewCase.findFirstOrThrow({
+    where,
+    select: {
       evidence: {
         where: {
           observation: allowedObservation(organizationId, userId),
@@ -1309,7 +1327,6 @@ export async function caseProjection(
       },
     },
   });
-  if (!row) throw new NotFoundException();
   const { assigneeId, ...report } = row;
   const reviewer =
     assigneeId &&
@@ -1341,5 +1358,12 @@ export async function caseProjection(
     orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
     take: 100,
   });
-  return { ...report, reviewer: reviewer?.user.email ?? null, activity };
+  return {
+    ...report,
+    tasks,
+    decisions,
+    evidence,
+    reviewer: reviewer?.user.email ?? null,
+    activity,
+  };
 }

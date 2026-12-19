@@ -1233,6 +1233,16 @@ test(
         await workspace.test(
           "a scheduled Instagram image reaches protected evidence, matching, automatic analysis, a private case export and revocable completion notice",
           async (journey) => {
+            const overlaps = [];
+            const onWarning = (warning) => {
+              if (warning.message.includes("Calling client.query()"))
+                overlaps.push(warning.name);
+            };
+            process.on("warning", onWarning);
+            journey.after(() => {
+              process.off("warning", onWarning);
+              assert.deepEqual(overlaps, []);
+            });
             const prefix = base + "/organizations/" + org.id;
             const call = (
               path,
